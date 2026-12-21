@@ -334,7 +334,20 @@ pub fn apply(api: &dyn HerdrApi, ledger: &Ledger, actions: Vec<Action>) {
                 Action::NotifyPending => notify_pending(api, ledger)?,
                 Action::SyncLabels => {
                     let counts = ledger.pass_counts()?;
-                    for meta in logic::labels(&counts, &ledger.pane_agents()?) {
+                    let agents = ledger.pane_agents()?;
+                    // What Herdr runs in each pane, asked only when a labeled row (chef, sous)
+                    // has no adapter.
+                    let plain = agents
+                        .iter()
+                        .any(|a| {
+                            matches!(a.role, crate::ledger::Role::Chef | crate::ledger::Role::Sous)
+                                && crate::agent::of(a).name() == "plain"
+                        });
+                    let reported: HashMap<String, String> = match plain.then(|| api.snapshot()) {
+                        Some(Ok(s)) => s.panes.into_iter().filter_map(|p| Some((p.pane_id, p.agent?))).collect(),
+                        _ => HashMap::new(),
+                    };
+                    for meta in logic::labels(&counts, &agents, &reported) {
                         if let Err(e) = api.report_metadata(&meta) {
                             log(format!("labels: {}: {e:#}", meta.pane_id));
                         }
@@ -1372,6 +1385,22 @@ mod tests {
         assert_eq!((back.status, back.answer.as_deref()), (QStatus::DeliveryFailed, Some("option 1: a")));
         assert_eq!(back.raw.as_deref(), Some(ASK_MOVED));
         assert!(l.queued_prompts(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_resent_answer_goes_to_the_agent_as_it_is_now() {
+        // Canvas `Pass` prop `ask = moved`: "Resend to the agent", which reads it was asked
+        // in an earlier task.
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (a, q) = answered_ask(&f, &l);
+        l.start_next_task(a, "T-2", "next").unwrap();
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        l.resend_ask(q, "\n(asked in an earlier task)").unwrap();
+        assert_eq!(l.question(q).unwrap().unwrap().status, QStatus::Answered);
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert_eq!(prompts(&f), ["agent_prompt p1 Answer to #1 (Which?): a\n(asked in an earlier task)"]);
+        assert_eq!(l.question(q).unwrap().unwrap().status, QStatus::Closed);
+        assert!(l.resend_ask(q, "").is_err(), "delivered: nothing to resend");
     }
 
     #[test]

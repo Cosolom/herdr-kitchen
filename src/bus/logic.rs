@@ -1,6 +1,8 @@
 //! Pure decisions of the bus: given what Herdr reported and what the ledger
 //! knows, return the actions to apply. No I/O here.
 
+use std::collections::HashMap;
+
 use crate::dialog::Parsed;
 use crate::herdr::{AgentStatus, Event, PaneInfo, PaneMeta};
 use crate::ledger::{Agent, PassCounts, Role};
@@ -132,8 +134,14 @@ fn pass_meta(a: &Agent, title: String, display: &str, n: u32, to_decide: u32) ->
 }
 
 /// Metadata for every live sous (its tenant's counts) and the chef (the human total).
-pub fn labels(counts: &PassCounts, agents: &[Agent]) -> Vec<PaneMeta> {
+/// `reported`: pane → the agent Herdr reports in it. Herdr applies metadata to the agent it
+/// names, so a row kitchen has no adapter for is labeled as Herdr knows its CLI.
+pub fn labels(counts: &PassCounts, agents: &[Agent], reported: &HashMap<String, String>) -> Vec<PaneMeta> {
     let total: u32 = counts.human.values().sum();
+    let named = |a: &Agent, m: PaneMeta| match reported.get(&a.pane_id) {
+        Some(r) if crate::agent::of(a).name() == "plain" => PaneMeta { agent: Some(r.clone()), ..m },
+        _ => m,
+    };
     agents
         .iter()
         .filter_map(|a| match a.role {
@@ -141,9 +149,9 @@ pub fn labels(counts: &PassCounts, agents: &[Agent]) -> Vec<PaneMeta> {
                 let t = tenant_of(a);
                 let n = counts.human.get(&t).copied().unwrap_or(0);
                 let d = counts.sous.get(&t).copied().unwrap_or(0);
-                Some(pass_meta(a, format!("sous · {t}"), "sous", n, d))
+                Some(named(a, pass_meta(a, format!("sous · {t}"), "sous", n, d)))
             }
-            Role::Chef => Some(pass_meta(a, "chef".into(), "chef", total, 0)),
+            Role::Chef => Some(named(a, pass_meta(a, "chef".into(), "chef", total, 0))),
             Role::Cook | Role::Commis => None,
         })
         .collect()
@@ -345,10 +353,24 @@ mod tests {
         sous.kind = "codex".into();
         let mut chef = agent(2, Role::Chef, None, "pc");
         chef.kind = "opencode".into();
-        let metas = labels(&PassCounts::default(), &[sous, chef]);
+        let metas = labels(&PassCounts::default(), &[sous, chef], &HashMap::new());
         let of = |p: &str| metas.iter().find(|m| m.pane_id == p).unwrap().agent.clone();
         assert_eq!(of("ps-a").as_deref(), Some("codex"));
         assert_eq!(of("pc").as_deref(), Some("opencode"));
+    }
+
+    #[test]
+    fn metadata_names_herdrs_agent_for_a_plain_row() {
+        // The config calls it `myagent`; Herdr knows the CLI as `aider`: labels go to Herdr's.
+        let mut sous = agent(1, Role::Sous, Some("a"), "ps-a");
+        sous.kind = "myagent".into();
+        let chef = agent(2, Role::Chef, None, "pc");
+        let reported: HashMap<String, String> =
+            [("ps-a".to_string(), "aider".to_string()), ("pc".to_string(), "other".to_string())].into();
+        let metas = labels(&PassCounts::default(), &[sous, chef], &reported);
+        let of = |p: &str| metas.iter().find(|m| m.pane_id == p).unwrap().agent.clone();
+        assert_eq!(of("ps-a").as_deref(), Some("aider"));
+        assert_eq!(of("pc").as_deref(), Some("claude"), "an adapter's row keeps its kind");
     }
 
     #[test]
@@ -360,7 +382,7 @@ mod tests {
             agent(4, Role::Cook, Some("a"), "pk"),
         ];
         let counts = PassCounts { human: [("a".to_string(), 2)].into(), ..Default::default() };
-        let metas = labels(&counts, &agents);
+        let metas = labels(&counts, &agents, &HashMap::new());
         assert_eq!(metas.len(), 3, "sous a, sous b, chef; never cooks");
         let a = metas.iter().find(|m| m.pane_id == "ps-a").unwrap();
         assert_eq!(a.state_labels.get("idle").map(String::as_str), Some("idle · 2 on the pass"));

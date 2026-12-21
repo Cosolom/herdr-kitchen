@@ -124,9 +124,26 @@ fn draw_body(f: &mut Frame, body: Rect, node: Option<Node>, app: &App, m: &Model
     }
     match app.thread.as_ref().filter(|t| t.agent == agent) {
         None => placeholder(f, talk, "reading the thread…"),
+        Some(crate::tui::app::ThreadView { plain: Some(p), .. }) => plain_screen(f, talk, p),
         Some(t) if !t.found => placeholder(f, talk, "no Claude session yet: the thread shows up once the agent starts"),
         Some(t) => conversation(f, talk, &node, &t.rows, app, hits),
     }
+}
+
+/// A plain agent's thread (canvas `Thread` prop `plain`): a dim line saying what it is, then
+/// the pane's screen as Herdr reads it, its last lines at the bottom.
+fn plain_screen(f: &mut Frame, area: Rect, p: &crate::tui::app::PlainScreen) {
+    if area.height == 0 {
+        return;
+    }
+    let what = format!(" plain mode: {} has no kitchen adapter · the pane's screen, as Herdr reads it · tokens and $ unknown", p.kind);
+    f.render_widget(Paragraph::new(Line::styled(fit(&what, area.width as usize), fg(DIM))), Rect { height: 1, ..area });
+    let body = Rect { y: area.y + 1, height: area.height - 1, ..area };
+    let lines: Vec<&str> = p.screen.trim_end().lines().collect();
+    let shown = &lines[lines.len().saturating_sub(body.height as usize)..];
+    let text: Vec<Line> = shown.iter().map(|l| Line::styled(fit(&format!(" {l}"), body.width as usize), fg(TEXT))).collect();
+    let top = body.height.saturating_sub(text.len() as u16);
+    f.render_widget(Paragraph::new(text), Rect { y: body.y + top, height: body.height - top, ..body });
 }
 
 fn placeholder(f: &mut Frame, area: Rect, text: &str) {
@@ -143,10 +160,14 @@ fn title(node: Option<&Node>, app: &App, m: &Model, area: Rect, hits: &mut Hits)
         left.push(Span::styled(format!("{} ", theme::role_tag(n.role)), fg(theme::role_color(n.role))));
         left.push(Span::styled(n.name.clone(), fg(TEXT).add_modifier(Modifier::BOLD)));
         // A composed name (`<ref or task> <short>`) already leads with the task: no repeat.
-        let sub = match &n.task_id {
+        let mut sub = match &n.task_id {
             Some(t) if !n.name.contains(' ') => format!("  {t} · {}", n.title),
             _ => format!("  {}", n.title),
         };
+        // Another agent than Claude says which (canvas `Thread` prop `plain`).
+        if !n.kind.is_empty() && n.kind != "claude" {
+            sub.push_str(&format!(" · {}", n.kind));
+        }
         left.push(Span::styled(sub, fg(DIM)));
     }
     let mut right = vec![];
@@ -156,8 +177,10 @@ fn title(node: Option<&Node>, app: &App, m: &Model, area: Rect, hits: &mut Hits)
         right.push(Span::styled(format!("{}{ctx}  ", theme::money(n.cost_own)), fg(DIM)));
         // Session buttons (canvas `Thread`, 2026-12-20): dim while the agent does not rest; a
         // press then says why.
-        let busy = crate::tui::app::busy_why(n.disp).is_some();
+        let rests = crate::tui::app::busy_why(n.disp).is_none();
         for &k in crate::tui::app::session_keys(n) {
+            // A kind without the command dims it too (canvas `Thread` prop `plain`).
+            let busy = !rests || crate::tui::app::unsupported_why(n, k).is_some();
             let label = if k == 'C' { "⇲ compact" } else { "↻ restart" };
             let x = width(&right);
             right.push(Span::styled("│ ", fg(BORDER)));

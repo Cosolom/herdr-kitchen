@@ -230,6 +230,34 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize) -> Rows {
     if let Some(run) = &run {
         run_strip(&mut out, run, m.now, w);
     }
+    // An `ask` whose answer came back undelivered (canvas `Pass` prop `ask`): why, the answer
+    // kept, and kitchen's options instead of the agent's (answered already).
+    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed {
+        let (glyph, color, head, tail) = match q.raw.as_deref() {
+            Some(crate::bus::ASK_UNKNOWN) => (
+                "◌",
+                AMBER,
+                "may have been delivered: the bus stopped while sending it",
+                " · look at the agent's thread before you resend",
+            ),
+            Some(crate::bus::ASK_CLOSED) => ("✕", RED, "answer not delivered: the agent closed", ""),
+            _ => ("✕", RED, "answer not delivered: the agent moved to another task", ""),
+        };
+        wrapped(&mut out, None, &format!("{glyph} {head}"), fg(color), w, None);
+        let kept = format!("your answer: {}{tail}", q.answer.as_deref().unwrap_or("—"));
+        wrapped(&mut out, None, &kept, fg(DIM), w, None);
+        out.push(plain(Line::raw("")));
+        let answerable = !r.delegated;
+        for (i, o) in ["Resend to the agent", "Hand it to the sous", "Drop it"].into_iter().enumerate() {
+            let lead = Span::styled(format!("{}  ", i + 1), fg(SOUS).add_modifier(Modifier::BOLD));
+            let target = answerable.then(|| Target::PassOption { qid: r.qid, n: i as u8 + 1 });
+            wrapped(&mut out, Some(lead), o, fg(TEXT), w, target);
+        }
+        out.push(plain(Line::raw("")));
+        let hint = if r.delegated { "with the sous · o open in herdr · z snooze" } else { "1-3 or click · o open in herdr · z snooze 30m" };
+        wrapped(&mut out, None, hint, fg(DIM), w, None);
+        return out;
+    }
     // Terminal lines are cut, not wrapped: they are a picture of the screen.
     let screen_line = |l: &str| plain(Line::styled(fit(&format!("│ {l}"), w), fg(DIM)));
     match q.shown_as() {

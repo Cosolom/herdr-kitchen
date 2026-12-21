@@ -92,6 +92,32 @@ impl Ledger {
         Ok(())
     }
 
+    /// Send an undelivered answer (back on the pass) again: the kept text plus `note`, to the
+    /// agent's session and task as they are now.
+    pub fn resend_ask(&self, id: i64, note: &str) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let agent: i64 = self
+            .conn
+            .query_row(
+                "SELECT agent_id FROM questions WHERE id = ?1 AND kind = 'ask' AND status = 'delivery_failed'",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| anyhow::anyhow!("#{id} has no undelivered answer to resend"))?;
+        let to = self.recipient_now(agent)?;
+        let n = self.conn.execute(
+            "UPDATE outbox SET text = text || ?2, session_id = ?3, task_id = ?4, created_at = ?5,
+                 state = 'queued', dropped_at = NULL
+             WHERE question_id = ?1 AND state != 'delivered'",
+            params![id, note, to.session_id, to.task_id, now()],
+        )?;
+        anyhow::ensure!(n == 1, "#{id} has no undelivered answer to resend");
+        self.conn.execute("UPDATE questions SET status = 'answered' WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Close an `ask` that still waits (open, answered and undelivered, or back on the pass) and
     /// drop its undelivered row.
     pub fn withdraw_ask(&self, id: i64, reason: &str) -> anyhow::Result<()> {

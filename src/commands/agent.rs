@@ -73,6 +73,20 @@ pub(crate) fn run_in(ctx: &Ctx, pane: &str, line: &str) -> anyhow::Result<()> {
 /// resumes agents on restore. Nothing is sent to the model until someone writes to it.
 pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     let a = load_agent(ctx, id)?;
+    // An agent kitchen has no adapter for cannot be resumed: it starts anew with its role.
+    if crate::agent::of(&a).name() == "plain" {
+        return match asleep(ctx, &a)? {
+            None => anyhow::bail!("{}'s pane is gone", a.name),
+            Some(false) => Ok(format!("{} is already awake", a.name)),
+            Some(true) => {
+                let first = fresh_opening(ctx, &a)?;
+                run_in(ctx, &a.pane_id, &launch_line(ctx, &a, None, Some(&first))?)?;
+                ctx.ledger.set_state(id, "unknown")?;
+                ctx.ledger.log_event("woke", &serde_json::json!({"agent": id, "fresh": true}))?;
+                Ok(format!("started {} anew (no session to resume)", a.name))
+            }
+        };
+    }
     let Some(session) = a.session_id.clone() else {
         anyhow::bail!("{} has no session to resume yet", a.name);
     };
@@ -86,6 +100,25 @@ pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
             Ok(format!("woke {} (session {session})", a.name))
         }
     }
+}
+
+/// The first prompt of an agent started anew: a cook's newest brief (it carries the cook's
+/// role), the chef's or a sous's role file.
+fn fresh_opening(ctx: &Ctx, a: &Agent) -> anyhow::Result<String> {
+    if a.role == Role::Cook {
+        let prefix = format!("{}-", a.id);
+        let brief = std::fs::read_dir(ctx.state_dir.join("briefs"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".md")))
+            .max()
+            .ok_or_else(|| anyhow::anyhow!("{} has no brief to start from", a.name))?;
+        return Ok(format!("Read {} and follow it.", brief.display()));
+    }
+    let tenant = if a.role == Role::Chef { None } else { a.tenant.as_deref() };
+    crate::agent::role_opening(crate::agent::of(a), &ctx.state_dir, a.role, tenant)
 }
 
 pub fn message(ctx: &Ctx, id: i64, text: &str) -> anyhow::Result<String> {
@@ -324,6 +357,36 @@ mod tests {
         let resume = calls.iter().find(|c| c.starts_with("send_text p1")).expect("resume");
         assert!(resume.contains("claude --settings '") && resume.contains(".json' --name 'cook-p1@t' --resume 's-1'"), "{resume}");
         assert!(calls.contains(&"send_keys p1 enter".to_string()));
+    }
+
+    #[test]
+    fn wake_without_a_session_starts_the_agent_fresh() {
+        // An agent kitchen has no adapter for has no session to resume: it starts again with
+        // its role (a sous) or its task's brief (a cook).
+        let mut k = Kit::new();
+        k.cfg.tenants[0].agent = Some("codex".into());
+        let sous = k.agent(Role::Sous, "ps");
+        k.ledger.set_kind(sous, "codex").unwrap();
+        assert!(wake(&k.ctx(None), sous).unwrap().contains("already awake"));
+        k.api.set_agent("ps", None);
+        let out = wake(&k.ctx(None), sous).unwrap();
+        assert!(out.contains("started") && out.contains("anew"), "{out}");
+        let line = k.api.calls().into_iter().find(|c| c.starts_with("send_text ps")).expect("launched");
+        assert!(line.contains("codex") && line.contains("Read ") && line.contains("sous.md"), "{line}");
+        assert!(!line.contains("resume"), "{line}");
+
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.set_kind(cook, "codex").unwrap();
+        let briefs = k.ctx(None).state_dir.join("briefs");
+        std::fs::create_dir_all(&briefs).unwrap();
+        std::fs::write(briefs.join(format!("{cook}-t-t-1-20261221-1000.md")), "old").unwrap();
+        let newest = briefs.join(format!("{cook}-t-t-1-20261221-1100.md"));
+        std::fs::write(&newest, "new").unwrap();
+        std::fs::write(briefs.join(format!("{}-t-t-1-20261221-1200.md", cook + 100)), "another agent's").unwrap();
+        k.api.set_agent("p1", None);
+        wake(&k.ctx(None), cook).unwrap();
+        let line = k.api.calls().into_iter().find(|c| c.starts_with("send_text p1")).expect("launched");
+        assert!(line.contains(&format!("{cook}-t-t-1-20261221-1100.md")), "the newest brief of this cook: {line}");
     }
 
     #[test]

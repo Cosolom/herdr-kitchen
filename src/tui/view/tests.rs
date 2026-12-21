@@ -794,6 +794,35 @@ fn pass_detail_shows_options_and_breadcrumb() {
 }
 
 #[test]
+fn an_undelivered_ask_shows_why_its_answer_and_kitchens_options() {
+    // Canvas `Pass` prop `ask = moved` / `unknown`.
+    let mut q = question(1, 7, QKind::Ask);
+    q.options = vec!["Yes, with retries".into(), "No".into()];
+    q.type_option = Some(3);
+    q.status = QStatus::DeliveryFailed;
+    q.answer = Some("option 1: Yes, with retries".into());
+    q.raw = Some(crate::bus::ASK_MOVED.into());
+    let m = pass_model(vec![q.clone()]);
+    let b = render(&pass_app(&m), &m, 140, 40);
+    let t = text(&b);
+    assert!(t.contains("✕ answer not delivered: the agent moved to another task"), "{t}");
+    assert!(t.contains("your answer: option 1: Yes, with retries"), "{t}");
+    assert!(t.contains("1  Resend to the agent") && t.contains("2  Hand it to the sous") && t.contains("3  Drop it"), "{t}");
+    assert!(!t.contains("1  Yes, with retries"), "the agent's options are answered already: {t}");
+    let (x, y) = spot(&b, "answer not delivered", "✕");
+    assert_eq!(b[(x, y)].fg, theme::RED);
+
+    q.raw = Some(crate::bus::ASK_UNKNOWN.into());
+    let m = pass_model(vec![q]);
+    let b = render(&pass_app(&m), &m, 200, 40);
+    let t = text(&b);
+    assert!(t.contains("◌ may have been delivered: the bus stopped while sending it"), "{t}");
+    assert!(t.contains("look at the agent's thread before you resend"), "{t}");
+    let (x, y) = spot(&b, "may have been delivered", "◌");
+    assert_eq!(b[(x, y)].fg, theme::AMBER);
+}
+
+#[test]
 fn pass_detail_screen_only_for_selected_qid() {
     let m = pass_model(vec![question(1, 7, QKind::Dialog)]);
     let mut a = pass_app(&m);
@@ -1369,6 +1398,7 @@ fn thread_app(size: crate::tui::app::ThreadSize) -> App {
     a.thread = Some(ThreadView {
         agent: 7,
         found: true,
+        plain: None,
         rows: vec![
             row(Some("sous acme"), Turn::In, "Brief: find the brute force in access.log"),
             row(None, Turn::Out, "On it."),
@@ -1639,7 +1669,7 @@ fn a_click_unfolds_one_run_and_folds_it_back() {
 #[test]
 fn thread_placeholders() {
     let mut a = thread_app(crate::tui::app::ThreadSize::Half);
-    a.thread = Some(crate::tui::app::ThreadView { agent: 7, found: false, rows: vec![] });
+    a.thread = Some(crate::tui::app::ThreadView { agent: 7, found: false, rows: vec![], plain: None });
     assert!(text(&render(&a, &model(), 160, 40)).contains("no Claude session yet"));
     a.sel_brigade = Some(NodeKey::Agent(9));
     assert!(text(&render(&a, &model(), 160, 40)).contains("works inside its cook's session"));
@@ -1647,6 +1677,32 @@ fn thread_placeholders() {
     a.input = crate::tui::app::Input::Message { agent: 7, text: crate::tui::editor::Editor::with_text(true, "hello") };
     let t = text(&render(&a, &model(), 160, 40));
     assert!(t.contains("to cook cook7") && t.contains("hello"), "{t}");
+}
+
+#[test]
+fn plain_thread_draws_the_pane_screen_under_a_dim_line() {
+    // Canvas `Thread` prop `plain = on`.
+    let mut i = inputs();
+    i.agents.iter_mut().find(|a| a.id == 7).unwrap().kind = "opencode".into();
+    let m = build_model(&i, true, None);
+    let mut a = thread_app(crate::tui::app::ThreadSize::Half);
+    let screen = "  $ npm test -- checkout\n    ✓ 41 passed · 0 failed".to_string();
+    a.thread = Some(crate::tui::app::ThreadView {
+        agent: 7,
+        found: true,
+        rows: vec![],
+        plain: Some(crate::tui::app::PlainScreen { kind: "opencode".into(), screen }),
+    });
+    let b = render(&a, &m, 160, 40);
+    let t = text(&b);
+    assert!(t.contains("plain mode: opencode has no kitchen adapter"), "{t}");
+    assert!(t.contains("✓ 41 passed · 0 failed"), "{t}");
+    let (x, y) = spot(&b, "plain mode", "plain mode");
+    assert_eq!(b[(x, y)].fg, theme::DIM);
+    // The session buttons are dim: kitchen cannot type opencode's commands.
+    let (x, y) = spot(&b, "⇲ compact", "⇲ compact");
+    assert_eq!(b[(x, y)].fg, theme::DIM);
+    assert!(lines(&b)[y as usize].contains("· opencode"), "the title names the agent: {}", lines(&b)[y as usize]);
 }
 
 // ----- the input box (canvas `Thread`, prop `input`) -----
@@ -3189,6 +3245,7 @@ accept = { "awin.activity" = "UNKNOWN" }
         a.thread = Some(ThreadView {
             agent: 8,
             found: true,
+        plain: None,
             rows: vec![ThreadRow {
                 who: None,
                 turn: crate::thread::Turn::Out,

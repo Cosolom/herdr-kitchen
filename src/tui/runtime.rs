@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 
 use super::burst::{Burst, classify};
-use super::app::{Act, App, Hits, Tab, ThreadRow, ThreadView, Toggles, on_key, on_mouse, on_paste, thread_agent};
+use super::app::{Act, App, Hits, PlainScreen, Tab, ThreadRow, ThreadView, Toggles, on_key, on_mouse, on_paste, thread_agent};
 use super::model::{Inputs, Model, TenantView, build_model};
 use super::presence;
 use crate::commands::{self, Ctx};
@@ -33,6 +33,8 @@ pub fn execute(ctx: &Ctx, act: &Act) -> anyhow::Result<String> {
         Act::Answer { qid, reply } => answer::answer(ctx, *qid, reply.clone()),
         Act::Open(qid) => answer::open(ctx, *qid),
         Act::Delegate(qid) => pass::delegate(ctx, *qid),
+        Act::ResendAsk(qid) => commands::ask::resend(ctx, *qid),
+        Act::DropAsk(qid) => commands::ask::drop_answer(ctx, *qid),
         Act::Snooze(qid) => pass::snooze(ctx, *qid, 30),
         Act::Message { agent: id, text } => agent::message(ctx, *id, text),
         Act::SaveImage(_) => crate::clipboard::save_image(&crate::clipboard::images_dir(&ctx.state_dir)).map(|p| p.display().to_string()),
@@ -208,9 +210,16 @@ pub fn read_thread(
     projects: &Path,
     cache: &mut HashMap<i64, (String, crate::thread::Thread)>,
     agent: i64,
+    api: Option<&dyn HerdrApi>,
 ) -> anyhow::Result<ThreadView> {
-    let none = ThreadView { agent, found: false, rows: vec![] };
+    let none = ThreadView { agent, found: false, rows: vec![], plain: None };
     let Some(a) = ledger.agent(agent)? else { return Ok(none) };
+    // Kitchen reads only Claude Code's transcripts; any other agent shows its pane's screen.
+    if a.kind != "claude" {
+        let screen = api.and_then(|api| api.read_visible(&a.pane_id, PLAIN_LINES).ok()).unwrap_or_default();
+        let plain = Some(PlainScreen { kind: a.kind.clone(), screen });
+        return Ok(ThreadView { agent, found: true, rows: vec![], plain });
+    }
     let Some(session) = a.session_id.clone() else { return Ok(none) };
     if cache.get(&agent).is_none_or(|(s, _)| *s != session) {
         // The thread is read from Claude Code's transcript; other agents show none yet.
@@ -229,8 +238,11 @@ pub fn read_thread(
         .zip(who)
         .map(|(l, who)| ThreadRow { who, turn: l.turn, text: l.text, at: l.at })
         .collect();
-    Ok(ThreadView { agent, found: true, rows })
+    Ok(ThreadView { agent, found: true, rows, plain: None })
 }
+
+/// How much of a plain agent's screen the thread shows.
+const PLAIN_LINES: u32 = 60;
 
 /// Everything one refresh needs. `api = None` (or a failed snapshot) keeps the ledger
 /// data and reports Herdr as not answering.
@@ -487,9 +499,10 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
         let projects = crate::transcript::default_projects_dir();
         let mut threads = HashMap::new();
         for req in rx {
-            // Threads come from files and the ledger: no Herdr needed.
+            // Threads come from files and the ledger; a plain agent's from its pane's screen.
             if let Req::Thread(agent) = req {
-                if let Ok(t) = read_thread(&ledger, &projects, &mut threads, agent)
+                let api = ledger.agent(agent).ok().flatten().filter(|a| a.kind != "claude").and_then(|_| Env::api());
+                if let Ok(t) = read_thread(&ledger, &projects, &mut threads, agent, api.as_ref().map(|a| a as &dyn HerdrApi))
                     && tx.send(Done::Thread(t)).is_err()
                 {
                     return;
@@ -809,7 +822,7 @@ mod tests {
         let cook = k.agent(Role::Cook, "p1");
         let projects = k.dir.path().join("projects");
         let mut cache = HashMap::new();
-        let none = read_thread(&k.ledger, &projects, &mut cache, cook).unwrap();
+        let none = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
         assert!(!none.found && none.rows.is_empty(), "no session yet");
 
         k.ledger.set_session(cook, "sess-1").unwrap();
@@ -819,16 +832,39 @@ mod tests {
         std::fs::write(&file, user("Read brief.md and follow it.") + &user("typed by hand")).unwrap();
         execute(&k.ctx(Some("ps")), &Act::Message { agent: cook, text: "and the error log".into() }).unwrap();
         crate::commands::log_prompt(&k.ledger, cook, "sous t", "Read brief.md and follow it.").unwrap();
-        let t = read_thread(&k.ledger, &projects, &mut cache, cook).unwrap();
+        let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
         assert!(t.found);
         let who: Vec<_> = t.rows.iter().map(|r| r.who.clone().unwrap()).collect();
         assert_eq!(who, vec!["sous t", "you"], "the brief matched a logged prompt; the rest was typed");
 
         let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
         std::io::Write::write_all(&mut f, user("and the error log").as_bytes()).unwrap();
-        let t = read_thread(&k.ledger, &projects, &mut cache, cook).unwrap();
+        let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
         assert_eq!(t.rows.len(), 3);
         assert_eq!(t.rows[2].who.as_deref(), Some("sous t"), "sent with kitchen message from the sous");
+    }
+
+    #[test]
+    fn plain_thread_is_the_pane_screen() {
+        // Canvas `Thread` prop `plain`: no transcript kitchen can read, so the pane's screen.
+        let k = Kit::new();
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.set_kind(cook, "opencode").unwrap();
+        k.ledger.set_session(cook, "ses-9").unwrap();
+        k.api.screens.borrow_mut().insert("p1".into(), "  $ npm test\n    ✓ 41 passed".into());
+        let projects = k.dir.path().join("projects");
+        let mut cache = HashMap::new();
+        let t = read_thread(&k.ledger, &projects, &mut cache, cook, Some(&k.api)).unwrap();
+        assert!(t.found && t.rows.is_empty());
+        let p = t.plain.expect("plain");
+        assert_eq!(p.kind, "opencode");
+        assert_eq!(p.screen, "  $ npm test\n    ✓ 41 passed");
+        // Without Herdr the screen is unknown, still plain.
+        let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
+        assert_eq!(t.plain.map(|p| p.screen), Some(String::new()));
+        // A Claude agent keeps its transcript thread.
+        let sous = k.agent(Role::Sous, "ps");
+        assert!(read_thread(&k.ledger, &projects, &mut cache, sous, Some(&k.api)).unwrap().plain.is_none());
     }
 
     #[test]

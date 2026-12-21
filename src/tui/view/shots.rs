@@ -312,6 +312,7 @@ fn thread() -> ThreadView {
     ThreadView {
         agent: 11,
         found: true,
+        plain: None,
         rows: vec![
             row(Some("sous acme"), Turn::In, "Brief: ACME-1204. Bots try passwords on /user/login, ~40 req/s from rotating IPs. Rate-limit it without locking out real users.", "10:02"),
             row(None, Turn::Out, "Reproduced on stage: 300 attempts in 8 s, no limit. The form posts straight to the auth controller.", "10:09"),

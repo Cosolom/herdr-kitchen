@@ -236,6 +236,15 @@ pub struct ThreadView {
     /// The agent has a transcript (it may still be empty).
     pub found: bool,
     pub rows: Vec<ThreadRow>,
+    /// An agent kitchen reads no transcript of: its pane's screen instead of the rows.
+    pub plain: Option<PlainScreen>,
+}
+
+/// A plain agent's thread (canvas `Thread` prop `plain`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlainScreen {
+    pub kind: String,
+    pub screen: String,
 }
 
 /// What a confirm prompt (`y` / anything else) will do.
@@ -328,6 +337,9 @@ pub enum Act {
     Answer { qid: i64, reply: Reply },
     Open(i64),
     Delegate(i64),
+    /// An undelivered `ask` answer: send it again, or close the question.
+    ResendAsk(i64),
+    DropAsk(i64),
     Snooze(i64),
     Message { agent: i64, text: String },
     /// Save the clipboard's image to a file for the box of this addressee: its text carries
@@ -2063,6 +2075,24 @@ pub fn busy_why(d: Disp) -> Option<&'static str> {
     }
 }
 
+/// Why the session button `c` (`C` compact, `R` restart) cannot act on `n`'s agent: its kind
+/// has no such command (canvas `Thread` prop `plain`). Restart is `/clear` plus the role prompt.
+pub fn unsupported_why(n: &Node, c: char) -> Option<String> {
+    use crate::agent::PaneCommand;
+    use crate::ledger::Role;
+    let k = crate::agent::kind(&n.kind);
+    let role = match n.role {
+        NodeRole::Chef => Role::Chef,
+        NodeRole::Sous => Role::Sous,
+        _ => Role::Cook,
+    };
+    let can = match c {
+        'C' => k.command(&PaneCommand::Compact).is_some(),
+        _ => k.command(&PaneCommand::Clear).is_some() && k.role_prompt(role).is_some(),
+    };
+    (!can && n.agent_id.is_some()).then(|| format!("not supported by {}", n.kind))
+}
+
 /// The session buttons the thread title offers for `n`: `C` compact for any agent with a
 /// pane, `R` restart for the chef and a sous.
 pub fn session_keys(n: &Node) -> &'static [char] {
@@ -2227,6 +2257,10 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
                 app.status = "only the chef and a sous are restarted; C compacts a cook".into();
                 return None;
             }
+            if let Some(why) = unsupported_why(&node, c) {
+                app.status = format!("{}: {why}", node.name);
+                return None;
+            }
             if let Some(why) = busy_why(node.disp) {
                 app.status = format!("{} {why}", node.name);
                 return None;
@@ -2330,6 +2364,17 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
                 app.input = Input::Confirm(Pending::PlanReject { qid });
                 None
             }
+            KeyCode::Char('z') => Some(Act::Snooze(qid)),
+            _ => None,
+        };
+    }
+    // An `ask` whose answer came back undelivered: kitchen's options (canvas `Pass` prop `ask`).
+    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed && !row.delegated {
+        return match k.code {
+            KeyCode::Char('1') => Some(Act::ResendAsk(qid)),
+            KeyCode::Char('2' | 's') => Some(Act::Delegate(qid)),
+            KeyCode::Char('3') => Some(Act::DropAsk(qid)),
+            KeyCode::Char('o') => Some(Act::Open(qid)),
             KeyCode::Char('z') => Some(Act::Snooze(qid)),
             _ => None,
         };
@@ -2734,6 +2779,27 @@ mod tests {
     }
 
     #[test]
+    fn buttons_dim_for_a_plain_agent() {
+        // Canvas `Thread` prop `plain`: kitchen cannot type opencode's commands.
+        let mut ag = vec![agent(1, Role::Chef, None), agent(5, Role::Sous, None), agent(8, Role::Cook, None)];
+        ag[1].kind = "opencode".into();
+        ag[2].kind = "opencode".into();
+        let i = Inputs { agents: ag, tenants: tenants(&["a"]), now: "2026-11-21T11:00:00+00:00".parse().unwrap(), ..Default::default() };
+        let m = build_model(&i, true, None);
+        let mut app = App::default();
+        select(&mut app, &m, NodeKey::Agent(5));
+        let n = app.selected_node(&m).unwrap();
+        assert_eq!(unsupported_why(&n, 'C').as_deref(), Some("not supported by opencode"));
+        assert_eq!(unsupported_why(&n, 'R').as_deref(), Some("not supported by opencode"));
+        assert_eq!(on_key(&mut app, &m, ch('C')), None);
+        assert!(app.status.contains("not supported by opencode"), "{}", app.status);
+        assert_eq!(on_key(&mut app, &m, ch('R')), None);
+        assert_eq!(app.input, Input::None, "no confirm for a restart it cannot do");
+        select(&mut app, &m, NodeKey::Root);
+        assert_eq!(unsupported_why(&app.selected_node(&m).unwrap(), 'C'), None, "a Claude chef compacts");
+    }
+
+    #[test]
     fn session_buttons_act_as_their_keys() {
         let m = model(vec![]);
         let mut app = App::default();
@@ -2812,6 +2878,23 @@ mod tests {
         let m = model(vec![sq]);
         app.sync(&m);
         assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Answer { qid: 2, reply: Reply::Option(2) }));
+    }
+
+    #[test]
+    fn an_undelivered_ask_offers_resend_the_sous_or_drop() {
+        // Canvas `Pass` prop `ask = moved / unknown`: the options are kitchen's, not the agent's.
+        let mut aq = q(2, 7, QKind::Ask, Some(3));
+        aq.options = vec!["a".into(), "b".into()];
+        aq.status = QStatus::DeliveryFailed;
+        aq.answer = Some("option 1: a".into());
+        let m = model(vec![aq]);
+        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        app.sync(&m);
+        assert_eq!(on_key(&mut app, &m, ch('1')), Some(Act::ResendAsk(2)));
+        assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Delegate(2)));
+        assert_eq!(on_key(&mut app, &m, ch('3')), Some(Act::DropAsk(2)));
+        assert_eq!(on_key(&mut app, &m, ch('i')), None, "no new answer while one is kept");
+        assert_eq!(app.input, Input::None);
     }
 
     #[test]

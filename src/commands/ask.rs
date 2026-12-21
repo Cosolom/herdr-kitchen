@@ -54,6 +54,35 @@ pub fn withdraw(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     Ok(format!("ask #{id} withdrawn"))
 }
 
+/// An answer that came back to the pass undelivered (`delivery_failed`): the human's call.
+fn undelivered(ctx: &Ctx, id: i64) -> anyhow::Result<crate::ledger::Question> {
+    if ctx.caller()?.is_some() {
+        anyhow::bail!("an undelivered answer is the human's call");
+    }
+    ctx.ledger
+        .question(id)?
+        .filter(|q| q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed)
+        .ok_or_else(|| anyhow::anyhow!("#{id} has no undelivered answer"))
+}
+
+/// Send an undelivered answer again, to the agent as it is now; one asked in an earlier task
+/// says so (canvas `Pass` prop `ask`).
+pub fn resend(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
+    let q = undelivered(ctx, id)?;
+    let note = if q.raw.as_deref() == Some(crate::bus::ASK_MOVED) { "\n(asked in an earlier task)" } else { "" };
+    ctx.ledger.resend_ask(id, note)?;
+    ctx.ledger.log_event("ask_resent", &serde_json::json!({"id": id}))?;
+    Ok(format!("#{id}: resent; the answer goes to the agent once it rests"))
+}
+
+/// Close an undelivered answer's question without sending it.
+pub fn drop_answer(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
+    undelivered(ctx, id)?;
+    ctx.ledger.withdraw_ask(id, "dropped")?;
+    ctx.ledger.log_event("ask_dropped", &serde_json::json!({"id": id}))?;
+    Ok(format!("#{id}: dropped"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +147,30 @@ mod tests {
         for id in ids {
             assert_eq!(k.ledger.question(id).unwrap().unwrap().status, QStatus::Closed);
         }
+    }
+
+    #[test]
+    fn an_undelivered_answer_is_resent_or_dropped_by_the_human() {
+        let k = Kit::new();
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.create_task("t", "T-1", "title", cook).unwrap();
+        ask(&k.ctx(Some("p1")), "one?", &opts(), false, None).unwrap();
+        ask(&k.ctx(Some("p1")), "two?", &opts(), false, None).unwrap();
+        let ids: Vec<i64> = k.ledger.open_questions().unwrap().iter().map(|q| q.id).collect();
+        for &id in &ids {
+            crate::commands::answer::answer(&k.ctx(None), id, crate::commands::answer::Reply::Option(1)).unwrap();
+        }
+        assert!(resend(&k.ctx(None), ids[0]).is_err(), "not back on the pass yet");
+        k.ledger.ask_back_on_pass(ids[0], crate::bus::ASK_MOVED).unwrap();
+        k.ledger.ask_back_on_pass(ids[1], crate::bus::ASK_UNKNOWN).unwrap();
+        assert!(resend(&k.ctx(Some("p1")), ids[0]).is_err(), "the human's call");
+        resend(&k.ctx(None), ids[0]).unwrap();
+        let rows = k.ledger.queued_prompts(None).unwrap();
+        let moved = rows.iter().find(|r| r.text.contains(&format!("#{}", ids[0]))).unwrap();
+        assert!(moved.text.ends_with("\n(asked in an earlier task)"), "{}", moved.text);
+        drop_answer(&k.ctx(None), ids[1]).unwrap();
+        assert_eq!(k.ledger.question(ids[1]).unwrap().unwrap().status, QStatus::Closed);
+        assert_eq!(k.ledger.queued_prompts(None).unwrap().len(), 1, "the dropped one's row is gone");
     }
 
     #[test]

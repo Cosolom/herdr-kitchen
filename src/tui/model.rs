@@ -51,6 +51,8 @@ pub struct Node {
     pub name: String,
     pub tenant: Option<String>,
     pub agent_id: Option<i64>,
+    /// The agent's kind (`claude`, `codex`, `opencode`…); empty for a row with no agent.
+    pub kind: String,
     pub task_id: Option<String>,
     pub title: String,
     pub disp: Disp,
@@ -365,6 +367,7 @@ fn blank(key: NodeKey, role: NodeRole, name: &str) -> Node {
         name: name.into(),
         tenant: None,
         agent_id: None,
+        kind: String::new(),
         task_id: None,
         title: String::new(),
         disp: Disp::Idle,
@@ -418,6 +421,7 @@ fn agent_node(a: &Agent, role: NodeRole, i: &Inputs) -> Node {
     let mut n = blank(NodeKey::Agent(a.id), role, &a.name);
     n.tenant = a.tenant.clone();
     n.agent_id = Some(a.id);
+    n.kind = a.kind.clone();
     n.task_id = a.task_id.clone();
     n.title = clean_title(a.title.as_deref().or_else(|| task.and_then(|t| t.title.as_deref())).unwrap_or_default());
     n.disp = disp;
