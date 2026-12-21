@@ -420,7 +420,6 @@ fn launch(
     sender: &str,
 ) -> anyhow::Result<String> {
     let name = target.name;
-    let (brief, cwd) = prepare(ctx, a, target, tenant, body, id)?;
     // Before the tab: a failure here leaves no tab behind and the reservation still starting.
     let mut r = ctx.cfg.resolve(crate::ledger::Role::Cook, Some(tenant))?;
     // An adopted thread goes on in the agent it is, whatever the config runs for cooks now.
@@ -431,6 +430,7 @@ fn launch(
             .ok_or_else(|| anyhow::anyhow!("session {} is a {} session, which has no default command", s.session_id, s.kind))?;
         r = crate::config::Resolved { kind: s.kind.clone(), cmd, model: None, effort: None };
     }
+    let (brief, cwd) = prepare(ctx, a, target, tenant, body, id, &r.kind)?;
     let first = format!("Read {} and follow it.", brief.display());
     let tab = super::agent_tab(name, &tenant.id);
     let cmd = crate::agent::kind(&r.kind).line(
@@ -491,6 +491,7 @@ pub(super) fn prepare(
     tenant: &crate::config::Tenant,
     body: &str,
     id: i64,
+    kind: &str,
 ) -> anyhow::Result<(PathBuf, PathBuf)> {
     let cwd = if let Some(s) = target.adopt {
         s.cwd.clone()
@@ -533,7 +534,7 @@ pub(super) fn prepare(
         }
     };
     let preamble = render(
-        PREAMBLE,
+        &crate::agent::render_for(PREAMBLE, kind),
         &[
             ("repos", &repos),
             ("fix_rule", &fix_rule),
@@ -1361,7 +1362,7 @@ mod tests {
         let k = Kit::new();
         let a = args(&k);
         let target = Target { name: "fixer", adopt: None, continuing: true, steps: None };
-        let (brief, _) = prepare(&k.ctx(None), &a, &target, k.cfg.tenant("t").unwrap(), "Next thing.", 7).unwrap();
+        let (brief, _) = prepare(&k.ctx(None), &a, &target, k.cfg.tenant("t").unwrap(), "Next thing.", 7, "claude").unwrap();
         let text = std::fs::read_to_string(brief).unwrap();
         assert!(text.contains("You are the same cook, now named `fixer` after this task. Your previous task is closed"), "{text}");
         assert!(!text.contains("continuing your own earlier conversation"), "{text}");

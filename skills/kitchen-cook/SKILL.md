@@ -11,8 +11,16 @@ task. These rules repeat its preamble.
 
 ## Asking the human
 
+<!-- agent: claude -->
 - Use only the `AskUserQuestion` tool. Never ask in plain text and wait. A question with no
   options to offer still goes through it: the human types an answer under "Other".
+<!-- agent: end -->
+<!-- agent: other -->
+- Use only `kitchen ask "<question>" --option <a> --option <b>` (`--multi` for several
+  answers), then end your turn: the answer comes later as a message `Answer to #N`, and other
+  messages may come first. Never ask in plain text and wait. A question with no options to
+  offer goes without `--option`: the human types the answer.
+<!-- agent: end -->
 - Give 2–4 options. Put the one you recommend first, with "(Recommended)" in its label.
 - The human answers from a queue (the pass), away from your terminal. Make the question
   self-contained: one sentence of context, then the decision.

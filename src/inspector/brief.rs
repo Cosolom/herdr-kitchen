@@ -8,7 +8,7 @@ use super::config::Job;
 use super::envelope::CheckResult;
 
 /// The standing read-only production line (spec §7), exact.
-pub const PROD_LINE: &str = "Read-only production access is approved for this scheduled run. Any change to production, ads, payments or data still needs an AskUserQuestion, unless this tenant's own skill documents a standing exception for it.";
+pub const PROD_LINE: &str = "Read-only production access is approved for this scheduled run. Any change to production, ads, payments or data still needs the human's OK through a question on the pass, unless this tenant's own skill documents a standing exception for it.";
 
 /// The line for a job without `prod`, exact.
 pub const NO_PROD_LINE: &str = "No production access is approved for this run: work without it.";

@@ -91,6 +91,36 @@ pub trait AgentKind: Sync {
 }
 
 /// The adapter for a kind's name: `claude`, else plain.
+/// `text` as an agent of `kind_name` reads it: unmarked lines stay; a block between
+/// `<!-- agent: claude -->` (or `<!-- agent: other -->`) and `<!-- agent: end -->` stays only
+/// for that kind (`other`: every kind but Claude); the marker lines go.
+pub fn render_for(text: &str, kind_name: &str) -> String {
+    if !text.contains("<!-- agent: ") {
+        return text.to_string();
+    }
+    let mine = if kind_name == "claude" { "claude" } else { "other" };
+    let mut keep = true;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        match line.trim().strip_prefix("<!-- agent: ").and_then(|r| r.strip_suffix("-->")).map(str::trim) {
+            Some("end") => keep = true,
+            Some(k) => keep = k == mine,
+            None if keep => out.push_str(line),
+            None => {}
+        }
+    }
+    out
+}
+
+/// How an agent of `kind_name` puts a question on the pass, as a phrase after "ask it".
+pub fn ask_with(kind_name: &str) -> &'static str {
+    if kind_name == "claude" {
+        "with `AskUserQuestion`"
+    } else {
+        "with `kitchen ask \"<question>\" --option <a> --option <b>` and end your turn (the answer comes as a message `Answer to #N`)"
+    }
+}
+
 pub fn kind(name: &str) -> &'static dyn AgentKind {
     match name {
         "claude" => &claude::Claude,
@@ -130,6 +160,39 @@ pub struct Lookup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every text that tells an agent how to ask names the way its own kind asks.
+    #[test]
+    fn texts_for_another_agent_name_no_ask_user_question() {
+        let mut texts: Vec<(&str, &str)> = crate::commands::setup::SKILLS
+            .iter()
+            .filter(|(n, _)| *n != "kitchen-retro")
+            .map(|&(n, b)| (n, b))
+            .collect();
+        texts.push(("preamble", crate::commands::PREAMBLE));
+        for (name, body) in texts {
+            let other = render_for(body, "codex");
+            assert!(!other.contains("AskUserQuestion"), "{name}: {other}");
+            assert!(other.contains("kitchen ask"), "{name}");
+            assert!(!other.contains("<!-- agent"), "{name}");
+            let claude = render_for(body, "claude");
+            assert!(claude.contains("AskUserQuestion"), "{name}");
+            assert!(!claude.contains("kitchen ask \""), "{name}");
+            assert!(!claude.contains("<!-- agent"), "{name}");
+        }
+        assert!(!crate::inspector::brief::PROD_LINE.contains("AskUserQuestion"));
+        assert!(!crate::lang::Lang::agent_rule(None).contains("AskUserQuestion"));
+        assert!(ask_with("codex").contains("kitchen ask"));
+        assert!(ask_with("claude").contains("AskUserQuestion"));
+    }
+
+    #[test]
+    fn render_for_keeps_the_kinds_blocks_and_drops_the_markers() {
+        let t = "a\n<!-- agent: claude -->\nb\n<!-- agent: end -->\n<!-- agent: other -->\nc\n<!-- agent: end -->\nd\n";
+        assert_eq!(render_for(t, "claude"), "a\nb\nd\n");
+        assert_eq!(render_for(t, "codex"), "a\nc\nd\n");
+        assert_eq!(render_for("no markers", "codex"), "no markers");
+    }
 
     #[test]
     fn session_of_a_v19_row_is_claude() {

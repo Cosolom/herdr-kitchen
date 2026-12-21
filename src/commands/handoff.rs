@@ -88,7 +88,7 @@ pub fn hand(ctx: &Ctx, a: &SpawnArgs, to: &str) -> anyhow::Result<String> {
         {
             return Err(exit(DENIED, format!("{} was approved for cook {}", a.task, item.name)));
         }
-        let (brief, _) = prepare(ctx, a, &target, tenant, &body, cook.id)?;
+        let (brief, _) = prepare(ctx, a, &target, tenant, &body, cook.id, &cook.kind)?;
         let brief = brief.display().to_string();
         let id = l.add_handoff(&tenant.id, cook.id, &a.task, &a.title, &brief, &sender)?;
         l.set_handoff_names(id, r.as_deref(), &short, steps_json.as_deref())?;

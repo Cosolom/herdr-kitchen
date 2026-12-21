@@ -585,7 +585,7 @@ fn install_skills_into(root: &Path) -> anyhow::Result<String> {
             continue;
         }
         std::fs::create_dir_all(path.parent().expect("skill dir"))?;
-        std::fs::write(&path, body)?;
+        std::fs::write(&path, crate::agent::render_for(body, "claude"))?;
         out.push(format!("installed {name}"));
     }
     Ok(out.join("; "))

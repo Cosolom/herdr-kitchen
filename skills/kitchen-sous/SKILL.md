@@ -26,18 +26,28 @@ close them. Kitchen (the `kitchen` CLI plus its bus) does all routing.
 This skill and kitchen's prompts are in English for you, not for the human. Write everything
 the human reads in the language `kitchen status` names on its `language:` line; with no such
 line, in the language your user instructions ask for, else the one the human writes in. That
-covers chat messages, `AskUserQuestion`, and every text that lands on the pass or in the
+covers chat messages, questions to the human, and every text that lands on the pass or in the
 inspector: `kitchen jobs report --note/--fix`, `kitchen jobs triage --why`, plan texts. Briefs
 for cooks stay English (kitchen tells cooks the language itself). Files and tracker entries
 follow the repository's rules.
 
 ## Asking the human
 
+<!-- agent: claude -->
 Ask every question with the `AskUserQuestion` tool, never in plain text and wait: the human
 answers on the pass, away from your terminal, and a question in plain text never reaches it.
 Give 2–4 options, the one you recommend first with "(Recommended)" in its label; one sentence
 of context, then the decision. A question with no options to offer still goes through it: the
 human types an answer under "Other".
+<!-- agent: end -->
+<!-- agent: other -->
+Ask every question with `kitchen ask "<question>" --option <a> --option <b>`, never in plain
+text and wait: the human answers on the pass, away from your terminal, and a question in plain
+text never reaches it. Give 2–4 options, the one you recommend first with "(Recommended)" in
+its label; one sentence of context, then the decision. A question with no options to offer
+goes without `--option`. Then end your turn: the answer comes later as a message
+`Answer to #N`, and other messages may come first.
+<!-- agent: end -->
 
 ## Autonomy decides what you may start
 
@@ -254,7 +264,7 @@ answer again.
     afterwards lifts the acceptance: the cook runs `kitchen done` again and you hear of it
     again. Kitchen refuses while the cook is still at work;
   - if acceptance waits on the human (a check only they can make, such as a button in a UI
-    behind a login, or a decision), ask it with `AskUserQuestion` right away, never as a
+    behind a login, or a decision), ask it right away as in "Asking the human", never as a
     request in your chat: the human reads the pass, not your terminal. Options such as
     "checked, works (Recommended)" → accept; "does not work" → hand the fix to this cook
     with `--to`; "accept without the check" → accept and note it in the tracker. Found live:

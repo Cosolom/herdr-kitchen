@@ -172,7 +172,7 @@ impl Lang {
             None => "in the language your user instructions ask for; if they name none, in the language the human writes in".into(),
         };
         format!(
-            "Write everything the human reads {which}: chat messages, `AskUserQuestion` questions and options, \
+            "Write everything the human reads {which}: chat messages, questions to the human and their options, \
              `kitchen jobs report --note/--fix` / `kitchen jobs triage --why` texts, summaries. \
              Files (code, comments, docs, commits) and tracker entries follow the repository's rules."
         )

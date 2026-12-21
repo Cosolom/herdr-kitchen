@@ -5,7 +5,14 @@ The kitchen (a Herdr plugin) tracks you; follow these rules exactly.
 
 ## Rules
 
+<!-- agent: claude -->
 1. **Asking the human.** Ask only through the `AskUserQuestion` tool.
+<!-- agent: end -->
+<!-- agent: other -->
+1. **Asking the human.** Ask only with `kitchen ask "<question>" --option <a> --option <b>`
+   (`--multi` for several answers, no option for a free answer), then end your turn: the
+   answer comes later as a message `Answer to #N`, and other messages may come first.
+<!-- agent: end -->
    - Give 2–4 concrete options and put the one you recommend first, marked "(Recommended)".
    - Keep the question short and self-contained: the human reads it on a queue ("the pass"),
      away from your terminal.

@@ -401,10 +401,11 @@ fn report_finished(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Sna
              check the result if it is cheap to check, update the tracker. When it is done and nothing \
              is left open (no question to the human, no follow-up), run `kitchen accept --task <ID>`: \
              the board shows a cook done only then. If something holds acceptance on the human (a \
-             check only they can make, a decision), ask it with `AskUserQuestion` (for example: \
+             check only they can make, a decision), ask it {} (for example: \
              checked, works / does not work / accept without it), never in chat: only that reaches \
              the pass. Then keep the cook for a follow-up on its topic or close its tab.",
-            lines.join("\n")
+            lines.join("\n"),
+            crate::agent::ask_with(&sous.kind)
         );
         match api.agent_prompt(&sous.pane_id, &text) {
             Ok(()) => {
@@ -1885,6 +1886,23 @@ mod tests {
         );
         tick(&f, &l, &subscribed(&l)).unwrap();
         assert_eq!(told(&f), 1, "told once");
+    }
+
+    #[test]
+    fn a_sous_of_another_kind_is_told_to_ask_its_way() {
+        let f = FakeHerdr::new();
+        f.add_pane("ps", "w1", AgentStatus::Idle);
+        f.add_pane("p1", "w1", AgentStatus::Idle);
+        let l = Ledger::open_memory().unwrap();
+        let sous = add(&l, Role::Sous, "t", "ps");
+        l.set_kind(sous, "codex").unwrap();
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.create_task("t", "T-1", "one", cook).unwrap();
+        l.finish_task(cook, "done", None, None, "—").unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        let told: Vec<_> = f.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps Cooks finished")).collect();
+        assert_eq!(told.len(), 1, "{:#?}", f.calls());
+        assert!(told[0].contains("kitchen ask") && !told[0].contains("AskUserQuestion"), "{}", told[0]);
     }
 
     #[test]
