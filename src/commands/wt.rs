@@ -102,7 +102,10 @@ pub(crate) fn make_worktree(
         args.push(b);
     }
     git(&repo.dir(), &args, None)?;
-    super::hooks::copy_local_settings(&tenant.root, &path)?;
+    // Claude Code's local settings (kitchen's hooks) serve a Claude cook only.
+    if ctx.ledger.agent(agent_id)?.is_none_or(|a| a.kind == "claude") {
+        super::hooks::copy_local_settings(&tenant.root, &path)?;
+    }
     let oid = git(&path, &["rev-parse", "HEAD"], None)?;
     ctx.ledger.add_worktree(&NewWorktree {
         tenant: tenant.id.clone(),

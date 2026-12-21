@@ -352,6 +352,7 @@ fn start_sous_within(ctx: &Ctx, tenant: &str, wait: std::time::Duration) -> anyh
     let r = ctx.cfg.resolve(Role::Sous, Some(t))?;
     let adapter = crate::agent::kind(&r.kind);
     let tab = super::agent_tab("sous", &t.id);
+    let opening = crate::agent::role_opening(adapter, &ctx.state_dir, Role::Sous, Some(&t.id))?;
     let cmd = adapter.line(
         ctx,
         &crate::agent::Launch {
@@ -363,7 +364,7 @@ fn start_sous_within(ctx: &Ctx, tenant: &str, wait: std::time::Duration) -> anyh
             model: r.model.as_deref(),
             effort: r.effort.as_deref(),
             resume: None,
-            first: adapter.role_prompt(Role::Sous),
+            first: Some(&opening),
         },
     )?;
     let ws = ensure_workspace(ctx, t)?;
@@ -435,7 +436,7 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
                 return Ok(format!("chef #{} resumed in {} (session {s})", c.id, c.pane_id));
             }
             (Some(false), None) => {
-                let opening = chef_opening(crate::agent::of(&c), first);
+                let opening = chef_opening(ctx, crate::agent::of(&c), first)?;
                 super::agent::run_in(ctx, &c.pane_id, &super::agent::launch_line(ctx, &c, None, opening.as_deref())?)?;
                 if let Some(t) = first {
                     super::log_prompt(ctx.ledger, c.id, sender, t)?;
@@ -453,11 +454,13 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
         None => ctx.ledger.last_session(Role::Chef)?,
     };
     std::fs::create_dir_all(&ctx.cfg.home)?;
-    install_skills_into(&ctx.cfg.home)?;
     // Before the tab: a failure here leaves no tab behind.
     let r = ctx.cfg.resolve(Role::Chef, None)?;
+    if r.kind == "claude" {
+        install_skills_into(&ctx.cfg.home)?;
+    }
     let adapter = crate::agent::kind(&r.kind);
-    let opening = if session.is_none() { chef_opening(adapter, first) } else { None };
+    let opening = if session.is_none() { chef_opening(ctx, adapter, first)? } else { None };
     let line = adapter.line(
         ctx,
         &crate::agent::Launch {
@@ -504,12 +507,16 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
 
 /// A fresh chef's first prompt: its role prompt, with the human's first request if there is
 /// one (then the skill acts on it instead of greeting).
-fn chef_opening(adapter: &dyn crate::agent::AgentKind, first: Option<&str>) -> Option<String> {
-    match (adapter.role_prompt(Role::Chef), first) {
-        (Some(skill), Some(t)) => Some(format!("{skill} {t}")),
-        (Some(skill), None) => Some(skill.to_string()),
-        (None, t) => t.map(str::to_string),
-    }
+fn chef_opening(ctx: &Ctx, adapter: &dyn crate::agent::AgentKind, first: Option<&str>) -> anyhow::Result<Option<String>> {
+    Ok(Some(match (adapter.role_prompt(Role::Chef), first) {
+        (Some(skill), Some(t)) => format!("{skill} {t}"),
+        (Some(skill), None) => skill.to_string(),
+        // No skill: the role file, then the human's request.
+        (None, t) => {
+            let read = crate::agent::role_opening(adapter, &ctx.state_dir, Role::Chef, None)?;
+            t.map_or(read.clone(), |t| format!("{read}\n\n{t}"))
+        }
+    }))
 }
 
 /// Once a resumed chef is up, give it the first message.
@@ -531,6 +538,13 @@ fn say_after_resume(ctx: &Ctx, chef: &crate::ledger::Agent, first: Option<&str>,
 /// For a tenant this also installs kitchen's Claude Code hooks (commis rows).
 pub fn install_skills(ctx: &Ctx, tenant: &str) -> anyhow::Result<String> {
     let t = ctx.cfg.tenant(tenant)?;
+    // Skills and hooks are Claude Code's: only where a role of the tenant runs Claude (by the
+    // config, or a live agent started before a change of it).
+    let by_config = [Role::Sous, Role::Cook].into_iter().any(|r| ctx.cfg.resolve(r, Some(t)).is_ok_and(|r| r.kind == "claude"));
+    let live = ctx.ledger.live_agents()?.into_iter().any(|a| a.tenant.as_deref() == Some(&t.id) && a.kind == "claude");
+    if !by_config && !live {
+        return Ok("skipped: no Claude role".into());
+    }
     let mut out = install_skills_into(&t.root)?;
     if let Some(exe) = kitchen_exe(ctx) {
         out.push_str("; ");
@@ -1197,6 +1211,32 @@ mod tests {
         k.api.snapshot.borrow_mut().workspaces.clear();
         start_sous(&k.ctx(None), "t").unwrap();
         assert_eq!(k.api.count("workspace_create ws-t"), 1);
+    }
+
+    #[test]
+    fn a_plain_sous_starts_with_its_role_file() {
+        let mut k = Kit::new();
+        k.cfg.tenants[0].agent = Some("codex".into());
+        start_sous(&k.ctx(None), "t").unwrap();
+        let file = k.ctx(None).state_dir.join("roles").join("t").join("sous.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("kitchen ask") && !text.contains("AskUserQuestion") && !text.starts_with("---"), "{text}");
+        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
+        assert!(launch.contains(" codex ") && launch.contains("Read ") && launch.contains("sous.md"), "{launch}");
+        assert!(!launch.contains("/kitchen-sous"), "{launch}");
+    }
+
+    #[test]
+    fn install_skills_skips_a_tenant_without_a_claude_role() {
+        let mut k = Kit::new();
+        k.cfg.tenants[0].agent = Some("codex".into());
+        let out = install_skills(&k.ctx(None), "t").unwrap();
+        assert_eq!(out, "skipped: no Claude role");
+        assert!(!k.cfg.tenants[0].root.join(".claude").exists());
+        // A Claude cook under a Codex sous needs them.
+        k.cfg.tenants[0].cook = Some(crate::config::RoleCfg { agent: Some("claude".into()), ..Default::default() });
+        let out = install_skills(&k.ctx(None), "t").unwrap();
+        assert!(out.contains("installed kitchen-cook"), "{out}");
     }
 
     #[test]

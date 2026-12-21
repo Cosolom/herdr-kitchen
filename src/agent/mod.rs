@@ -112,6 +112,43 @@ pub fn render_for(text: &str, kind_name: &str) -> String {
     out
 }
 
+/// A role's rules for an agent with no skills: its skill's text without the front matter and
+/// the managed marker, rendered for `other`.
+pub fn role_text(role: Role) -> String {
+    let skill = match role {
+        Role::Chef => "kitchen-chef",
+        Role::Sous => "kitchen-sous",
+        _ => "kitchen-cook",
+    };
+    let body = crate::commands::setup::SKILLS.iter().find(|(n, _)| *n == skill).map_or("", |(_, b)| b);
+    let body = body.strip_prefix("---").and_then(|r| r.split_once("\n---").map(|(_, rest)| rest)).unwrap_or(body);
+    let body = body.trim_start_matches(['\r', '\n']);
+    let body = body.strip_prefix(crate::commands::setup::MANAGED).unwrap_or(body).trim_start_matches(['\r', '\n']);
+    render_for(body, "other")
+}
+
+/// Write a role's text for a non-Claude chef (`<state>/roles/chef.md`) or sous
+/// (`<state>/roles/<tenant>/sous.md`); kitchen's state, never the tenant's repo.
+pub fn role_file(state_dir: &std::path::Path, role: Role, tenant: Option<&str>) -> anyhow::Result<PathBuf> {
+    let dir = state_dir.join("roles");
+    let path = match tenant {
+        Some(t) => dir.join(t).join(format!("{}.md", role.as_str())),
+        None => dir.join(format!("{}.md", role.as_str())),
+    };
+    std::fs::create_dir_all(path.parent().expect("role dir"))?;
+    std::fs::write(&path, role_text(role))?;
+    Ok(path)
+}
+
+/// The first prompt that gives an agent its role: its skill (`/kitchen-sous`) where it has
+/// one, else "Read <role file> and follow it."
+pub fn role_opening(adapter: &dyn AgentKind, state_dir: &std::path::Path, role: Role, tenant: Option<&str>) -> anyhow::Result<String> {
+    match adapter.role_prompt(role) {
+        Some(p) => Ok(p.to_string()),
+        None => Ok(format!("Read {} and follow it.", role_file(state_dir, role, tenant)?.display())),
+    }
+}
+
 /// How an agent of `kind_name` puts a question on the pass, as a phrase after "ask it".
 pub fn ask_with(kind_name: &str) -> &'static str {
     if kind_name == "claude" {

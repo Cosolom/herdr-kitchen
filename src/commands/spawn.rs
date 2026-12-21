@@ -555,7 +555,9 @@ pub(super) fn prepare(
     // The agent id makes the name unique; `create_new` refuses to overwrite anyway.
     let brief = briefs.join(format!("{id}-{}-{}-{stamp}.md", slug(&tenant.id), slug(&a.task)));
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&brief)?;
-    std::io::Write::write_all(&mut f, format!("{preamble}{body}").as_bytes())?;
+    // An agent with no skills reads its role's rules at the top of its brief.
+    let role = if kind == "claude" { String::new() } else { format!("{}\n\n", crate::agent::role_text(crate::ledger::Role::Cook).trim_end()) };
+    std::io::Write::write_all(&mut f, format!("{role}{preamble}{body}").as_bytes())?;
     Ok((brief, cwd))
 }
 
@@ -642,6 +644,21 @@ mod tests {
         assert_eq!(cook.kind, "codex");
         let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
         assert!(launch.contains(" codex 'Read ") && !launch.contains("--settings"), "{launch}");
+    }
+
+    #[test]
+    fn a_plain_cooks_brief_starts_with_the_cook_role() {
+        let k = Kit::new();
+        let a = args(&k);
+        let target = Target { name: "fixer", adopt: None, continuing: false, steps: None };
+        let t = k.cfg.tenant("t").unwrap();
+        let (brief, _) = prepare(&k.ctx(None), &a, &target, t, "The work.", 7, "codex").unwrap();
+        let text = std::fs::read_to_string(brief).unwrap();
+        assert!(text.starts_with("# Kitchen cook"), "{text}");
+        assert!(text.contains("kitchen ask") && !text.contains("AskUserQuestion"), "{text}");
+        assert!(text.contains("# Kitchen brief — you are a cook") && text.ends_with("The work."), "{text}");
+        let (brief, _) = prepare(&k.ctx(None), &a, &target, t, "The work.", 8, "claude").unwrap();
+        assert!(std::fs::read_to_string(brief).unwrap().starts_with("# Kitchen brief"));
     }
 
     #[test]
