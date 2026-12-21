@@ -758,6 +758,12 @@ impl Ledger {
         Ok(())
     }
 
+    /// The agent's kind, once its launch resolved it (a cook's row is reserved before).
+    pub fn set_kind(&self, id: i64, kind: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE agents SET kind = ?2 WHERE id = ?1", params![id, kind])?;
+        Ok(())
+    }
+
     /// The context window the agent's transcript reports (tokens), `None` when it reports none.
     pub fn set_ctx_window(&self, id: i64, window: Option<i64>) -> anyhow::Result<()> {
         self.conn.execute("UPDATE agents SET ctx_window = ?2 WHERE id = ?1", params![id, window])?;

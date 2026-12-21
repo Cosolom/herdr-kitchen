@@ -349,13 +349,25 @@ fn start_sous_within(ctx: &Ctx, tenant: &str, wait: std::time::Duration) -> anyh
     if let Some(s) = ctx.ledger.sous_of(&t.id)? {
         return Ok(format!("sous #{} already running in {}", s.id, s.pane_id));
     }
-    let line = super::with_name(
-        super::agent_settings::with_settings(ctx, &ctx.cfg.defaults.agent_cmd, Some(t), &t.root, false)?,
-        &super::agent_tab("sous", &t.id),
-    );
+    let r = ctx.cfg.resolve(Role::Sous, Some(t))?;
+    let adapter = crate::agent::kind(&r.kind);
+    let tab = super::agent_tab("sous", &t.id);
+    let cmd = adapter.line(
+        ctx,
+        &crate::agent::Launch {
+            role: Role::Sous,
+            tenant: Some(t),
+            cmd: &r.cmd,
+            name: &tab,
+            dir: &t.root,
+            model: r.model.as_deref(),
+            effort: r.effort.as_deref(),
+            resume: None,
+            first: adapter.role_prompt(Role::Sous),
+        },
+    )?;
     let ws = ensure_workspace(ctx, t)?;
-    let pane = ctx.api.tab_create(&ws, &super::agent_tab("sous", &t.id), &t.root, &pane_env(ctx, Some(&t.id)))?;
-    let cmd = format!("{line} \"/kitchen-sous\"");
+    let pane = ctx.api.tab_create(&ws, &tab, &t.root, &pane_env(ctx, Some(&t.id)))?;
     ctx.api.send_text(&pane, &cmd)?;
     ctx.api.send_keys(&pane, &["enter"])?;
     let id = ctx.ledger.register_agent(NewAgent {
@@ -363,6 +375,7 @@ fn start_sous_within(ctx: &Ctx, tenant: &str, wait: std::time::Duration) -> anyh
         role: Some(Role::Sous),
         pane_id: pane.clone(),
         name: format!("sous-{}", t.id),
+        kind: Some(r.kind.clone()),
         ..Default::default()
     })?;
     Ok(format!("sous #{id} started for {} in {pane}", t.id))
@@ -405,11 +418,6 @@ pub fn chef_say_as(ctx: &Ctx, text: &str, sender: &str) -> anyhow::Result<String
 /// first turn (with the skill for a fresh chef, as a prompt for a resumed one), logged as
 /// written by `sender`.
 fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Result<String> {
-    // Only when Claude is to be started: a running chef just gets the message.
-    let chef_cmd = || {
-        super::agent_settings::with_settings(ctx, &ctx.cfg.defaults.agent_cmd, None, &ctx.cfg.home, false)
-            .map(|l| super::with_name(l, "chef"))
-    };
     let snap = ctx.api.snapshot()?;
     let mut session = None;
     if let Some(c) = ctx.ledger.chef()? {
@@ -421,13 +429,14 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
                 return Ok(format!("chef #{} already running in {}", c.id, c.pane_id));
             }
             (Some(false), Some(s)) => {
-                super::agent::resume_in(ctx, &c.pane_id, &chef_cmd()?, &s)?;
+                super::agent::run_in(ctx, &c.pane_id, &super::agent::launch_line(ctx, &c, Some(&s), None)?)?;
                 ctx.ledger.set_state(c.id, "unknown")?;
                 say_after_resume(ctx, &c, first, sender)?;
                 return Ok(format!("chef #{} resumed in {} (session {s})", c.id, c.pane_id));
             }
             (Some(false), None) => {
-                launch_fresh_chef(ctx, &c.pane_id, &chef_cmd()?, first)?;
+                let opening = chef_opening(crate::agent::of(&c), first);
+                super::agent::run_in(ctx, &c.pane_id, &super::agent::launch_line(ctx, &c, None, opening.as_deref())?)?;
                 if let Some(t) = first {
                     super::log_prompt(ctx.ledger, c.id, sender, t)?;
                 }
@@ -445,21 +454,36 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
     };
     std::fs::create_dir_all(&ctx.cfg.home)?;
     install_skills_into(&ctx.cfg.home)?;
-    let cmd = chef_cmd()?;
+    // Before the tab: a failure here leaves no tab behind.
+    let r = ctx.cfg.resolve(Role::Chef, None)?;
+    let adapter = crate::agent::kind(&r.kind);
+    let opening = if session.is_none() { chef_opening(adapter, first) } else { None };
+    let line = adapter.line(
+        ctx,
+        &crate::agent::Launch {
+            role: Role::Chef,
+            tenant: None,
+            cmd: &r.cmd,
+            name: "chef",
+            dir: &ctx.cfg.home,
+            model: r.model.as_deref(),
+            effort: r.effort.as_deref(),
+            resume: session.as_deref(),
+            first: opening.as_deref(),
+        },
+    )?;
     let ws = match snap.workspace_by_label(ORCHA) {
         Some(w) => w.workspace_id.clone(),
         None => ctx.api.workspace_create(ORCHA, &ctx.cfg.home)?,
     };
     let pane = ctx.api.tab_create(&ws, "chef", &ctx.cfg.home, &pane_env(ctx, None))?;
-    match &session {
-        Some(s) => super::agent::resume_in(ctx, &pane, &cmd, s)?,
-        None => launch_fresh_chef(ctx, &pane, &cmd, first)?,
-    }
+    super::agent::run_in(ctx, &pane, &line)?;
     let id = ctx.ledger.register_agent(NewAgent {
         role: Some(Role::Chef),
         pane_id: pane.clone(),
         session_id: session.clone(),
         name: "chef".into(),
+        kind: Some(r.kind.clone()),
         ..Default::default()
     })?;
     match session {
@@ -478,15 +502,14 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
     }
 }
 
-/// A fresh chef: the skill, with the human's first request if there is one (then the skill
-/// acts on it instead of greeting).
-fn launch_fresh_chef(ctx: &Ctx, pane: &str, cmd: &str, first: Option<&str>) -> anyhow::Result<()> {
-    let line = match first {
-        Some(t) => format!("{cmd} {}", super::shell_quote(&format!("/kitchen-chef {t}"))),
-        None => format!("{cmd} \"/kitchen-chef\""),
-    };
-    ctx.api.send_text(pane, &line)?;
-    ctx.api.send_keys(pane, &["enter"])
+/// A fresh chef's first prompt: its role prompt, with the human's first request if there is
+/// one (then the skill acts on it instead of greeting).
+fn chef_opening(adapter: &dyn crate::agent::AgentKind, first: Option<&str>) -> Option<String> {
+    match (adapter.role_prompt(Role::Chef), first) {
+        (Some(skill), Some(t)) => Some(format!("{skill} {t}")),
+        (Some(skill), None) => Some(skill.to_string()),
+        (None, t) => t.map(str::to_string),
+    }
 }
 
 /// Once a resumed chef is up, give it the first message.
@@ -1114,7 +1137,7 @@ mod tests {
         assert!(out.contains("resumed"), "{out}");
         assert_eq!(k.api.count("tab_create"), 1, "same pane, no new tab");
         let last = k.api.calls().into_iter().rfind(|c| c.starts_with("send_text")).unwrap();
-        assert!(last.contains("--resume s-chef") && !last.contains("/kitchen-chef"), "{last}");
+        assert!(last.contains("--resume 's-chef'") && !last.contains("/kitchen-chef"), "{last}");
         assert!(last.contains("claude --settings '"), "{last}");
     }
 
@@ -1131,7 +1154,7 @@ mod tests {
         assert_eq!(new.session_id.as_deref(), Some("s-chef"), "the same conversation goes on");
         assert!(k.ledger.agent(old.id).unwrap().unwrap().closed_at.is_some());
         let last = k.api.calls().into_iter().rfind(|c| c.starts_with("send_text")).unwrap();
-        assert!(last.contains("--resume s-chef") && last.contains("claude --settings '"), "{last}");
+        assert!(last.contains("--resume 's-chef'") && last.contains("claude --settings '"), "{last}");
     }
 
     #[test]

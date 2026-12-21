@@ -22,22 +22,38 @@ pub(crate) fn load_agent(ctx: &Ctx, id: i64) -> anyhow::Result<Agent> {
 /// How long a woken agent gets to start before a message is sent to it.
 pub const WAKE_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
 
-/// The command that starts Claude for `a`: a cook's tenant cook command, else the default,
-/// with the agent settings for the directory its pane is in.
-pub(crate) fn claude_cmd(ctx: &Ctx, a: &Agent) -> anyhow::Result<String> {
+/// The line that starts `a` again in its pane, through its own kind (the ledger's: the session
+/// is that agent's whatever the config says now): the config's command, model and effort when
+/// the config still runs that kind for its role, else the kind's default command; the agent
+/// settings for the directory its pane is in.
+pub(crate) fn launch_line(ctx: &Ctx, a: &Agent, resume: Option<&str>, first: Option<&str>) -> anyhow::Result<String> {
     let tenant = a.tenant.as_deref().and_then(|t| ctx.cfg.tenant(t).ok());
-    let argv = match (a.role, tenant) {
-        (Role::Cook, Some(t)) => t.cook_cmd(&ctx.cfg.defaults),
-        _ => &ctx.cfg.defaults.agent_cmd,
-    };
     let pane_cwd = ctx.api.snapshot()?.pane(&a.pane_id).and_then(|p| p.cwd.clone()).map(std::path::PathBuf::from);
     let dir = pane_cwd.unwrap_or_else(|| tenant.map_or_else(|| ctx.cfg.home.clone(), |t| t.root.clone()));
     let tenant = if a.role == Role::Chef { None } else { tenant };
-    let line = super::agent_settings::with_settings(ctx, argv, tenant, &dir, a.role == Role::Cook)?;
-    Ok(match super::session_name(a) {
-        Some(n) => super::with_name(line, &n),
-        None => line,
-    })
+    let r = ctx.cfg.resolve(a.role, tenant).ok().filter(|r| r.kind == a.kind);
+    let cmd = match &r {
+        Some(r) => r.cmd.clone(),
+        None => crate::agent::default_cmd(&a.kind)
+            .ok_or_else(|| anyhow::anyhow!("{} runs {}, which the config no longer names a command for", a.name, a.kind))?,
+    };
+    let Some(name) = super::session_name(a) else {
+        anyhow::bail!("{} has no session of its own", a.name);
+    };
+    crate::agent::of(a).line(
+        ctx,
+        &crate::agent::Launch {
+            role: a.role,
+            tenant,
+            cmd: &cmd,
+            name: &name,
+            dir: &dir,
+            model: r.as_ref().and_then(|r| r.model.as_deref()),
+            effort: r.as_ref().and_then(|r| r.effort.as_deref()),
+            resume,
+            first,
+        },
+    )
 }
 
 /// `Some(true)` when the agent's pane is there but Claude is not running in it (it exited,
@@ -46,9 +62,9 @@ pub(crate) fn asleep(ctx: &Ctx, a: &Agent) -> anyhow::Result<Option<bool>> {
     Ok(ctx.api.snapshot()?.pane(&a.pane_id).map(|p| p.agent.is_none()))
 }
 
-/// Start Claude in `pane` on an existing conversation.
-pub(crate) fn resume_in(ctx: &Ctx, pane: &str, cmd: &str, session: &str) -> anyhow::Result<()> {
-    ctx.api.send_text(pane, &format!("{cmd} --resume {session}"))?;
+/// Type a launch line into `pane` and run it.
+pub(crate) fn run_in(ctx: &Ctx, pane: &str, line: &str) -> anyhow::Result<()> {
+    ctx.api.send_text(pane, line)?;
     ctx.api.send_keys(pane, &["enter"])
 }
 
@@ -63,7 +79,7 @@ pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
         None => anyhow::bail!("{}'s pane is gone", a.name),
         Some(false) => Ok(format!("{} is already awake", a.name)),
         Some(true) => {
-            resume_in(ctx, &a.pane_id, &claude_cmd(ctx, &a)?, &session)?;
+            run_in(ctx, &a.pane_id, &launch_line(ctx, &a, Some(&session), None)?)?;
             ctx.ledger.set_state(id, "unknown")?;
             ctx.ledger.log_event("woke", &serde_json::json!({"agent": id, "session": session}))?;
             Ok(format!("woke {} (session {session})", a.name))
@@ -299,7 +315,7 @@ mod tests {
         assert!(out.contains("woke"), "{out}");
         let calls = k.api.calls();
         let resume = calls.iter().find(|c| c.starts_with("send_text p1")).expect("resume");
-        assert!(resume.contains("claude --settings '") && resume.contains(".json' --name 'cook-p1@t' --resume s-1"), "{resume}");
+        assert!(resume.contains("claude --settings '") && resume.contains(".json' --name 'cook-p1@t' --resume 's-1'"), "{resume}");
         assert!(calls.contains(&"send_keys p1 enter".to_string()));
     }
 
@@ -311,7 +327,7 @@ mod tests {
         k.api.set_agent("p1", None);
         message(&k.ctx(None), cook, "go on").unwrap();
         let calls = k.api.calls();
-        let resume = calls.iter().position(|c| c.contains("--resume s-1")).expect("resumed");
+        let resume = calls.iter().position(|c| c.contains("--resume 's-1'")).expect("resumed");
         let prompt = calls.iter().position(|c| c == "agent_prompt p1 go on").expect("prompted");
         assert!(resume < prompt, "{calls:#?}");
     }
@@ -324,7 +340,7 @@ mod tests {
         k.api.set_agent("ps", None);
         crate::commands::assign::assign(&k.ctx(None), "t", "T-9", None).unwrap();
         let calls = k.api.calls();
-        let resume = calls.iter().position(|c| c.contains("--resume s-s")).expect("resumed");
+        let resume = calls.iter().position(|c| c.contains("--resume 's-s'")).expect("resumed");
         let prompt = calls.iter().position(|c| c.starts_with("agent_prompt ps")).expect("prompted");
         assert!(resume < prompt, "{calls:#?}");
     }

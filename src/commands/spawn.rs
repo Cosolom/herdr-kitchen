@@ -421,22 +421,27 @@ fn launch(
     let name = target.name;
     let (brief, cwd) = prepare(ctx, a, target, tenant, body, id)?;
     // Before the tab: a failure here leaves no tab behind and the reservation still starting.
-    let mut cmd = super::with_name(
-        super::agent_settings::with_settings(ctx, tenant.cook_cmd(&ctx.cfg.defaults), Some(tenant), &cwd, true)?,
-        &super::agent_tab(name, &tenant.id),
-    );
-    let pane = ctx.api.tab_create(ws, &super::agent_tab(name, &tenant.id), &cwd, &super::pane_env(ctx, Some(&tenant.id)))?;
+    let r = ctx.cfg.resolve(crate::ledger::Role::Cook, Some(tenant))?;
+    let first = format!("Read {} and follow it.", brief.display());
+    let tab = super::agent_tab(name, &tenant.id);
+    let cmd = crate::agent::kind(&r.kind).line(
+        ctx,
+        &crate::agent::Launch {
+            role: crate::ledger::Role::Cook,
+            tenant: Some(tenant),
+            cmd: &r.cmd,
+            name: &tab,
+            dir: &cwd,
+            model: model.or(r.model.as_deref()),
+            effort: r.effort.as_deref(),
+            resume: target.adopt.map(|s| s.session_id.as_str()),
+            first: Some(&first),
+        },
+    )?;
+    ctx.ledger.set_kind(id, &r.kind)?;
+    let pane = ctx.api.tab_create(ws, &tab, &cwd, &super::pane_env(ctx, Some(&tenant.id)))?;
     ctx.ledger.set_pane(id, &pane)?;
     ctx.ledger.set_state(id, "unknown")?;
-    if let Some(m) = model {
-        cmd.push_str(&format!(" --model {m}"));
-    }
-    if let Some(s) = target.adopt {
-        cmd.push_str(&format!(" --resume {}", super::shell_quote(&s.session_id)));
-    }
-    cmd.push(' ');
-    let first = format!("Read {} and follow it.", brief.display());
-    cmd.push_str(&super::shell_quote(&first));
     let started = ctx.api.send_text(&pane, &cmd).and_then(|_| ctx.api.send_keys(&pane, &["enter"]));
     if let Err(e) = started {
         let tab = ctx.api.snapshot().ok().and_then(|s| s.pane(&pane).map(|p| p.tab_id.clone()));
@@ -455,7 +460,7 @@ fn launch(
     ctx.ledger.log_event("cook_hired", &hired)?;
     let _ = ctx.api.report_metadata(&PaneMeta {
         pane_id: pane.clone(),
-        agent: Some("claude".into()),
+        agent: Some(r.kind.clone()),
         // The name leads with the task number (spec 2026-12-10-kitchen-names-and-steps).
         title: Some(name.to_string()),
         display_agent: Some(format!("cook {name}")),
@@ -614,6 +619,19 @@ mod tests {
         )
         .unwrap();
         k.cfg.defaults.step_templates.insert("bugfix".into(), tpl);
+    }
+
+    #[test]
+    fn a_cook_of_another_agent_is_launched_and_recorded_as_it() {
+        let mut k = Kit::new();
+        k.cfg.tenants[0].cook = Some(crate::config::RoleCfg { agent: Some("codex".into()), ..Default::default() });
+        k.agent(Role::Sous, "ps");
+        k.ledger.add_assignment("t", "T-1", "human").unwrap();
+        spawn(&k.ctx(Some("ps")), &SpawnArgs { model: None, ..args(&k) }).unwrap();
+        let cook = k.ledger.live_agents().unwrap().into_iter().find(|a| a.role == Role::Cook).unwrap();
+        assert_eq!(cook.kind, "codex");
+        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
+        assert!(launch.contains(" codex 'Read ") && !launch.contains("--settings"), "{launch}");
     }
 
     #[test]

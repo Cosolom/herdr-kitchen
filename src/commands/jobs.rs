@@ -1056,7 +1056,7 @@ mod tests {
         k.ledger.set_session(chef.id, "s-chef").unwrap();
         k.api.set_agent(&chef.pane_id, None);
         deliver(&k.ctx(None), run).unwrap();
-        assert!(k.api.calls().iter().any(|c| c.contains("--resume s-chef")), "{:#?}", k.api.calls());
+        assert!(k.api.calls().iter().any(|c| c.contains("--resume 's-chef'")), "{:#?}", k.api.calls());
         assert_eq!(last_prompt(&k).0, "kitchen");
     }
 

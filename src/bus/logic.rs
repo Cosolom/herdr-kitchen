@@ -105,10 +105,10 @@ pub fn on_tick(agent: &Agent, pane: &PaneInfo) -> Vec<Action> {
 }
 
 /// `n` questions wait for the human, `to_decide` were delegated to this sous.
-fn pass_meta(pane_id: &str, title: String, display: &str, n: u32, to_decide: u32) -> PaneMeta {
+fn pass_meta(a: &Agent, title: String, display: &str, n: u32, to_decide: u32) -> PaneMeta {
     let mut m = PaneMeta {
-        pane_id: pane_id.into(),
-        agent: Some("claude".into()),
+        pane_id: a.pane_id.clone(),
+        agent: Some(a.kind.clone()),
         title: Some(title),
         display_agent: Some(display.into()),
         ..Default::default()
@@ -141,9 +141,9 @@ pub fn labels(counts: &PassCounts, agents: &[Agent]) -> Vec<PaneMeta> {
                 let t = tenant_of(a);
                 let n = counts.human.get(&t).copied().unwrap_or(0);
                 let d = counts.sous.get(&t).copied().unwrap_or(0);
-                Some(pass_meta(&a.pane_id, format!("sous · {t}"), "sous", n, d))
+                Some(pass_meta(a, format!("sous · {t}"), "sous", n, d))
             }
-            Role::Chef => Some(pass_meta(&a.pane_id, "chef".into(), "chef", total, 0)),
+            Role::Chef => Some(pass_meta(a, "chef".into(), "chef", total, 0)),
             Role::Cook | Role::Commis => None,
         })
         .collect()
@@ -337,6 +337,18 @@ mod tests {
         assert!(on_tick(&a, &pane).is_empty());
         pane.tokens.clear();
         assert!(on_tick(&a, &pane).is_empty());
+    }
+
+    #[test]
+    fn metadata_names_the_agent_kind() {
+        let mut sous = agent(1, Role::Sous, Some("a"), "ps-a");
+        sous.kind = "codex".into();
+        let mut chef = agent(2, Role::Chef, None, "pc");
+        chef.kind = "opencode".into();
+        let metas = labels(&PassCounts::default(), &[sous, chef]);
+        let of = |p: &str| metas.iter().find(|m| m.pane_id == p).unwrap().agent.clone();
+        assert_eq!(of("ps-a").as_deref(), Some("codex"));
+        assert_eq!(of("pc").as_deref(), Some("opencode"));
     }
 
     #[test]
