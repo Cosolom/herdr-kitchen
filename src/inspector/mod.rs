@@ -1,6 +1,6 @@
 //! The inspector: scheduled jobs per tenant (script checks, checkups, agent routines).
 //!
-//! Spec: `docs/superpowers/specs/2026-11-23-kitchen-inspector-design.md`. Verdicts come only
+//! Spec: `docs/private/specs/2026-11-23-kitchen-inspector-design.md`. Verdicts come only
 //! from scripts; agent work is a cook in the tenant's brigade.
 
 pub mod answer;

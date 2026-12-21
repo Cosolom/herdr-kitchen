@@ -1,5 +1,5 @@
 # Example `.kitchen/checks.toml` for a tenant (nova-style). Kitchen's bus runs these jobs on
-# their schedules; see docs/superpowers/specs/2026-11-23-kitchen-inspector-design.md.
+# their schedules; README.md, "Scheduled jobs (inspector)", has the rules.
 # Check it with: kitchen jobs validate --tenant <id>
 #
 # Kind follows the fields: `command` → check (a script, no model); `command` + `skill` or

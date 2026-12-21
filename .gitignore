@@ -2,3 +2,19 @@
 /target
 *.sqlite*
 /.claude/worktrees/
+
+# The author's private docs (specs, plans, acceptance, history): a separate private repo.
+/docs/private/
+# Where planning skills write by default: never public.
+/docs/superpowers/
+/docs/acceptance/
+/docs/history/
+
+# Local runtime and machine files.
+.state/
+/.claude/settings.local.json
+/.claude/skills/kitchen-*/
+*.bundle
+*.log
+.env
+.env.*

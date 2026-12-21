@@ -1,5 +1,5 @@
 //! Git worktrees of the tenants' repos: discovery, states and cleanup
-//! (spec `docs/superpowers/specs/2026-12-05-kitchen-worktrees-design.md`).
+//! (spec `docs/private/specs/2026-12-05-kitchen-worktrees-design.md`).
 
 pub mod repos;
 pub mod scan;

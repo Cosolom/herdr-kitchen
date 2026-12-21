@@ -11,48 +11,54 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 
 ## Read first
 
-1. [`docs/history/2026-11-origin-and-decisions.md`](docs/history/2026-11-origin-and-decisions.md):
+> **`docs/private/`** is the author's private repository (specs, plans, acceptance logs,
+> history), a separate git repo ignored by this one; a public clone has none of it. Write new
+> specs to `docs/private/specs/`, plans to `docs/private/plans/` (not the skills' default
+> `docs/superpowers/`), and commit them in that repo. A local pre-commit hook refuses real
+> tenant names, paths and emails in this repo.
+
+1. [`docs/private/history/2026-11-origin-and-decisions.md`](docs/private/history/2026-11-origin-and-decisions.md):
    why kitchen exists, the author's requirements, every decision, current status, next steps.
-2. [`docs/superpowers/specs/2026-11-20-kitchen-design.md`](docs/superpowers/specs/2026-11-20-kitchen-design.md):
+2. [`docs/private/specs/2026-11-20-kitchen-design.md`](docs/private/specs/2026-11-20-kitchen-design.md):
    the design (the binding spec). §8 has the phases; §11 lists the calls Claude made.
 3. [`docs/design/`](docs/design/README.md): the approved visual design for the TUI.
 4. [`README.md`](README.md): install, config, commands.
-5. Plans: `docs/superpowers/plans/`. Acceptance logs: `docs/acceptance/`.
+5. Plans: `docs/private/plans/`. Acceptance logs: `docs/private/acceptance/`.
 
 ## Status
 
 - **Phase 1 (bus, ledger, CLI, skills, chef/sous/cook flow):** done, on `main`.
 - **Phase 2 (TUI, commis, `plan` autonomy, releases):** done, on `main`
-  (plan `docs/superpowers/plans/2026-11-21-kitchen-phase2.md`). Then the board became one
+  (plan `docs/private/plans/2026-11-21-kitchen-phase2.md`). Then the board became one
   cockpit (agent thread, chef as the top row, mouse, badges) and agents resume like Herdr
-  agents: plan `docs/superpowers/plans/2026-11-22-kitchen-thread.md`, binding addendum
-  `docs/superpowers/specs/2026-11-22-kitchen-board-and-resume.md`. Still open: live checks in
+  agents: plan `docs/private/plans/2026-11-22-kitchen-thread.md`, binding addendum
+  `docs/private/specs/2026-11-22-kitchen-board-and-resume.md`. Still open: live checks in
   the author's session, release (push, tag, relink: author's OK), a working day on
   acme/nova/market.
 - **Phase 3 (history, inspector, scheduled checks, chef drift, budgets):** the inspector
   (scheduled checks, checkups, routines, the inspector tab) is on `main` (spec
-  `docs/superpowers/specs/2026-11-23-kitchen-inspector-design.md`, plan
-  `docs/superpowers/plans/2026-11-23-kitchen-inspector.md`). Run live in `kitchen-lab` on
+  `docs/private/specs/2026-11-23-kitchen-inspector-design.md`, plan
+  `docs/private/plans/2026-11-23-kitchen-inspector.md`). Run live in `kitchen-lab` on
   2026-11-23: notify → escalate → page_me → ack → recovered with script checks; that run found
   the WSL-bash bug (fixed). Not yet run live: checkups and routines (scheduled cooks), chef
   jobs, a real tenant's `checks.toml` (nova). Chef drift and budgets are next.
 - **Cook subtasks** (progress of an umbrella task from its tracker subtasks, via a tenant
-  `subtasks_cmd`): spec `docs/superpowers/specs/2026-11-26-kitchen-subtasks-design.md`, plan
-  `docs/superpowers/plans/2026-11-26-kitchen-subtasks.md`. Run live in `kitchen-lab` on
+  `subtasks_cmd`): spec `docs/private/specs/2026-11-26-kitchen-subtasks-design.md`, plan
+  `docs/private/plans/2026-11-26-kitchen-subtasks.md`. Run live in `kitchen-lab` on
   2026-11-26 with a stub script. acme has the first real script
   (`C:\projects\acme-docs\scripts\kitchen-subtasks.sh`, YouTrack, wired in the live
   `kitchen.toml`). Not yet: seen live on a real acme cook; nova (ClickUp).
 - **Adopting a thread** (an existing Claude session becomes a cook: chef `assign --session
   --name`, sous `spawn --resume`; ledger v5): spec
-  `docs/superpowers/specs/2026-11-26-kitchen-adopt-design.md`, plan
-  `docs/superpowers/plans/2026-11-26-kitchen-adopt.md`. Run live in `kitchen-lab` on
-  2026-11-26 (`docs/acceptance/2026-11-26-adopt-lab.md`). Not yet: a real sous hiring one, a
+  `docs/private/specs/2026-11-26-kitchen-adopt-design.md`, plan
+  `docs/private/plans/2026-11-26-kitchen-adopt.md`. Run live in `kitchen-lab` on
+  2026-11-26 (`docs/private/acceptance/2026-11-26-adopt-lab.md`). Not yet: a real sous hiring one, a
   real umbrella thread.
 - **The input box** (every text input but the filter: a rounded box that word-wraps, grows to 8
   rows, has a cursor, Alt+Enter new line, bracketed paste; `ratatui-textarea`): spec
-  `docs/superpowers/specs/2026-11-27-kitchen-input-box-design.md`, plan
-  `docs/superpowers/plans/2026-11-27-kitchen-input-box.md`. Run in `kitchen-lab` on 2026-11-28
-  (`docs/acceptance/2026-11-28-input-box-lab.md`): a 3-line message reached Claude whole;
+  `docs/private/specs/2026-11-27-kitchen-input-box-design.md`, plan
+  `docs/private/plans/2026-11-27-kitchen-input-box.md`. Run in `kitchen-lab` on 2026-11-28
+  (`docs/private/acceptance/2026-11-28-input-box-lab.md`): a 3-line message reached Claude whole;
   Shift+Enter and Ctrl+J arrive through Herdr as Enter. Not yet: a real paste, a real Shift+Enter
   from the author's terminal, the live install (reload is the author's call).
   Since 2026-12-15 a paste on Windows (keys, no `Event::Paste`) is read as one: a burst of
@@ -73,32 +79,32 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   migration. Not yet seen live (reload is the author's call).
 - **Agent settings** (every launched agent gets `--settings` with `agent_settings`, default
   `outputStyle = "Concise"`, only for keys the user and project leave unset): spec
-  `docs/superpowers/specs/2026-11-30-kitchen-agent-settings-design.md`, plan
-  `docs/superpowers/plans/2026-11-30-kitchen-agent-settings.md`. Run in `kitchen-lab` on
-  2026-11-30 (`docs/acceptance/2026-11-30-agent-settings-lab.md`). Known gap: Herdr's own
+  `docs/private/specs/2026-11-30-kitchen-agent-settings-design.md`, plan
+  `docs/private/plans/2026-11-30-kitchen-agent-settings.md`. Run in `kitchen-lab` on
+  2026-11-30 (`docs/private/acceptance/2026-11-30-agent-settings-lab.md`). Known gap: Herdr's own
   restore after a Herdr restart resumes agents without kitchen's flags. Since 2026-12-02 cooks
   also start with `promptSuggestionEnabled = false` (a sous took a cook's greyed suggestion for
   typed text); not yet seen live.
 - **Handing a task to a cook on the topic** (`kitchen spawn --to <cook>`: a done cook gets it at
   once, a busy one right after its `done`; ledger v6 `handoffs`): spec
-  `docs/superpowers/specs/2026-11-30-kitchen-handoff-design.md`, plan
-  `docs/superpowers/plans/2026-11-30-kitchen-handoff.md`. Not yet run live.
+  `docs/private/specs/2026-11-30-kitchen-handoff-design.md`, plan
+  `docs/private/plans/2026-11-30-kitchen-handoff.md`. Not yet run live.
 - **Escalation status and the sous's report** (`kitchen jobs report`: the sous brings its
   finding on a handed check back; a pass question whose ack / assign `fix-<job>` options kitchen
   carries out; the inspector shows the escalation's path and is redrawn per the canvas; ledger
-  v7): spec `docs/superpowers/specs/2026-11-30-kitchen-escalation-status-design.md`, plan
-  `docs/superpowers/plans/2026-11-30-kitchen-escalation-status.md`. Run in `kitchen-lab` on
-  2026-11-30 (`docs/acceptance/2026-11-30-escalation-status-lab.md`). Not yet: the live install
+  v7): spec `docs/private/specs/2026-11-30-kitchen-escalation-status-design.md`, plan
+  `docs/private/plans/2026-11-30-kitchen-escalation-status.md`. Run in `kitchen-lab` on
+  2026-11-30 (`docs/private/acceptance/2026-11-30-escalation-status-lab.md`). Not yet: the live install
   (reload migrates the live ledger to v7: author's call), a real acme sous.
 - **Agent tab names** (every tenant agent's Herdr tab is `<name>@<tenant>`: `sous@acme`,
   `security@nova`; `kitchen ensure` renames live agents' older tabs): spec
-  `docs/superpowers/specs/2026-11-30-kitchen-agent-names-design.md`, plan
-  `docs/superpowers/plans/2026-11-30-kitchen-agent-names.md`. Run in `kitchen-lab` on 2026-11-30
-  (`docs/acceptance/2026-11-30-agent-names-lab.md`). Not yet: the live install.
+  `docs/private/specs/2026-11-30-kitchen-agent-names-design.md`, plan
+  `docs/private/plans/2026-11-30-kitchen-agent-names.md`. Run in `kitchen-lab` on 2026-11-30
+  (`docs/private/acceptance/2026-11-30-agent-names-lab.md`). Not yet: the live install.
 - **Pausing checks** (all, a tenant, a job, a check; inspector buttons, `p` / `P`,
   `kitchen jobs pause --all | T | T/JOB | T/JOB/CHECK`; ledger v8 `holds`): spec
-  `docs/superpowers/specs/2026-12-01-kitchen-pause-design.md`, plan
-  `docs/superpowers/plans/2026-12-01-kitchen-pause.md`. Not yet: run live (reload migrates the
+  `docs/private/specs/2026-12-01-kitchen-pause-design.md`, plan
+  `docs/private/plans/2026-12-01-kitchen-pause.md`. Not yet: run live (reload migrates the
   live ledger to v8: author's call).
 - **One reaction per job run** (2026-12-01): `create_task`, `run_runbook` and `escalate` fire
   once per bad run of a job, not per check; scheduled cooks leave the last free slot to the
@@ -130,7 +136,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   - The command: `kitchen jobs triage J/C ok|fail --why`.
   - On the board: `o` / `x` (asks why), a TRIAGE section, the ladder's WARN step.
   - No more WARN notification. Ledger v11 `check_state.triage`.
-  - Spec `docs/superpowers/specs/2026-12-02-kitchen-warn-triage-design.md`.
+  - Spec `docs/private/specs/2026-12-02-kitchen-warn-triage-design.md`.
   - Found live: `acme/sentry-sweep` WARN on stage noise for three runs, the verdict buried in
     the cook's thread.
   - Not yet run live (reload migrates the live ledger to v11: author's call).
@@ -159,8 +165,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   settings (`,`: `[x] progress [x] ctx …`, `←→` pick, space flips, ⏎ saves), no longer in
   the top bar. Not yet seen live (no ledger migration; reload is the author's call).
 - **Brigade focus** (2026-12-13, canvas `Main` prop `view`): the eye finds what needs the
-  author. Spec `docs/superpowers/specs/2026-12-13-kitchen-brigade-focus-design.md`, plan
-  `docs/superpowers/plans/2026-12-13-kitchen-brigade-focus.md`.
+  author. Spec `docs/private/specs/2026-12-13-kitchen-brigade-focus-design.md`, plan
+  `docs/private/plans/2026-12-13-kitchen-brigade-focus.md`.
   - The card view was removed here (`v`, `c`, the `Cards*` artboards); back since
     2026-12-14 for a trial (below).
   - A row that needs the author (own question on the pass not handed to the sous, a blocked
@@ -177,7 +183,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   No ledger migration. Not yet seen live (reload is the author's call).
 - **Tenants in a strip, board settings, cards back** (2026-12-14, canvas `Tenants`,
   `TenantsFull`, `Settings`, `Cards*`): spec
-  `docs/superpowers/specs/2026-12-14-kitchen-tenant-strip-design.md`.
+  `docs/private/specs/2026-12-14-kitchen-tenant-strip-design.md`.
   - A third level mode `tenants` (`l` cycles; the levels segments): the chef and every shown
     tenant in one line, `│` between them, a rolled-up dot each (red needs you or waits, amber
     works, blue an unread finish, green `○` a cook rests unaccepted, dim `✓` all accepted or
@@ -206,7 +212,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   each minute), with `resume_argv = ["kitchen", "tui"]` when `kitchen` on `PATH` is its exe, so
   Herdr restarts it after a clean restart; its terminal title `N on the pass` is the sidebar's
   text. `ensure` closes the dead tab of a bus that once ran (Herdr restores it as a bare shell).
-  Spec `docs/superpowers/specs/2026-12-10-kitchen-board-agent-design.md`. Run in `kitchen-lab`
+  Spec `docs/private/specs/2026-12-10-kitchen-board-agent-design.md`. Run in `kitchen-lab`
   on 2026-12-10 (spike + dev build: `kitchen blocked`, title `2 on the pass` → `1 on the
   pass`). Not yet seen live (reload is the author's call).
   Since 2026-12-11 it reports all agents rolled up: pass or a blocked pane `blocked`, else any
@@ -224,8 +230,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   display tag) gets a segment in the brigade tab's top bar; a click or `g` then `1`…`9` hides
   the group's tenants from the brigade only (pass, history, inspector, totals keep them), `g0`
   shows all; kept in `.state/tui.toml` (`hidden_groups`). Spec
-  `docs/superpowers/specs/2026-12-09-kitchen-groups-design.md`, plan
-  `docs/superpowers/plans/2026-12-09-kitchen-groups.md`. Not yet seen live (no ledger
+  `docs/private/specs/2026-12-09-kitchen-groups-design.md`, plan
+  `docs/private/plans/2026-12-09-kitchen-groups.md`. Not yet seen live (no ledger
   migration; reload is the author's call; the live `kitchen.toml` already has three groups).
 - **The sous declines an assignment** (2026-12-07): `kitchen decline --task ID --why` (sous
   only) removes the task's open assignments (event `assign_declined`); a check's `fix-<job>`
@@ -237,7 +243,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   by the sous if it takes minutes; otherwise `kitchen propose --task --title --why` puts a
   `proposal` question on the pass (hire a cook → a `human` assignment / do it yourself / not
   needed / text), carried out by kitchen. No ledger migration (the proposal sits in the
-  question's `raw`). Spec `docs/superpowers/specs/2026-12-09-kitchen-propose-design.md`.
+  question's `raw`). Spec `docs/private/specs/2026-12-09-kitchen-propose-design.md`.
   Found live: acme's sous could not staff a task given in chat. Not yet run live (tenants
   need `install-skills`; reload is the author's call).
   Since 2026-12-11 a proposal may carry an existing thread (`--session --short [--ref]`,
@@ -250,8 +256,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   gate `kitchen done` (exit 5); one `PROGRESS` column (tracker subtasks, else steps) replaces
   `TASK`; a `steps` tab beside the thread; the subtasks script gets the ref; sous and chef
   skills ask only through `AskUserQuestion`. Ledger v15. Spec
-  `docs/superpowers/specs/2026-12-10-kitchen-names-and-steps-design.md`. Lab run
-  `docs/acceptance/2026-12-10-names-steps-lab.md`. Live since 2026-12-10:
+  `docs/private/specs/2026-12-10-kitchen-names-and-steps-design.md`. Lab run
+  `docs/private/acceptance/2026-12-10-names-steps-lab.md`. Live since 2026-12-10:
   - ledger v15;
   - skills installed;
   - templates in the live `kitchen.toml`;
@@ -284,9 +290,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   background (`you` `#2a2c3d`, others `#24263a`). Since 2026-12-15 an incoming turn has a `▌`
   in the sender's color down its left edge, yours on `#2c3050`, and two in a row an empty line
   between them. Found live: the author's words hard to tell from the agent's. Spec
-  `docs/superpowers/specs/2026-12-12-kitchen-image-paste-design.md`, plan
-  `docs/superpowers/plans/2026-12-12-kitchen-image-paste.md`, lab test `lab_image_paste`
-  (`docs/acceptance/2026-12-12-image-paste-lab.md`). Not yet seen live: whether the author's
+  `docs/private/specs/2026-12-12-kitchen-image-paste-design.md`, plan
+  `docs/private/plans/2026-12-12-kitchen-image-paste.md`, lab test `lab_image_paste`
+  (`docs/private/acceptance/2026-12-12-image-paste-lab.md`). Not yet seen live: whether the author's
   terminal delivers Ctrl+V with an image-only clipboard to the board (no ledger migration;
   reload is the author's call).
   Since 2026-12-15 the answer box (`i` on the pass), the assign box (`A`) and a plan comment
@@ -459,7 +465,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   `intake-N`; the sous finds out what it is, makes a tracker task and hires with `--ref
   <NEW-ID>` (`spawn` refuses `intake-*` without one). A bare number with the tenant's new
   `task_prefix = "ACME"` becomes `ACME-123`. Spec
-  `docs/superpowers/specs/2026-12-12-kitchen-intake-design.md`. Found live: a Slack URL
+  `docs/private/specs/2026-12-12-kitchen-intake-design.md`. Found live: a Slack URL
   became nova's task id and cook name. Not yet seen live (no ledger migration; reload is the
   author's call; tenants need `install-skills`; `task_prefix` goes into the live
   `kitchen.toml` only after the reload: the release refuses unknown fields).
@@ -484,16 +490,16 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   bar's `by tenant | tree` shows every tenant's jobs and checks in one tree (no sidebar); tenants fold, `f` problems works
   across them, `P` and the tenant's pause button only on a tenant row, whose detail is its
   summary. Rows are keyed by tenant / job / check and the selection by key (two tenants may both
-  have a job `server`). Spec `docs/superpowers/specs/2026-12-04-kitchen-inspector-tree-design.md`,
-  plan `docs/superpowers/plans/2026-12-04-kitchen-inspector-tree.md`. Not yet seen live (no
+  have a job `server`). Spec `docs/private/specs/2026-12-04-kitchen-inspector-tree-design.md`,
+  plan `docs/private/plans/2026-12-04-kitchen-inspector-tree.md`. Not yet seen live (no
   ledger migration; reload is the author's call).
 - **Worktrees** (2026-12-05): a tenant's code repos in `repos`; a cook makes a worktree with
   `kitchen wt add <repo>` (`R/.claude/worktrees/<task>`, branch `kitchen/<task>`), `spawn
   --worktree` for `root`; both recorded with their owner (ledger v13 `worktrees`); the brief
   carries the rule; `done` and the sous's "Cooks finished" prompt list them; `kitchen wt
   list|gc|rm` (gc removes only owned, merged, clean, unused ones). Found live: 30+ worktrees in
-  five places, none ever removed. Spec `docs/superpowers/specs/2026-12-05-kitchen-worktrees-design.md`,
-  plan `docs/superpowers/plans/2026-12-05-kitchen-worktrees.md` (deviations and open review
+  five places, none ever removed. Spec `docs/private/specs/2026-12-05-kitchen-worktrees-design.md`,
+  plan `docs/private/plans/2026-12-05-kitchen-worktrees.md` (deviations and open review
   items: the spec's "Changes after implementation"). Live `kitchen.toml` has `repos` for acme
   and market and the weekly chef job `worktrees` (Mon 10:00); the reload that migrates the live
   ledger to v13 is the author's. Seven acme-shop site repos have no `origin/HEAD` (their
@@ -504,8 +510,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   `◐ in work` (a live `fix-<job>` cook), `◌ verify`; a `fix-<job>` cook's `done` runs the check
   at once (ledger v12 `tasks.fix_checked_at`); its brief says `done` only once the fix is live.
   Found live: acme `sentry-sweep` triaged fail (SHOP-4F2), `notify` only, nobody took it. Spec
-  `docs/superpowers/specs/2026-12-05-kitchen-sous-reaction-design.md`, plan
-  `docs/superpowers/plans/2026-12-05-kitchen-sous-reaction.md`. Not yet run live (reload
+  `docs/private/specs/2026-12-05-kitchen-sous-reaction-design.md`, plan
+  `docs/private/plans/2026-12-05-kitchen-sous-reaction.md`. Not yet run live (reload
   migrates the live ledger to v12: author's call; acme's `checks.toml` needs the new ladder).
 - **An acked check needs no look** (2026-12-05, canvas `Inspector` prop `escalation = acked`):
   its verdict stays, dimmed; it leaves `problems`, the tab's count and the folds; the summary
@@ -517,8 +523,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   seen lifts the ack and starts a new incident (a new pass question, no "recovered"; the log
   reads `↻ new after ack: …`). A sous report question has its own key; a check joining an
   open escalation rewrites its text. Ledger v14 (`check_state.keys`,
-  `check_results.new_keys`). Spec `docs/superpowers/specs/2026-12-05-kitchen-incident-keys-design.md`,
-  plan `docs/superpowers/plans/2026-12-05-kitchen-incident-keys.md`. Found live: acme
+  `check_results.new_keys`). Spec `docs/private/specs/2026-12-05-kitchen-incident-keys-design.md`,
+  plan `docs/private/plans/2026-12-05-kitchen-incident-keys.md`. Found live: acme
   `emergency-channel` acked, a new Slack alert would have reached nobody. acme's
   `slack_alerts.py emergency` sends `keys` (the open alerts' `ts`). Not yet run live (reload
   migrates the live ledger to v14: author's call).
@@ -532,13 +538,13 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 - **The language of the pass** (2026-12-03): `language = "ru" | "en"` in `[defaults]` or a
   tenant. Kitchen's pass texts and options in it (`src/lang.rs`); the cook's brief names it;
   `kitchen status` opens with `language: Russian`, which the sous and chef skills follow. Unset:
-  as before. Spec `docs/superpowers/specs/2026-12-03-kitchen-language-design.md`. Not yet seen
+  as before. Spec `docs/private/specs/2026-12-03-kitchen-language-design.md`. Not yet seen
   live (no ledger migration; tenants need `install-skills` for the sous skill).
 - **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
   `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
-  `docs/superpowers/specs/2026-11-26-kitchen-reload-design.md`, plan
-  `docs/superpowers/plans/2026-11-26-kitchen-reload.md`. Run in `kitchen-lab` on 2026-11-26
-  (`docs/acceptance/2026-11-26-reload-lab.md`). Not yet: the action invoked, the first reload of
+  `docs/private/specs/2026-11-26-kitchen-reload-design.md`, plan
+  `docs/private/plans/2026-11-26-kitchen-reload.md`. Run in `kitchen-lab` on 2026-11-26
+  (`docs/private/acceptance/2026-11-26-reload-lab.md`). Not yet: the action invoked, the first reload of
   the live install (author's call).
 
 ## Where things live

@@ -25,8 +25,6 @@ Routing is **deterministic code**, not an LLM:
 
 > Status: **phase 2**. The bus, ledger, CLI, skills and the board (TUI) are in. The inspector
 > (per-tenant checks), history filters, chef drift checks and budget enforcement come in phase 3.
-> Design: `docs/superpowers/specs/2026-11-20-kitchen-design.md`, phase 2:
-> `docs/superpowers/specs/2026-11-21-kitchen-phase2-design.md`.
 
 ## Requirements
 
@@ -334,8 +332,7 @@ file into the new worktree, since git does not carry it.
 
 Each tenant's recurring work lives in its repo, `.kitchen/checks.toml` (or the tenant's
 `checks = "path"`); the chef's in `kitchen.toml` as `[[job]]` tables (prompts only). The bus
-runs them on its tick; see [`docs/examples/checks.toml`](docs/examples/checks.toml) and the
-spec `docs/superpowers/specs/2026-11-23-kitchen-inspector-design.md`.
+runs them on its tick; see [`docs/examples/checks.toml`](docs/examples/checks.toml).
 
 **Through the chef:** tell the chef what to run and when ("check X in nova every morning").
 - A tenant's job goes to its sous as a task, and a cook edits that repo's `checks.toml`.

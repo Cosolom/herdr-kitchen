@@ -56,13 +56,13 @@ One fact in one place:
 
 | Finding | Goes to |
 |---|---|
-| decision, why, status, next steps | `docs/history/2026-11-origin-and-decisions.md` (§4 decisions, §6 what exists, §8 next) |
+| decision, why, status, next steps | `docs/private/history/2026-11-origin-and-decisions.md` (§4 decisions, §6 what exists, §8 next) |
 | Herdr / Claude Code fact | same file, §5 facts |
-| binding behavior the author approved this session | the dated spec or addendum in `docs/superpowers/specs/` it belongs to |
+| binding behavior the author approved this session | the dated spec or addendum in `docs/private/specs/` it belongs to |
 | command, flag, config key, key binding a user needs | `README.md` |
 | screen, artboard, visual rule | `docs/design/README.md` (and the canvas, through the Artifact tool) |
-| plan progress | the plan in `docs/superpowers/plans/` |
-| live or lab check result | `docs/acceptance/` |
+| plan progress | the plan in `docs/private/plans/` |
+| live or lab check result | `docs/private/acceptance/` |
 | wasted time from tooling | also a line in `~/docs/papercuts.md` (date · symptom · fix · project) |
 
 - `AGENTS.md` gets only status lines and pointers; a new rule there is a process item.
