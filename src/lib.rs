@@ -3,6 +3,7 @@
 //! The binary (`src/main.rs`) is a thin CLI over these modules so that every
 //! piece of logic is testable without a running Herdr server.
 
+pub mod agent;
 pub mod clipboard;
 pub mod config;
 pub mod lang;
