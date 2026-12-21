@@ -1,6 +1,7 @@
 //! The clipboard's image saved to a file: every board box (a message, an answer typed into a
 //! Claude dialog field, an assign, a plan comment, a triage note) carries the file's path,
-//! which the agent reads with its Read tool, as Claude Code's own paste does. Saved images
+//! which the agent reads with its Read tool, as Claude Code's own paste does (Windows:
+//! PowerShell; macOS: `pbcopy` / `pngpaste`; Linux: `wl-clipboard` or `xclip`). Saved images
 //! live in `<state>/images` and are removed after `KEEP`: on each save and by the bus hourly.
 
 use std::path::{Path, PathBuf};
@@ -31,9 +32,102 @@ const SCRIPT: &str = "Add-Type -AssemblyName System.Windows.Forms, System.Drawin
 /// Save the clipboard's image under `dir` (`img-<time>.png`) and return its path; a copied
 /// image file is returned as it is, not copied.
 pub fn save_image(dir: &Path) -> anyhow::Result<PathBuf> {
+    save_image_with(tool()?, dir, None)
+}
+
+/// The program that reaches the clipboard on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    /// Windows PowerShell (`System.Windows.Forms.Clipboard`).
+    PowerShell,
+    /// `pbcopy` for text, `pngpaste` for an image (macOS).
+    Mac,
+    /// `wl-copy` / `wl-paste` (Wayland, package `wl-clipboard`).
+    WlClipboard,
+    /// `xclip` (X11).
+    Xclip,
+}
+
+/// The tool for `os` (`std::env::consts::OS`); on Linux Wayland goes first, else X11, else none.
+fn pick(os: &str, wayland: bool, x11: bool) -> Option<Tool> {
+    match os {
+        "windows" => Some(Tool::PowerShell),
+        "macos" => Some(Tool::Mac),
+        _ if wayland => Some(Tool::WlClipboard),
+        _ if x11 => Some(Tool::Xclip),
+        _ => None,
+    }
+}
+
+fn tool() -> anyhow::Result<Tool> {
+    let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    pick(std::env::consts::OS, set("WAYLAND_DISPLAY"), set("DISPLAY"))
+        .ok_or_else(|| anyhow::anyhow!("no clipboard: neither WAYLAND_DISPLAY nor DISPLAY is set"))
+}
+
+/// A command of `tool`, with `path` as its PATH when given (tests).
+fn cmd(program: &str, path: Option<&str>) -> Command {
+    let mut c = Command::new(program);
+    if let Some(p) = path {
+        c.env("PATH", p);
+    }
+    c
+}
+
+/// What to install when the tool is missing.
+fn missing(program: &str, e: std::io::Error) -> anyhow::Error {
+    let hint = match program {
+        "wl-paste" | "wl-copy" => " (install the wl-clipboard package)",
+        "xclip" => " (install xclip)",
+        "pngpaste" => " (brew install pngpaste)",
+        _ => "",
+    };
+    anyhow::anyhow!("cannot run {program} to reach the clipboard{hint}: {e}")
+}
+
+/// Run `program args`, its stdout as bytes; a failed exit is an error with its stderr.
+fn output(program: &str, args: &[&str], path: Option<&str>) -> anyhow::Result<Vec<u8>> {
+    let out = cmd(program, path).args(args).output().map_err(|e| missing(program, e))?;
+    anyhow::ensure!(
+        out.status.success(),
+        "reading the clipboard failed: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Ok(out.stdout)
+}
+
+fn save_image_with(tool: Tool, dir: &Path, path_env: Option<&str>) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     prune(dir, SystemTime::now());
     let path = dir.join(format!("img-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")));
+    // Linux: list the clipboard's types, then fetch its PNG.
+    let (program, list, fetch): (&str, &[&str], &[&str]) = match tool {
+        Tool::PowerShell => return save_image_windows(&path),
+        Tool::Mac => {
+            let out = cmd("pngpaste", path_env).arg(&path).output().map_err(|e| missing("pngpaste", e))?;
+            anyhow::ensure!(out.status.success() && path.is_file(), "no image in the clipboard");
+            return Ok(path);
+        }
+        Tool::WlClipboard => ("wl-paste", &["--list-types"], &["--no-newline", "--type", "image/png"]),
+        Tool::Xclip => (
+            "xclip",
+            &["-selection", "clipboard", "-t", "TARGETS", "-o"],
+            &["-selection", "clipboard", "-t", "image/png", "-o"],
+        ),
+    };
+    // An empty clipboard makes the list fail: that too is "no image".
+    let types = output(program, list, path_env).unwrap_or_default();
+    if !String::from_utf8_lossy(&types).lines().any(|l| l.trim() == "image/png") {
+        anyhow::bail!("no image in the clipboard");
+    }
+    let png = output(program, fetch, path_env)?;
+    anyhow::ensure!(!png.is_empty(), "the clipboard's image was empty");
+    std::fs::write(&path, png)?;
+    Ok(path)
+}
+
+fn save_image_windows(path: &Path) -> anyhow::Result<PathBuf> {
+    let path = path.to_path_buf();
     let out = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", SCRIPT])
         .env("KITCHEN_IMG", &path)
@@ -61,13 +155,19 @@ const SET_TEXT: &str = "$s = [Console]::OpenStandardInput(); $m = New-Object Sys
 /// Put `text` on the clipboard.
 pub fn set_text(text: &str) -> anyhow::Result<()> {
     use std::io::Write;
-    let mut child = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", SET_TEXT])
+    let (program, args): (&str, &[&str]) = match tool()? {
+        Tool::PowerShell => ("powershell", &["-NoProfile", "-NonInteractive", "-STA", "-Command", SET_TEXT]),
+        Tool::Mac => ("pbcopy", &[]),
+        Tool::WlClipboard => ("wl-copy", &[]),
+        Tool::Xclip => ("xclip", &["-selection", "clipboard", "-i"]),
+    };
+    let mut child = Command::new(program)
+        .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| anyhow::anyhow!("cannot run powershell to write the clipboard: {e}"))?;
+        .map_err(|e| missing(program, e))?;
     child.stdin.take().expect("piped stdin").write_all(text.as_bytes())?;
     let out = child.wait_with_output()?;
     anyhow::ensure!(
@@ -115,6 +215,43 @@ mod tests {
         let left: Vec<String> =
             std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
         assert_eq!(left, vec!["other.png".to_string()]);
+    }
+
+    #[test]
+    fn the_tool_follows_the_os_and_the_display() {
+        assert_eq!(pick("windows", false, false), Some(Tool::PowerShell));
+        assert_eq!(pick("macos", false, false), Some(Tool::Mac));
+        assert_eq!(pick("linux", true, true), Some(Tool::WlClipboard), "Wayland first, even with XWayland");
+        assert_eq!(pick("linux", false, true), Some(Tool::Xclip));
+        assert_eq!(pick("linux", false, false), None, "no display: no clipboard");
+    }
+
+    /// A stub `wl-paste` on PATH: the image is saved from its PNG output, a text-only
+    /// clipboard reads "no image".
+    #[cfg(unix)]
+    #[test]
+    fn wayland_image_is_saved_from_wl_paste() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let types = bin.path().join("types");
+        let stub = bin.path().join("wl-paste");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = --list-types ]; then cat '{}'; else printf '\\211PNGdata'; fi\n",
+                types.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(&types, "text/plain\nimage/png\n").unwrap();
+        let p = save_image_with(Tool::WlClipboard, dir.path(), Some(&path)).unwrap();
+        assert_eq!(&std::fs::read(&p).unwrap()[1..4], b"PNG");
+        std::fs::write(&types, "text/plain\n").unwrap();
+        let err = save_image_with(Tool::WlClipboard, dir.path(), Some(&path)).unwrap_err().to_string();
+        assert!(err.contains("no image"), "{err}");
     }
 
     /// Touches the real clipboard: run by hand (`cargo test --lib clipboard -- --ignored`).

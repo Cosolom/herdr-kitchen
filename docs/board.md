@@ -49,11 +49,10 @@ so a new line there becomes a space. `Shift+⏎` and `Ctrl+J` do the same only w
 reports them: through Herdr they arrive as a plain `⏎` and send. A paste lands whole, with the
 same rule. The filter `/` stays a one-line input in the status line.
 
-An image: `Ctrl+V` (or `Alt+V`, or a paste with no text) in a message to a running agent sends
-`Alt+V` to its pane, and Claude Code attaches the clipboard's image to its own prompt as
-`[Image #N]`; the box's bottom border counts them (`▣ 1 image in the agent's prompt`). `⏎` sends
-the text after it, or the image alone. `Esc` keeps the text as a draft; the image stays in the
-agent's prompt.
+An image: `Alt+V` (or a paste with no text) in any box saves the clipboard's image under
+`.state/images/` and puts `[image: <path>]` into the text; the agent reads the file. Saved images
+are kept 7 days. The clipboard is read with PowerShell on Windows, `wl-paste` (Wayland) or
+`xclip` (X11) on Linux, `pngpaste` on macOS.
 
 Mouse: click a tab, a row or a question to select it; double click acts like `⏎`; click
 an answer option to answer, a plan item to check it, the thread's input box to write (as `i`);

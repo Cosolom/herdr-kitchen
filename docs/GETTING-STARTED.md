@@ -96,6 +96,7 @@ Then `kitchen install-skills` for every tenant (the skills change with kitchen),
 - **Budgets need the pane's cost:** a Claude status line that reports it to Herdr
   (`templates/statusline-cost.sh`). Without it the board shows `$—` and a budget never stops a
   hire.
-- **On Linux and macOS:** pasting an image into a box (`alt+v`) and the double-click copy of a
-  turn call Windows PowerShell and do not work; use `y` to select text in the terminal.
+- **Clipboard on Linux and macOS:** pasting an image into a box (`alt+v`) and the double-click
+  copy of a turn need `wl-clipboard` (Wayland) or `xclip` (X11) on Linux, `pngpaste` (images)
+  on macOS. Without them `y` still selects text in the terminal.
 - A Herdr restart resumes agents without kitchen's launch flags (settings, name).

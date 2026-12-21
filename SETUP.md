@@ -38,8 +38,8 @@ Run these and report what is missing in one list. Stop until it is fixed (give t
 | Herdr's Claude integration | `herdr integration status` | `claude: installed` (else `herdr integration install claude`) |
 | Claude Code | `claude --version`, `claude auth status` | on `PATH` and logged in |
 | git | `git --version` | any |
+| Clipboard (Linux only; optional) | `command -v wl-paste xclip` | one of them, for images pasted into the board (Wayland: `wl-clipboard`, X11: `xclip`); not a blocker |
 | jq | `jq --version` | for the cost status line (step 8) |
-| Repo access (while the repo is private) | `gh auth status`; `git ls-remote <repo URL> v0.3.0` | `gh` logged in with access; git reaches the repo |
 
 Also look at the environment: if `KITCHEN_HOME` or `KITCHEN_STATE_DIR` is set, say so and ask
 whether to keep it (it overrides the home chosen below).
@@ -82,7 +82,7 @@ Ask "add a project?" until the user says no (at least one). For each:
 | Field | Ask | Default |
 |---|---|---|
 | `root` | the project folder (absolute; must exist; a git repo or a plain folder) | — |
-| `id` | a short id | the folder name, lower case |
+| `id` | a short id (not `chef` or `orcha`: reserved) | the folder name, lower case |
 | `workspace` | the Herdr workspace label | the id; unique, never `orcha` |
 | `priority` | lower = earlier on the pass | the next number (1, 2, …) |
 | `max_cooks` | cooks at once | `2` |
