@@ -166,7 +166,7 @@ fn lab_bus_sees_block() {
         if let Some(q) = ledger.open_questions().unwrap().into_iter().next() {
             break q;
         }
-        assert!(Instant::now() < deadline, "no question filed");
+        assert!(Instant::now() < deadline, "no question filed: {}", api.read_visible(&pane, 30).unwrap_or_default());
         std::thread::sleep(Duration::from_millis(300));
     };
     assert_eq!(q.kind, QKind::Dialog);
@@ -432,7 +432,7 @@ fn lab_answer_through_tui_execute() {
         if let Some(q) = ledger.human_queue().unwrap().into_iter().next() {
             break q;
         }
-        assert!(Instant::now() < deadline, "no question filed");
+        assert!(Instant::now() < deadline, "no question filed: {}", api.read_visible(&pane, 30).unwrap_or_default());
         std::thread::sleep(Duration::from_millis(300));
     };
     let out = kitchen::tui::runtime::execute(
