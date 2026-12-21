@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 19;
+pub const SCHEMA_VERSION: i64 = 20;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -61,6 +61,17 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     // v19: a template step the cook splits before starting it, and a step's split parent.
     add_column(conn, "steps", "split", "INTEGER NOT NULL DEFAULT 0")?;
     add_column(conn, "steps", "grp", "TEXT")?;
+    // v20: any agent. The agent's kind and its model's context window; an assignment's
+    // session kind; a multi question flag; an outbox row's question, session, task and state.
+    add_column(conn, "agents", "kind", "TEXT NOT NULL DEFAULT 'claude'")?;
+    add_column(conn, "agents", "ctx_window", "INTEGER")?;
+    add_column(conn, "assignments", "session_kind", "TEXT")?;
+    add_column(conn, "questions", "multi", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column(conn, "outbox", "question_id", "INTEGER")?;
+    add_column(conn, "outbox", "session_id", "TEXT")?;
+    add_column(conn, "outbox", "task_id", "TEXT")?;
+    add_column(conn, "outbox", "state", "TEXT NOT NULL DEFAULT 'queued'")?;
+    conn.execute_batch(include_str!("schema_v20.sql"))?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -717,6 +728,92 @@ mod tests {
             h.join().unwrap().unwrap();
         }
         assert_eq!(version(&path), super::SCHEMA_VERSION);
+    }
+
+    /// A v19 file with live rows: a Claude agent with a session, an open dialog, assignments
+    /// with and without a session, outbox rows delivered, dropped and pending.
+    fn v19_file(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("ledger.sqlite");
+        drop(Ledger::open(&path).unwrap());
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "DROP INDEX IF EXISTS outbox_question;
+             ALTER TABLE agents DROP COLUMN kind; ALTER TABLE agents DROP COLUMN ctx_window;
+             ALTER TABLE assignments DROP COLUMN session_kind; ALTER TABLE questions DROP COLUMN multi;
+             ALTER TABLE outbox DROP COLUMN question_id; ALTER TABLE outbox DROP COLUMN session_id;
+             ALTER TABLE outbox DROP COLUMN task_id; ALTER TABLE outbox DROP COLUMN state;
+             INSERT INTO agents(tenant, role, pane_id, session_id, name, created_at) VALUES ('t', 'cook', 'p1', 's-1', 'seo', 'a');
+             INSERT INTO questions(tenant, agent_id, kind, text, asked_at) VALUES ('t', 1, 'dialog', 'q?', 'a');
+             INSERT INTO assignments(tenant, task_id, source, created_at, session_id) VALUES ('t', 'T-1', 'human', 'a', 's-2');
+             INSERT INTO assignments(tenant, task_id, source, created_at) VALUES ('t', 'T-2', 'human', 'a');
+             INSERT INTO outbox(agent_id, sender, text, created_at, delivered_at) VALUES (1, 'you', 'one', 'a', 'b');
+             INSERT INTO outbox(agent_id, sender, text, created_at, dropped_at) VALUES (1, 'you', 'two', 'a', 'b');
+             INSERT INTO outbox(agent_id, sender, text, created_at) VALUES (1, 'you', 'three', 'a');
+             PRAGMA user_version = 19;",
+        )
+        .unwrap();
+        path
+    }
+
+    fn strings(path: &std::path::Path, sql: &str) -> Vec<Option<String>> {
+        let c = Connection::open(path).unwrap();
+        let mut st = c.prepare(sql).unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn migrates_a_populated_v19() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = v19_file(dir.path());
+        drop(Ledger::open(&path).unwrap());
+        assert_eq!(version(&path), 20);
+        assert_eq!(strings(&path, "SELECT kind FROM agents"), [Some("claude".into())]);
+        assert_eq!(strings(&path, "SELECT ctx_window FROM agents"), [None]);
+        assert_eq!(strings(&path, "SELECT session_id FROM agents"), [Some("s-1".into())]);
+        assert_eq!(strings(&path, "SELECT CAST(multi AS TEXT) FROM questions"), [Some("0".into())]);
+        assert_eq!(strings(&path, "SELECT status FROM questions"), [Some("open".into())]);
+        assert_eq!(
+            strings(&path, "SELECT session_kind FROM assignments ORDER BY id"),
+            [Some("claude".into()), None]
+        );
+        assert_eq!(
+            strings(&path, "SELECT state FROM outbox ORDER BY id"),
+            [Some("delivered".into()), Some("dropped".into()), Some("queued".into())]
+        );
+        assert_eq!(strings(&path, "SELECT text FROM outbox ORDER BY id"), [Some("one".into()), Some("two".into()), Some("three".into())]);
+        assert_eq!(strings(&path, "SELECT question_id FROM outbox WHERE question_id IS NOT NULL"), Vec::<Option<String>>::new());
+    }
+
+    #[test]
+    fn v20_runs_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = v19_file(dir.path());
+        drop(Ledger::open(&path).unwrap());
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 19).unwrap();
+        drop(Ledger::open(&path).unwrap());
+        assert_eq!(version(&path), 20);
+        assert_eq!(
+            strings(&path, "SELECT state FROM outbox ORDER BY id"),
+            [Some("delivered".into()), Some("dropped".into()), Some("queued".into())]
+        );
+    }
+
+    #[test]
+    fn outbox_question_is_unique() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        drop(Ledger::open(&path).unwrap());
+        let c = Connection::open(&path).unwrap();
+        let ins = |q: Option<i64>| {
+            c.execute(
+                "INSERT INTO outbox(agent_id, sender, text, created_at, question_id) VALUES (1, 'you', 'x', 'a', ?1)",
+                [q],
+            )
+        };
+        ins(Some(7)).unwrap();
+        assert!(ins(Some(7)).is_err(), "a second answer to the same question");
+        ins(None).unwrap();
+        ins(None).unwrap();
     }
 
     #[test]

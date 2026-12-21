@@ -79,6 +79,11 @@ pub fn kind(name: &str) -> &'static dyn AgentKind {
     }
 }
 
+/// The adapter of an agent row.
+pub fn of(a: &crate::ledger::Agent) -> &'static dyn AgentKind {
+    kind(&a.kind)
+}
+
 /// A session by id, whichever agent made it (Claude first).
 pub fn session_any(ctx: &Ctx, id: &str) -> Option<SessionInfo> {
     [kind("claude")].into_iter().find_map(|k| k.session(ctx, id))

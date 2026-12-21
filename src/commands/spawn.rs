@@ -223,6 +223,7 @@ pub fn spawn(ctx: &Ctx, a: &SpawnArgs) -> anyhow::Result<String> {
             name: name.clone(),
             task_id: Some(a.task.clone()),
             title: Some(a.title.clone()),
+            kind: None,
         })?;
         l.set_state(id, "starting")?;
         if let Some(s) = &adopt {
@@ -320,6 +321,7 @@ pub fn hire(ctx: &Ctx, h: &Hire) -> Result<i64, HireError> {
                 name: h.name.clone(),
                 task_id: Some(h.task.clone()),
                 title: Some(h.title.clone()),
+                kind: None,
             })?;
             l.set_state(id, "starting")?;
             l.set_agent_job(id, &h.job)?;

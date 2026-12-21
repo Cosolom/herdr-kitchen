@@ -61,6 +61,8 @@ pub fn agent(id: i64, role: Role, tenant: Option<&str>, parent: Option<i64>) -> 
         job: None,
         model: None,
         effort: None,
+        kind: "claude".into(),
+        ctx_window: None,
     }
 }
 

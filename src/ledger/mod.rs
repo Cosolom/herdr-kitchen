@@ -130,6 +130,11 @@ pub struct Agent {
     /// transcript by the bus (`None` until the first turn; effort `None` on older Claude Code).
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The agent's adapter (`claude`, `codex`, or the name of an agent kitchen has no adapter
+    /// for); rows from before v20 are `claude`.
+    pub kind: String,
+    /// The model's context window in tokens, when the agent's transcript reports it.
+    pub ctx_window: Option<i64>,
 }
 
 /// A task the sous handed to a live cook (`kitchen spawn --to`), not yet delivered.
@@ -190,6 +195,8 @@ pub struct NewAgent {
     pub name: String,
     pub task_id: Option<String>,
     pub title: Option<String>,
+    /// The agent's kind; `None` is `claude`.
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -356,7 +363,7 @@ fn task_row(r: &rusqlite::Row) -> rusqlite::Result<TaskRow> {
 }
 
 const AGENT_COLS: &str = "id, tenant, role, parent_id, pane_id, session_id, name, task_id, title, \
-                          state, cost_usd, created_at, closed_at, tokens, ctx_k, ctx_peak_k, job, model, effort";
+                          state, cost_usd, created_at, closed_at, tokens, ctx_k, ctx_peak_k, job, model, effort, kind, ctx_window";
 const Q_COLS: &str = "q.id, q.tenant, q.agent_id, q.owner, q.kind, q.text, q.options_json, \
                       q.type_option, q.raw, q.status, q.answer, q.asked_at, q.snooze_until, \
                       q.notified_at, q.decision_delivered_at";
@@ -391,6 +398,8 @@ fn agent_row(r: &rusqlite::Row) -> rusqlite::Result<Agent> {
         job: r.get(16)?,
         model: r.get(17)?,
         effort: r.get(18)?,
+        kind: r.get(19)?,
+        ctx_window: r.get(20)?,
     })
 }
 
@@ -517,11 +526,11 @@ impl Ledger {
         }
         let role = a.role.unwrap_or(Role::Cook);
         self.conn.execute(
-            "INSERT INTO agents(tenant, role, parent_id, pane_id, session_id, name, task_id, title, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO agents(tenant, role, parent_id, pane_id, session_id, name, task_id, title, created_at, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 a.tenant, role.as_str(), a.parent_id, a.pane_id, a.session_id, a.name, a.task_id,
-                a.title, now()
+                a.title, now(), a.kind.as_deref().unwrap_or("claude")
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -746,6 +755,12 @@ impl Ledger {
     /// The model and effort of the agent's newest turn (the bus writes them on a change).
     pub fn set_model(&self, id: i64, model: &str, effort: Option<&str>) -> anyhow::Result<()> {
         self.conn.execute("UPDATE agents SET model = ?2, effort = ?3 WHERE id = ?1", params![id, model, effort])?;
+        Ok(())
+    }
+
+    /// The context window the agent's transcript reports (tokens), `None` when it reports none.
+    pub fn set_ctx_window(&self, id: i64, window: Option<i64>) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE agents SET ctx_window = ?2 WHERE id = ?1", params![id, window])?;
         Ok(())
     }
 

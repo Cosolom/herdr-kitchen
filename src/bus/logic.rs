@@ -179,6 +179,8 @@ mod tests {
             job: None,
             model: None,
             effort: None,
+            kind: "claude".into(),
+            ctx_window: None,
         }
     }
 
