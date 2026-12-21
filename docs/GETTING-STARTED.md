@@ -2,7 +2,8 @@
 
 Kitchen runs many projects at once in [Herdr](https://herdr.dev): you talk to a few
 orchestrators, they hire Claude Code sessions per task, and every question any of them waits on
-comes to one place. This page is the short version; `README.md` has everything.
+comes to one place. This page is the short version; the other pages in `docs/` have everything
+(the list is in `README.md`).
 
 ## The kitchen in one minute
 

@@ -1,0 +1,149 @@
+# Configuration
+
+Everything in `kitchen.toml`, the file in your kitchen home.
+
+## `kitchen.toml` (in the kitchen home)
+
+```toml
+[defaults]
+agent_cmd = ["claude"]          # sous and chef
+# cook_cmd = [...]               # cooks; defaults to agent_cmd (see "Lean cooks" below)
+# agent_settings = { outputStyle = "Concise" }  # the default (see "Agent settings" below)
+retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked above this
+autonomy = "command"             # command | plan | auto
+# language = "ru"                # ru | en: the language of the pass (see "Language" below)
+
+[[tenant]]
+id = "example-tenant"
+workspace = "example"            # Herdr workspace label for this project
+root = "/path/to/example-repo"
+priority = 1                     # lower = earlier on the pass
+daily_budget_usd = 40
+max_cooks = 3
+tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the sous
+# task_prefix = "ACME"           # `assign 123` means ACME-123; a link or text becomes an
+                                 # intake task the sous turns into a tracker task
+# autonomy = "auto"              # per-tenant override
+# subtasks_cmd = ["bash", "scripts/kitchen-subtasks.sh"]  # a cook task's subtasks (see cooks.md, "Subtasks")
+# subtasks_every = "5m"          # how often it runs per task (at least 1m)
+# agent_settings = { outputStyle = "Explanatory" }  # over the defaults for this tenant; {} = off
+# language = "en"                # over defaults.language for this tenant
+# repos = ["/path/to/code", "/path/to/sites/*"]  # code repos besides root (see "Worktrees")
+```
+
+## Autonomy
+
+**Autonomy** decides what a sous may start on its own. `kitchen spawn` enforces it:
+
+| Mode | The sous may hire a cook for… |
+|---|---|
+| `command` (default) | only tasks you assigned (`kitchen assign`) |
+| `plan` | only tasks in an approved plan ([staffing plans](cooks.md#staffing-plans-plan-autonomy)) |
+| `auto` | the next tasks it picks, within `max_cooks` and the daily budget |
+
+## Language
+
+`language = "ru" | "en"` (in `[defaults]`, or per tenant) is the language of what you read on
+the pass:
+
+- **Kitchen's own texts** in it: escalations, "fix did not hold", untriaged WARNs, a sous's
+  report and the options of all of them. A question keeps the language it was opened in.
+- **Agents are told to write in it:** the cook's brief names it (rule 7), and `kitchen status`
+  opens with `language: Russian`, which the sous and chef skills follow. That covers their chat,
+  `AskUserQuestion`, `kitchen jobs report --note/--fix`, `kitchen jobs triage --why`. Briefs,
+  prompts and files stay English.
+- **Unset** (the default): kitchen writes English; agents write in the language your user
+  instructions ask for, else the one you write in.
+- **When:** kitchen's texts at once (the bus reads `kitchen.toml` each tick); a cook at its
+  hiring; a sous or chef at its next `kitchen status`. The skills' Language section arrives
+  with `kitchen install-skills --tenant T` (the chef's at its next start). The board's own
+  labels and hints stay English.
+
+## Agent settings
+
+Every agent kitchen starts (chef, sous, cooks, and an asleep agent it wakes) gets
+`agent_settings` as Claude Code settings through `--settings <file>`. The default is
+`{ outputStyle = "Concise" }`: agents write to a busy human. It needs Claude Code 2.1.237 or
+later (the built-in Concise style).
+
+- **Your choices win.** A top-level key already set in your user settings or in the agent's
+  project (`.claude/settings.json`, `.claude/settings.local.json` of the kitchen home, the
+  tenant root or the cook's worktree) is left out. A key counts as a whole: a project that sets
+  any `env` keeps kitchen's `env` out. `--setting-sources` in the launch command limits which
+  sources count.
+- **Per tenant:** a tenant's `agent_settings` is laid over the defaults key by key for its sous
+  and cooks; `agent_settings = {}` turns it off there, or in `[defaults]` everywhere.
+- **Cooks start without prompt suggestions** (`"promptSuggestionEnabled": false`), whatever
+  your settings and `agent_settings` say: nobody types in a cook's pane, and the sous reading it
+  would take the greyed suggestion on the input line for typed text.
+- **Your own `--settings`** in `agent_cmd` / `cook_cmd` (the lean cook profile) is left alone:
+  add the keys to that file (`"outputStyle": "Concise"` and `"promptSuggestionEnabled": false`
+  in `cook-lean.json`).
+- **When:** at the next launch. Running agents keep their settings; the board reads
+  `kitchen.toml` when it starts, so restart it after a change.
+- **Not after a Herdr restart:** Herdr resumes agents itself with a plain `claude --resume`,
+  without kitchen's flags (neither `--settings` nor others such as `--model` from
+  `agent_cmd`). An agent that kitchen wakes (`kitchen wake`, a message to an asleep agent) gets
+  them again.
+
+## Lean cooks
+
+A cook does one task in one repository. It does not need your global plugins, skills, MCP
+servers or auto-memory, and every cook pays for them on every turn. Launch cooks with only the
+project's own instructions and let them pull knowledge on demand. The brief names the entry
+points; the cook searches the tenant's docs for the rest.
+
+```toml
+[defaults]
+cook_cmd = ["claude", "--setting-sources", "project,local", "--settings", "/path/to/cook-lean.json",
+            "--strict-mcp-config", "--no-chrome"]
+```
+
+`cook-lean.json` carries only what a cook still needs from your user settings:
+
+- the Herdr session hook, so kitchen learns the cook's session id;
+- the permission mode;
+- any guard hooks;
+- `"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}`, so global memories do not leak across tenants;
+- `"outputStyle": "Concise"` if you want it: kitchen leaves a command with its own `--settings`
+  alone (see "Agent settings").
+
+A tenant whose cooks need MCP servers overrides `cook_cmd` and adds `--mcp-config <file>`.
+
+## Worktrees
+
+A tenant's code may live outside `root` (a docs repo with the code in other repos). `repos`
+lists those git repos; a trailing `/*` takes every direct subdirectory that is a repo.
+
+- **Where:** a worktree of repo R lives in `R/.claude/worktrees/<task>[-suffix]`, branch
+  `kitchen/<task>[-suffix]`. A cook makes one with `kitchen wt add <repo>` (a path or the repo's
+  folder name), the sous with `spawn --worktree` for the `root` repo. Kitchen records the owner
+  (ledger v13 `worktrees`) and adds `/.claude/worktrees/` to the repo's `info/exclude`.
+- **Brief:** the cook's brief lists the tenant's repos and the rule; a lean cook gets no global
+  instructions, so the brief is where the rule lives.
+- **`done`:** lists the task's worktrees (no removal, no network); the sous's "Cooks finished"
+  prompt names them on the cook's line.
+- **Ownership:** a worktree is kitchen's while its recorded row matches: same path, same repo,
+  still on the branch kitchen made. A switched branch, a detached HEAD or a folder re-made by
+  hand makes it unowned. A cook re-hired on the same task takes over the task's worktree.
+- **Cleanup:** `kitchen wt gc --apply` removes a worktree only when kitchen owns it, it is not in
+  use (its task ended; one the cook's pane starts in also needs the cook closed), it has no
+  changes or untracked files (ignored build output does not count, its number is shown; nor do
+  files that differ from HEAD only by CR at line ends, which git reports as modified when an
+  `eol` attribute came after the file was committed with CRLF), no
+  merge or rebase is in progress, and it is merged: its HEAD is on `origin/<default>` after a
+  fetch, or `gh` shows a MERGED PR with exactly that head. A CLOSED PR never counts. Its branch
+  goes with `update-ref -d` against the checked OID. A worktree that holds another registered
+  worktree inside it is skipped (git would delete both). Kitchen's settings copy is dropped
+  before removal only when untracked, a plain file and identical to its source; it is put back
+  if git refuses. Unowned and misplaced worktrees are only listed; `kitchen wt rm` removes one
+  on the human's or the chef's word (refused when dirty, busy, missing, in use, or detached on a
+  commit no ref holds). Empty leftover folders in `.claude/worktrees/` are removed; others are
+  listed.
+- **Default branch:** `origin/HEAD` names it; there is no `main`/`master` guess. Without it the
+  state is `unknown` (fix: `git remote set-head origin -a`) and `wt add` asks for `--base`.
+- **Network:** `wt list` reads local refs and makes no `gh` calls (`--fetch` to fetch and ask
+  `gh`); `gc` fetches `origin <default>` into `refs/remotes/origin/<default>` by an explicit
+  refspec (20 s, no prompts, `--no-prune`); `gh` calls time out after 10 s. A failed fetch makes
+  the state `unknown`, never `merged`.
+- **Config:** one repo in two tenants makes every `wt` command refuse.

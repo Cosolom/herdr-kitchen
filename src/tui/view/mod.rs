@@ -107,3 +107,5 @@ fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod shots;

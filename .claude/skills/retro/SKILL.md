@@ -59,7 +59,7 @@ One fact in one place:
 | decision, why, status, next steps | `docs/private/history/2026-11-origin-and-decisions.md` (§4 decisions, §6 what exists, §8 next) |
 | Herdr / Claude Code fact | same file, §5 facts |
 | binding behavior the author approved this session | the dated spec or addendum in `docs/private/specs/` it belongs to |
-| command, flag, config key, key binding a user needs | `README.md` |
+| command, flag, config key, key binding a user needs | the topic's page in `docs/` (`commands.md`, `configuration.md`, `board.md`, `cooks.md`, `inspector.md`); `README.md` only for what kitchen is and how to install it |
 | screen, artboard, visual rule | `docs/design/README.md` (and the canvas, through the Artifact tool) |
 | plan progress | the plan in `docs/private/plans/` |
 | live or lab check result | `docs/private/acceptance/` |

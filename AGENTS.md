@@ -22,7 +22,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 2. [`docs/private/specs/2026-11-20-kitchen-design.md`](docs/private/specs/2026-11-20-kitchen-design.md):
    the design (the binding spec). §8 has the phases; §11 lists the calls Claude made.
 3. [`docs/design/`](docs/design/README.md): the approved visual design for the TUI.
-4. [`README.md`](README.md): install, config, commands.
+4. [`README.md`](README.md): what kitchen is, install, and the list of user docs in `docs/`
+   (install, configuration, board, cooks, inspector, commands, development). User-facing
+   behavior is documented on the topic's page there; the README stays a short front page.
 5. Plans: `docs/private/plans/`. Acceptance logs: `docs/private/acceptance/`.
 
 ## Status

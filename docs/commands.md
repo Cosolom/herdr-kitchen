@@ -1,0 +1,66 @@
+# Commands
+
+## A day in the kitchen
+
+```sh
+kitchen install-skills --tenant example-tenant   # once: copies kitchen-sous/cook/chef skills
+kitchen install-skills                           # the same for every tenant (after an upgrade)
+kitchen ensure                                   # orcha workspace + bus (runs at Herdr startup)
+kitchen start-chef                               # chef tab in orcha: "start the sous for X, take Y"
+kitchen start-sous --tenant example-tenant       # tab sous@example-tenant in the tenant workspace
+kitchen assign --tenant example-tenant --task EX-42
+#   → the sous fetches EX-42, writes a brief, runs `kitchen spawn ...`; a cook tab appears
+kitchen status                                   # brigade + the pass
+kitchen answer 7 --option 2                      # or: --text "use the staging DB"
+kitchen open 7                                   # jump to the asking pane in Herdr
+```
+
+A cook finishes with `kitchen done`. If its context grew past the retro threshold, `done` refuses
+until the cook records a retro (`kitchen retro --file`).
+
+## Commands
+
+| Command | Who | What |
+|---|---|---|
+| `kitchen bus` | Herdr (bus tab) | Event loop: files questions, notifies, labels, cost and token sampling. One per session. |
+| `kitchen ensure [--after-maintenance] [--wait SECS]` | startup hook / reload | Creates `orcha`, the bus tab and the board tab if missing. Refused while a reload runs, unless `--after-maintenance` (which also lifts the marker); `--wait` returns only once the bus beats. |
+| `kitchen shutdown [--maintenance]` | you / chef / reload | Closes the bus and board panes kitchen recorded (never a split neighbour, never an agent) and waits for the bus to exit. `--maintenance` leaves a marker (15 min) that keeps `ensure` and `open-board` from restarting the old exe. |
+| `kitchen tui` / `kitchen open-board` | board tab / action | The board; focus it (opening it if needed). |
+| `kitchen start-chef` | you / action | The chef, like a Herdr agent: running → left alone; asleep → its session resumed in its pane; pane gone → a new tab continues the last chef session; never started → a fresh chef. On the board, writing on the top row does the same with your message. |
+| `kitchen start-sous [--tenant T]` | you / chef / action | Opens the sous tab (`sous@T`); without `--tenant`, uses the current workspace. Every tenant agent's tab is `<name>@<tenant>` (cooks: `ACME-3609 crowdsec-bans@T`); `kitchen ensure` renames older tabs of live agents. |
+| `kitchen install-skills [--tenant T]` | you | Copies the generic skills (without `--tenant`: into every tenant, one line each); never overwrites files it does not manage. |
+| `kitchen assign --tenant T --task ID [--note "..."]` | you / chef | Unlocks a task for a `command`-mode sous and tells it; `--note` describes a task that has no tracker id. Refused from a sous or cook pane. |
+| `kitchen decline --task ID --why "..."` | sous | Turns down an assignment (not this tenant's work, nothing to do): it is removed. A check's `fix-<job>` reaches you on the pass as the sous's report on the job's handed check (ack / run now); any other task reaches the chef. |
+| `kitchen propose --task ID [--title "..."] --why "..."` | sous | For a task you gave the sous in chat that is more than a few minutes of work: a question on the pass, "hire a cook" (kitchen assigns it as you), "do it yourself", "not needed", or your own words. |
+| `kitchen assign [--tenant T] --task ID --session S --short "…" [--ref NUM] [--note "..."]` | you / chef | Hands over an existing Claude session as cook `<NUM or ID> <short>`: the tenant comes from the session's directory (its root or a git worktree of it), and a session still open in a Herdr pane is refused. The sous hires it with `spawn --resume`. Close the old thread first. |
+| `kitchen autonomy --tenant T command\|plan\|auto` | you | Switches autonomy at runtime (logged; overrides `kitchen.toml`). |
+| `kitchen plan submit --file F` | sous | Files a staffing plan on the pass (`plan` mode). |
+| `kitchen plan approve QID [--items 1,3]` / `reject` / `return --comment` / `deliver` | you | Decides a plan; `deliver` re-sends a decision that did not reach the sous. |
+| `kitchen delegate QID` | you | Let the sous decide a dialog question. |
+| `kitchen snooze QID [--minutes 30]` | you | Hides a question; it notifies again afterwards. |
+| `kitchen message AGENT --text T` / `nudge-retro AGENT` / `stop AGENT` | you | Prompt an agent (an asleep one is resumed first); ask a cook for its retro; stop a cook (closes its tab, cancels its task). |
+| `kitchen wake AGENT` | you | Resume an asleep agent (its pane is there, Claude is not) with its own session. |
+| `kitchen install-hooks --tenant T` | you | Installs the commis hooks into the tenant repo. |
+| `kitchen spawn --tenant T --task ID --title "…" --short "…" [--ref NUM] --steps TPL\|none --prompt-file F …` | sous | Hires a cook named `<NUM or ID> <short>` (see [cooks](cooks.md#cook-names-and-steps)): gates, brief, tab, launch. `--steps` is required when the tenant has templates (a `fix-<job>` takes the job's `steps`). Exit 4 when a gate refuses. |
+| `kitchen spawn --tenant T --task ID --title "…" --to C --short "…" [--ref NUM] [--steps TPL] --prompt-file F` | sous | Hands the task to live cook `C` (its full name or its number) of the tenant instead of hiring; the cook takes the new task's name and its tab is renamed: same gates (a done cook needs a free slot, a busy one keeps its own). A done cook gets `Read <brief> …` at once; a busy one gets it from the bus right after its `kitchen done`, once its pane is idle. Refused for a scheduled cook, a cook at the retro context threshold, or one with a task already queued. The brief opens with "You are the same cook, now named …". |
+| `kitchen rename [--ref NUM] --short "…" [--cook C]` | cook / sous / you / chef | A cook renames itself `<NUM or task> <short>` (its tab too). With `--cook` (a name or a number) the sous renames one of its cooks, you or the chef any cook. Without `--ref` the task keeps its number. |
+| `kitchen steps [show\|add T [--after N]\|start N\|done N\|skip N --why "…"\|template TPL --why "…"\|split N "a" "b" …]` | cook | The task's steps: the list, the cook's own step, marks, a required step skipped, another template (`none`: no steps), a split step broken into the cook's own. |
+| `kitchen spawn --tenant T --task ID --title "…" --resume [--prompt-file F]` | sous | Hires the thread handed over with `assign --session`: a new tab in the session's directory runs `claude --resume S 'Read <brief> …'`: the thread keeps its history and its next turn is the cook preamble (and `F`). Any autonomy mode; tokens count from the adoption. |
+| `kitchen answer QID --option N \| --text T` | you / sous | Answers a question. Exit 2 if the agent did not resume. A multi-select question (`☑` on the pass) takes `--option N --option M` and a `--text` with them: kitchen checks them in the dialog, then presses Submit. |
+| `kitchen open QID` | you | Focuses the asking pane. |
+| `kitchen done [--status done\|failed\|canceled]` | cook | Finishes the task. Exit 5 while a required step is open (`done` only), exit 3 when a retro is required. |
+| `kitchen retro --file F \| --template` | cook | Records or prints a retro (the cook follows the tenant's retro skill, else `kitchen-retro`). |
+| `kitchen status` | anyone | Brigade per tenant and the pass. |
+| `kitchen wt add REPO [--suffix S] [--base B]` | cook | A worktree of one of the tenant's repos for its task, recorded as its own; prints the path. |
+| `kitchen wt list [--tenant T] [--fetch]` | sous / you / chef | Every worktree of the tenants' repos: state (`merged`, `unmerged`, `dirty`, `in-use`, `busy`, `unknown`, `missing`), owner, `misplaced`, age, leftovers. A sous sees its own tenant. |
+| `kitchen wt gc [--tenant T] [--apply]` | sous / you / chef | Fetch and classify; `--apply` removes owned merged worktrees and empty leftovers (see [worktrees](configuration.md#worktrees)). |
+| `kitchen wt rm PATH [--branch]` | you / chef | Remove one worktree (refused when dirty, busy or in use); `--branch` also drops its branch when its HEAD is on a remote ref. |
+| `kitchen jobs list [--tenant T]` | anyone | Scheduled jobs: last verdict, next run, failing checks, job-file errors. A tenant agent sees its own tenant. |
+| `kitchen jobs run T/JOB` | you / chef | Run on the bus's next tick (within 10 s), or after the run at work. Refused while the job, its tenant or all checks are paused. |
+| `kitchen jobs verify JOB` (sous) / `T/JOB` (you / chef) | sous / you / chef | A verification run of the job on the bus's next tick (a sous: only its own tenant's jobs). Its result reaches the pass as for a fix cook; never a schedule change, a pause or an ack. |
+| `kitchen jobs pause` / `resume` `--all` \| `T` \| `T/JOB` \| `T/JOB/CHECK` | you / chef | Pause or resume, each level its own switch. All, a tenant or a job: nothing runs (cooks at work finish, open escalations stay). A check: its job still runs it, and its result is recorded but climbs nothing; on resume its streak goes on. |
+| `kitchen jobs ack T/JOB/CHECK` (or `T/CHECK`) | you / chef | Stop paging a failing check; it is still watched and recovers as usual. |
+| `kitchen jobs hand T/JOB` (or `T/JOB/CHECK`) | you / chef | Hand the job's failing checks (or one) to the tenant's sous now, as the ladder's `sous` step: the `fix-JOB` assignment and a prompt; its fix cook's `done` runs the check. Refused when nothing there fails, it is acked or already with the sous, or the tenant has no sous. |
+| `kitchen jobs triage JOB/CHECK ok\|fail --why "..."` (sous, the job's cook) / `T/JOB/CHECK` (you / chef) | sous / cook / you / chef | Decide a WARN: `ok` (this run counts as PASS) or `fail` (the ladder starts). The bus applies it on its next tick. |
+| `kitchen jobs report JOB/CHECK --note "..." [--fix "..."]` | sous | Bring the finding on an escalated check back: shown in the inspector; while the check is bad, a pass question with ack / assign `fix-JOB` options that kitchen carries out. |
+| `kitchen jobs validate --tenant T` | anyone | Parse the tenant's job file (`chef`: the jobs in `kitchen.toml`) and print each job's next five runs. |

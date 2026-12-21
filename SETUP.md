@@ -2,8 +2,9 @@
 
 You are a coding agent (Claude Code, Codex or another) on the user's machine. The user gave you
 this repository and asked you to set kitchen up. Walk them through the questions below, write
-the files, install, check, and end with a short guide. Read `README.md` and
-`docs/GETTING-STARTED.md` once before you start, so you can answer questions on the way.
+the files, install, check, and end with a short guide. Read `README.md`,
+`docs/GETTING-STARTED.md` and `docs/configuration.md` once before you start, so you can answer
+questions on the way.
 
 Kitchen is a Herdr plugin: a **chef** (one orchestrator), one **sous** per project ("tenant")
 that hires **cooks** (one Claude Code session per task), and **the pass**, one queue of every
@@ -177,7 +178,7 @@ A short summary in the user's language, from `docs/GETTING-STARTED.md`:
   `kitchen install-skills --tenant <id>`, reopen the board);
 - a first question on the pass may be Claude's folder-trust prompt: `kitchen open <qid>`
   takes the user to that pane to answer it;
-- where to read more: `docs/GETTING-STARTED.md`, `README.md`.
+- where to read more: `docs/GETTING-STARTED.md`, then the pages listed in `README.md`.
 
 ## Run again
 
