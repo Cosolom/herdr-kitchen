@@ -9,6 +9,9 @@ Everything in `kitchen.toml`, the file in your kitchen home.
 agent_cmd = ["claude"]          # sous and chef
 # cook_cmd = [...]               # cooks; defaults to agent_cmd (see "Lean cooks" below)
 # agent_settings = { outputStyle = "Concise" }  # the default (see "Agent settings" below)
+# agent = "claude"               # which agent runs (see "Agents" below)
+# model = "opus"                 # passed to the agent as its model
+# effort = "high"                # passed to the agent as its effort
 retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked above this
 autonomy = "command"             # command | plan | auto
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
@@ -29,7 +32,46 @@ tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the s
 # agent_settings = { outputStyle = "Explanatory" }  # over the defaults for this tenant; {} = off
 # language = "en"                # over defaults.language for this tenant
 # repos = ["/path/to/code", "/path/to/sites/*"]  # code repos besides root (see "Worktrees")
+# agent = "claude"               # this tenant's sous and cooks (see "Agents")
 ```
+
+## Agents
+
+Kitchen runs Claude Code by default. Any agent can be named for a role:
+
+```toml
+[defaults]
+agent = "claude"                 # chef, sous and cooks unless a level below says otherwise
+model = "opus"
+effort = "high"
+
+[defaults.cook]                  # every tenant's cooks
+agent = "claude"
+cmd = ["claude", "--setting-sources", "project,local"]
+model = "sonnet"
+
+[[tenant]]
+id = "example-tenant"
+agent = "claude"                 # this tenant's sous and cooks
+# [tenant.cook]                  # this tenant's cooks only (TOML: after the tenant's own keys)
+# agent = "opencode"
+# cmd = ["opencode"]
+```
+
+- **Which agent.** A cook's agent is the first of `[tenant.cook]`, the tenant, `[defaults.cook]`
+  and `[defaults]` that names one; a sous's the tenant's, then the defaults'; the chef's the
+  defaults'. None names one: `claude`.
+- **Its command, model and effort** come from the levels that name the same agent (or name
+  none, under one that does): a `cmd` written for Claude is never handed to another agent.
+  `cook_cmd` and `agent_cmd` are the `cmd` of the levels they sit in.
+- **What each agent gets.** Claude Code has everything on the board. Any other agent runs as a
+  plain one: kitchen starts it with its `cmd`, follows its status through Herdr and puts its
+  blocked screen on the pass as it is; the thread, cost, context, compact, restart and the
+  session's name are Claude's only for now, and so are `model` and `effort` (put another
+  agent's flags in its `cmd`). A plain agent needs a `cmd`, except `codex`.
+- **A running agent keeps its agent.** The ledger records each agent's kind when it starts;
+  a later change of `agent` applies to the agents started after it. An adopted thread goes on
+  in the agent it was made by.
 
 ## Autonomy
 

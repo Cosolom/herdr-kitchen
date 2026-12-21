@@ -542,6 +542,17 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   `kitchen status` opens with `language: Russian`, which the sous and chef skills follow. Unset:
   as before. Spec `docs/private/specs/2026-12-03-kitchen-language-design.md`. Not yet seen
   live (no ledger migration; tenants need `install-skills` for the sous skill).
+- **Any agent, phase 1** (2026-12-21): what differs between agents sits behind
+  `src/agent/` (`AgentKind`: launch line, session, usage, pane commands, dialogs, role
+  prompt); Claude Code is the `claude` adapter, anything else `plain`. `agent`, `model`,
+  `effort`, `[defaults.cook]`, `[tenant.cook]` in `kitchen.toml` (`Config::resolve`); the
+  ledger records each agent's kind (v20). An answer is refused when the pane shows another
+  dialog than the one asked. Spec `docs/private/specs/2026-12-21-kitchen-any-agent-design.md`,
+  plan `docs/private/plans/2026-12-21-kitchen-any-agent.md`; phase 0 (Codex lab spike):
+  `docs/private/acceptance/2026-12-21-codex-spike-lab.md`. Lab suite: 11 of 15 pass; the
+  other four (two image pastes, the board paste, the draft in the field) fail the same at the
+  base. No behavior change for Claude. Not yet seen live (reload migrates the live ledger to
+  v20: author's call). Next: `kitchen ask` and role texts (phase 2), Codex (phase 3).
 - **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
   `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
   `docs/private/specs/2026-11-26-kitchen-reload-design.md`, plan
