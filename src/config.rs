@@ -360,6 +360,9 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
     if file.tenants.iter().any(|t| t.id == "chef") {
         anyhow::bail!("{}: tenant id \"chef\" is reserved (it names the chef's jobs)", path.display());
     }
+    if file.tenants.iter().any(|t| t.id == crate::commands::setup::ORCHA) {
+        anyhow::bail!("{}: tenant id \"orcha\" is reserved (it names the chef's questions)", path.display());
+    }
     // `pause` targets read `T`, `T/JOB`, `T/JOB/CHECK` and `*`.
     if let Some(t) = file.tenants.iter().find(|t| t.id.contains('/') || t.id.contains('*')) {
         anyhow::bail!("{}: tenant id \"{}\" may not contain `/` or `*`", path.display(), t.id);
@@ -666,6 +669,15 @@ root = "C:/tenant/app"
         write(dir.path(), "[[tenant]]\nid = \"chef\"\nworkspace = \"c\"\nroot = \"C:/tmp/c\"\n");
         let err = format!("{:#}", load(dir.path()).unwrap_err());
         assert!(err.contains("\"chef\" is reserved"), "{err}");
+    }
+
+    /// The chef's questions carry the scope `orcha`: a tenant of that id would see and take them.
+    #[test]
+    fn tenant_named_orcha_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "[[tenant]]\nid = \"orcha\"\nworkspace = \"o\"\nroot = \"C:/tmp/o\"\n");
+        let err = format!("{:#}", load(dir.path()).unwrap_err());
+        assert!(err.contains("\"orcha\" is reserved"), "{err}");
     }
 
     #[test]
