@@ -83,6 +83,7 @@ pub fn question(id: i64, agent_id: i64, kind: QKind) -> Question {
         snooze_until: None,
         notified_at: None,
         decision_delivered_at: None,
+        multi: false,
     }
 }
 

@@ -1047,6 +1047,7 @@ mod tests {
             snooze_until: None,
             notified_at: None,
             decision_delivered_at: None,
+            multi: false,
         }
     }
 

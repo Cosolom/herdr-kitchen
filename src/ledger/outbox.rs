@@ -1,6 +1,10 @@
-//! Messages waiting for an agent's dialog to be answered (ledger v18). Herdr refuses a prompt
-//! to a blocked pane (`agent_blocked`); the human's message to it, or the sous's notice of an
-//! assignment, waits here and the bus sends it once the pane leaves the dialog.
+//! Messages waiting for their agent (ledger v18, states v20). Herdr refuses a prompt to a blocked
+//! pane (`agent_blocked`); the human's message to it, or the sous's notice of an assignment, waits
+//! here and the bus sends it once the pane leaves the dialog. An answer to a `kitchen ask` waits
+//! here too, naming the session and task it is for (`question_id`).
+//!
+//! States: `queued` → `sending` (set before the Herdr call) → `delivered`; `dropped` when it will
+//! never be sent; `unknown` when a bus died while sending it (never resent by itself).
 
 use rusqlite::params;
 
@@ -13,6 +17,12 @@ pub struct Queued {
     pub sender: String,
     pub text: String,
     pub created_at: String,
+    /// The `ask` this row answers.
+    pub question_id: Option<i64>,
+    /// The recipient's session and task when it asked (answers only).
+    pub session_id: Option<String>,
+    pub task_id: Option<String>,
+    pub state: String,
 }
 
 impl Ledger {
@@ -24,28 +34,60 @@ impl Ledger {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// Messages not yet sent, oldest first; of one agent or of all.
+    /// Messages not yet sent (`queued`), oldest first; of one agent or of all.
     pub fn queued_prompts(&self, agent_id: Option<i64>) -> anyhow::Result<Vec<Queued>> {
         let mut st = self.conn.prepare(
-            "SELECT id, agent_id, sender, text, created_at FROM outbox
-             WHERE delivered_at IS NULL AND dropped_at IS NULL AND (?1 IS NULL OR agent_id = ?1)
+            "SELECT id, agent_id, sender, text, created_at, question_id, session_id, task_id, state FROM outbox
+             WHERE state = 'queued' AND (?1 IS NULL OR agent_id = ?1)
              ORDER BY id",
         )?;
         let rows = st.query_map(params![agent_id], |r| {
-            Ok(Queued { id: r.get(0)?, agent_id: r.get(1)?, sender: r.get(2)?, text: r.get(3)?, created_at: r.get(4)? })
+            Ok(Queued {
+                id: r.get(0)?,
+                agent_id: r.get(1)?,
+                sender: r.get(2)?,
+                text: r.get(3)?,
+                created_at: r.get(4)?,
+                question_id: r.get(5)?,
+                session_id: r.get(6)?,
+                task_id: r.get(7)?,
+                state: r.get(8)?,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn mark_prompt_delivered(&self, id: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE outbox SET delivered_at = ?2 WHERE id = ?1", params![id, now()])?;
+    /// About to hand the row to Herdr: a bus that dies now leaves it `sending`.
+    pub fn mark_sending(&self, id: i64) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE outbox SET state = 'sending' WHERE id = ?1 AND state = 'queued'", [id])?;
         Ok(())
     }
 
-    /// The agent is gone: its message will never be sent.
-    pub fn drop_queued_prompt(&self, id: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE outbox SET dropped_at = ?2 WHERE id = ?1", params![id, now()])?;
+    /// Herdr refused the row (the pane went blocked): it waits again.
+    pub fn requeue_prompt(&self, id: i64) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE outbox SET state = 'queued' WHERE id = ?1 AND state = 'sending'", [id])?;
         Ok(())
+    }
+
+    pub fn mark_prompt_delivered(&self, id: i64) -> anyhow::Result<()> {
+        self.conn
+            .execute("UPDATE outbox SET delivered_at = ?2, state = 'delivered' WHERE id = ?1", params![id, now()])?;
+        Ok(())
+    }
+
+    /// The message will never be sent (its agent is gone, or its answer goes back to the pass).
+    pub fn drop_queued_prompt(&self, id: i64) -> anyhow::Result<()> {
+        self.conn
+            .execute("UPDATE outbox SET dropped_at = ?2, state = 'dropped' WHERE id = ?1", params![id, now()])?;
+        Ok(())
+    }
+
+    /// At bus start: rows left `sending` by a bus that died may or may not have arrived. They
+    /// become `unknown`; returns the questions they answer (plain messages are only logged).
+    pub fn sending_to_unknown(&self) -> anyhow::Result<Vec<i64>> {
+        let mut st = self.conn.prepare("UPDATE outbox SET state = 'unknown' WHERE state = 'sending' RETURNING question_id")?;
+        let rows = st.query_map([], |r| r.get::<_, Option<i64>>(0))?;
+        Ok(rows.filter_map(|r| r.transpose()).collect::<Result<_, _>>()?)
     }
 }
 

@@ -108,6 +108,7 @@ fn ask(id: i64, tenant: &str, agent_id: i64, text: &str, options: &[&str]) -> Qu
         snooze_until: None,
         notified_at: None,
         decision_delivered_at: None,
+        multi: false,
     }
 }
 

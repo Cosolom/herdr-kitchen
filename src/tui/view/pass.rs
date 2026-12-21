@@ -42,7 +42,7 @@ fn list_row(r: &PassRow, n: usize, selected: bool, w: usize, m: &Model) -> Vec<L
         a.push(Span::styled(format!(" {g}"), fg(c)));
     }
     // A multi question reads `☑` before its text: several answers.
-    let multi = m.questions.get(&r.qid).is_some_and(|q| q.kind == QKind::Multi);
+    let multi = m.questions.get(&r.qid).is_some_and(|q| q.shown_as() == QKind::Multi);
     let lead = if multi { "    ☑ " } else { "      " };
     let mut b = vec![Span::styled(fit(&format!("{lead}{}", r.first_line), w), fg(DIM))];
     if selected {
@@ -232,7 +232,7 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize) -> Rows {
     }
     // Terminal lines are cut, not wrapped: they are a picture of the screen.
     let screen_line = |l: &str| plain(Line::styled(fit(&format!("│ {l}"), w), fg(DIM)));
-    match q.kind {
+    match q.shown_as() {
         QKind::Raw => {
             for l in q.raw.as_deref().unwrap_or_default().lines().rev().take(12).collect::<Vec<_>>().into_iter().rev() {
                 out.push(screen_line(l));
@@ -240,7 +240,7 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize) -> Rows {
             out.push(plain(Line::raw("")));
             wrapped(&mut out, None, "not a dialog: answer it in Herdr: o open · z snooze", fg(AMBER), w, None);
         }
-        QKind::Dialog | QKind::Check | QKind::Proposal => {
+        QKind::Dialog | QKind::Check | QKind::Proposal | QKind::Ask => {
             let answerable = !r.delegated;
             for (i, o) in q.options.iter().enumerate() {
                 let lead = Span::styled(format!("{}  ", i + 1), fg(SOUS).add_modifier(Modifier::BOLD));

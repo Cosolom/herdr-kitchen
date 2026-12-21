@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::config::Tenant;
 
+mod ask;
 mod holds;
 mod jobs;
 mod migrate;
@@ -21,6 +22,7 @@ pub use jobs::{CheckState, JobFile, JobRow, Phase, Purpose, RunRow, Triage, Tria
 pub use subtasks::SubtaskList;
 pub use worktrees::{NewWorktree, WorktreeRow};
 pub use migrate::SCHEMA_VERSION;
+pub use ask::{NewAsk, Recipient};
 pub use outbox::Queued;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +70,10 @@ pub enum QKind {
     /// A sous proposes a cook for a task (`kitchen propose`): owned by the human,
     /// `agent_id` is the sous, `raw` holds the proposal as JSON; never typed into a pane.
     Proposal,
+    /// An agent asked with `kitchen ask`: options (and `multi`) stored on the question, the
+    /// answer delivered as a message through the outbox, never typed into a dialog. An agent may
+    /// have several; the pane's status never closes them.
+    Ask,
 }
 
 impl QKind {
@@ -79,6 +85,7 @@ impl QKind {
             QKind::Plan => "plan",
             QKind::Check => "check",
             QKind::Proposal => "proposal",
+            QKind::Ask => "ask",
         }
     }
 }
@@ -219,6 +226,20 @@ pub struct Question {
     pub notified_at: Option<String>,
     /// Plans: when the decision reached the sous.
     pub decision_delivered_at: Option<String>,
+    /// An `ask` that takes several options (`kitchen ask --multi`).
+    pub multi: bool,
+}
+
+impl Question {
+    /// The kind the pass draws it as: an `ask` looks like a dialog, or like a multi question
+    /// when it takes several options.
+    pub fn shown_as(&self) -> QKind {
+        match self.kind {
+            QKind::Ask if self.multi => QKind::Multi,
+            QKind::Ask => QKind::Dialog,
+            k => k,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -368,7 +389,7 @@ const AGENT_COLS: &str = "id, tenant, role, parent_id, pane_id, session_id, name
                           state, cost_usd, created_at, closed_at, tokens, ctx_k, ctx_peak_k, job, model, effort, kind, ctx_window";
 const Q_COLS: &str = "q.id, q.tenant, q.agent_id, q.owner, q.kind, q.text, q.options_json, \
                       q.type_option, q.raw, q.status, q.answer, q.asked_at, q.snooze_until, \
-                      q.notified_at, q.decision_delivered_at";
+                      q.notified_at, q.decision_delivered_at, q.multi";
 
 /// The questions a pane's blocked state owns. Must match the `questions_one_open` index
 /// predicate exactly (SQLite's upsert requires it).
@@ -422,6 +443,7 @@ fn question_row(r: &rusqlite::Row) -> rusqlite::Result<Question> {
             "plan" => QKind::Plan,
             "check" => QKind::Check,
             "proposal" => QKind::Proposal,
+            "ask" => QKind::Ask,
             _ => QKind::Raw,
         },
         text: r.get(5)?,
@@ -439,6 +461,7 @@ fn question_row(r: &rusqlite::Row) -> rusqlite::Result<Question> {
         snooze_until: r.get(12)?,
         notified_at: r.get(13)?,
         decision_delivered_at: r.get(14)?,
+        multi: r.get::<_, i64>(15)? != 0,
     })
 }
 
@@ -2440,6 +2463,80 @@ mod tests {
         }
         let l = Ledger::open(&p).unwrap();
         assert_eq!(l.live_agents().unwrap().len(), 1);
+    }
+
+    fn ask(l: &Ledger, agent: i64, text: &str) -> i64 {
+        l.open_ask(&NewAsk {
+            tenant: "t".into(),
+            agent_id: agent,
+            text: text.into(),
+            options: vec!["a".into(), "b".into()],
+            multi: false,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn asks_are_many_per_agent_and_outlive_the_pane() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let (a, b) = (ask(&l, c, "one?"), ask(&l, c, "two?"));
+        assert_ne!(a, b);
+        l.close_open_questions(c, "unblocked").unwrap();
+        for id in [a, b] {
+            let q = l.question(id).unwrap().unwrap();
+            assert_eq!((q.kind, q.status, q.type_option), (QKind::Ask, QStatus::Open, Some(3)));
+        }
+        assert_eq!(l.open_asks_of(None).unwrap(), vec![c]);
+    }
+
+    #[test]
+    fn answering_an_ask_queues_one_delivery() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        l.set_session(c, "s1").unwrap();
+        l.create_task("t", "T-1", "title", c).unwrap();
+        let id = ask(&l, c, "one?");
+        let to = l.recipient_now(c).unwrap();
+        assert_eq!((to.session_id.as_deref(), to.task_id.as_deref()), (Some("s1"), Some("T-1")));
+        l.answer_ask(id, "option 2: b", "Answer to #1: b", &to).unwrap();
+        assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Answered);
+        let rows = l.queued_prompts(None).unwrap();
+        assert_eq!(rows.len(), 1);
+        let r = &rows[0];
+        assert_eq!((r.question_id, r.session_id.as_deref(), r.task_id.as_deref()), (Some(id), Some("s1"), Some("T-1")));
+        assert_eq!((r.state.as_str(), r.text.as_str()), ("queued", "Answer to #1: b"));
+        // Back on the pass, answered again: the same row, the new text.
+        l.drop_queued_prompt(r.id).unwrap();
+        l.mark_delivery_failed(id).unwrap();
+        l.answer_ask(id, "text: c", "Answer to #1: c", &to).unwrap();
+        let rows = l.queued_prompts(None).unwrap();
+        assert_eq!((rows.len(), rows[0].text.as_str()), (1, "Answer to #1: c"));
+    }
+
+    #[test]
+    fn withdraw_closes_an_ask_and_drops_its_row() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap()).unwrap();
+        l.withdraw_ask(id, "withdrawn").unwrap();
+        assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Closed);
+        assert!(l.queued_prompts(None).unwrap().is_empty());
+        assert!(l.open_asks_of(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sending_rows_become_unknown() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap()).unwrap();
+        let row = l.queued_prompts(None).unwrap()[0].id;
+        l.mark_sending(row).unwrap();
+        assert!(l.queued_prompts(None).unwrap().is_empty());
+        assert_eq!(l.sending_to_unknown().unwrap(), vec![id]);
+        assert!(l.sending_to_unknown().unwrap().is_empty());
     }
 
     #[test]

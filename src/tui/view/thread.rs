@@ -633,10 +633,10 @@ fn waiting(f: &mut Frame, area: Rect, qid: i64, app: &App, m: &Model, hits: &mut
         }
     }
     rows.push((Line::raw(""), None));
-    match q.kind {
-        QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal => {
+    match q.shown_as() {
+        QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal | QKind::Ask => {
             // A multi question's options are checkboxes: a click toggles, ⏎ on the pass sends.
-            let on = (q.kind == QKind::Multi).then(|| app.multi_checked(qid));
+            let on = (q.shown_as() == QKind::Multi).then(|| app.multi_checked(qid));
             for (i, o) in q.options.iter().enumerate() {
                 let target = Some(Target::PassOption { qid, n: i as u8 + 1 });
                 let o = match &on {
