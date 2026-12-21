@@ -553,6 +553,21 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   other four (two image pastes, the board paste, the draft in the field) fail the same at the
   base. No behavior change for Claude. Not yet seen live (reload migrates the live ledger to
   v20: author's call). Next: `kitchen ask` and role texts (phase 2), Codex (phase 3).
+- **Any agent, phase 2** (2026-12-21, canvas `Pass` prop `ask`, `Thread` prop `plain`; plan
+  `docs/private/plans/2026-12-21-kitchen-any-agent-phase2.md`):
+  - `kitchen ask` puts an agent's question on the pass; the answer is a queued delivery row
+    for the conversation that asked (`bus::deliver_queued`). If it cannot go or may have gone
+    (agent closed, moved to another task, bus stopped mid-send), it comes back on the pass:
+    resend / hand to the sous / drop.
+  - Every text for an agent is rendered for its kind (`agent::render_for`, `ask_with`). A
+    non-Claude agent's role comes as a file (`.state/roles/`, a cook's brief); skills go only
+    where a Claude role runs.
+  - Plain mode on the board: the pane's screen as the thread, compact and restart dimmed, wake
+    starts anew.
+  - Lab test `lab_ask_round_trip` (a live Claude cook asks, the answer arrives as `Answer to
+    #N`). No ledger migration past v20.
+  - Not yet seen live (reload is the author's call; tenants need `install-skills`). Next:
+    Codex adapter (phase 3).
 - **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
   `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
   `docs/private/specs/2026-11-26-kitchen-reload-design.md`, plan

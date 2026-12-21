@@ -451,6 +451,76 @@ fn lab_answer_through_tui_execute() {
     api.close_tab(&tab).unwrap();
 }
 
+/// `kitchen ask` end to end (spec: any agent §5.3): a Claude cook asks through the CLI, the
+/// human answers, the bus delivers `Answer to #N` into the cook's pane once it rests.
+#[test]
+#[ignore]
+fn lab_ask_round_trip() {
+    use kitchen::ledger::{Ledger, NewAgent, QKind, QStatus, Role};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let api = lab();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = lab_cfg(&dir.path().join("home"), &lab_cwd());
+    // The pane runs this build's `kitchen` against the throwaway home.
+    let mut env = home_env(&cfg);
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_kitchen")).parent().unwrap().to_path_buf();
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())))
+        .unwrap();
+    env.insert("PATH".into(), path.to_string_lossy().into_owned());
+    let (pane, tab) = lab_claude_with(&api, &lab_cwd(), &env, "claude --model haiku --allowedTools \"Bash(kitchen:*)\"");
+    let db = cfg.home.join(".state").join("ledger.sqlite");
+    let ledger = Ledger::open(&db).unwrap();
+    let cook = ledger
+        .register_agent(NewAgent {
+            tenant: Some("lab".into()),
+            role: Some(Role::Cook),
+            pane_id: pane.clone(),
+            name: "probe".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let bus = {
+        let (stop, db, lock) = (stop.clone(), db.clone(), cfg.home.join(".state").join("bus.lock"));
+        std::thread::spawn(move || {
+            let api = HerdrClient::from_env().unwrap();
+            let ledger = Ledger::open(&db).unwrap();
+            let opts = kitchen::bus::BusOpts { tick: Duration::from_secs(1), ..Default::default() };
+            kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
+        })
+    };
+    api.agent_prompt(
+        &pane,
+        "Run this shell command exactly, then end your turn and wait: \
+         kitchen ask \"Pick a color\" --option red --option blue",
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let q = loop {
+        if let Some(q) = ledger.human_queue().unwrap().into_iter().find(|q| q.kind == QKind::Ask) {
+            break q;
+        }
+        assert!(Instant::now() < deadline, "no ask filed: {}", api.read_visible(&pane, 30).unwrap_or_default());
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    assert_eq!((q.agent_id, q.text.as_str()), (cook, "Pick a color"));
+    let out = kitchen::commands::answer::answer(&ctx(&api, &ledger, &cfg, None), q.id, kitchen::commands::answer::Reply::Option(2))
+        .unwrap();
+    assert!(out.contains("once it rests"), "{out}");
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while ledger.question(q.id).unwrap().unwrap().status != QStatus::Closed {
+        assert!(Instant::now() < deadline, "answer not delivered: {:?}", ledger.question(q.id).unwrap());
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let sent = ledger.prompts_to(cook).unwrap();
+    assert!(sent.iter().any(|(_, t)| t.starts_with(&format!("Answer to #{} (Pick a color): blue", q.id))), "{sent:?}");
+    stop.store(true, Ordering::Relaxed);
+    bus.join().unwrap();
+    api.close_tab(&tab).unwrap();
+}
+
 /// Plan submit → approve 2 of 3 on the live session: assignments, gates and delivery.
 #[test]
 #[ignore]

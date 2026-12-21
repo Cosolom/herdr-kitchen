@@ -65,10 +65,21 @@ agent = "claude"                 # this tenant's sous and cooks
   none, under one that does): a `cmd` written for Claude is never handed to another agent.
   `cook_cmd` and `agent_cmd` are the `cmd` of the levels they sit in.
 - **What each agent gets.** Claude Code has everything on the board. Any other agent runs as a
-  plain one: kitchen starts it with its `cmd`, follows its status through Herdr and puts its
-  blocked screen on the pass as it is; the thread, cost, context, compact, restart and the
-  session's name are Claude's only for now, and so are `model` and `effort` (put another
-  agent's flags in its `cmd`). A plain agent needs a `cmd`, except `codex`.
+  plain one:
+  - kitchen starts it with its `cmd` and follows its status through Herdr; a blocked screen
+    goes on the pass as it is;
+  - it asks you with `kitchen ask` and gets your answer as a message (see
+    [commands](commands.md));
+  - its role comes as a file, not a skill: the chef's and a sous's in
+    `.state/roles/`, a cook's at the top of its brief; its first prompt says to read it.
+    Kitchen writes no skills or hooks into a tenant that runs no Claude role;
+  - the board shows its pane's screen instead of the thread, `—` for cost and context, and
+    compact and restart dimmed;
+  - woken after its pane lost it, it starts anew with its role file or its brief (no resume).
+
+  The thread, cost, context, compact, restart and the session's name are Claude's only for
+  now, and so are `model` and `effort` (put another agent's flags in its `cmd`). A plain agent
+  needs a `cmd`, except `codex`.
 - **A running agent keeps its agent.** The ledger records each agent's kind when it starts;
   a later change of `agent` applies to the agents started after it. An adopted thread goes on
   in the agent it was made by.
