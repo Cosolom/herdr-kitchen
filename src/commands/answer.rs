@@ -57,6 +57,30 @@ fn dialog_still_there(ctx: &Ctx, agent: &crate::ledger::Agent, q: &crate::ledger
     anyhow::bail!("the dialog changed: {} asks something else now (question #{id}); nothing was sent", agent.name)
 }
 
+/// An `ask` (`kitchen ask`): no key goes to the pane. The answer is queued for the agent as it is
+/// now (its session and task), and the bus delivers it to that conversation only.
+fn answer_ask(ctx: &Ctx, q: &crate::ledger::Question, reply: &Reply, desc: &str) -> anyhow::Result<String> {
+    let label = |n: u8| q.options.get(usize::from(n) - 1).cloned().unwrap_or_default();
+    let said = match reply {
+        Reply::Option(n) => label(*n),
+        Reply::Text(t) => t.clone(),
+        Reply::Many { options, text } => {
+            let picked: Vec<String> = options.iter().map(|&n| label(n)).collect();
+            match (picked.is_empty(), text) {
+                (false, Some(t)) => format!("{}. {t}", picked.join("; ")),
+                (false, None) => picked.join("; "),
+                (true, Some(t)) => t.clone(),
+                (true, None) => String::new(),
+            }
+        }
+    };
+    let title = q.text.lines().next().unwrap_or_default();
+    let prompt = format!("Answer to #{} ({title}): {said}", q.id);
+    ctx.ledger.answer_ask(q.id, desc, &prompt, &ctx.ledger.recipient_now(q.agent_id)?)?;
+    ctx.ledger.log_event("ask_answered", &serde_json::json!({"id": q.id, "agent": q.agent_id}))?;
+    Ok(format!("#{}: {desc}; the answer goes to the agent once it rests", q.id))
+}
+
 /// Tenant isolation: an agent pane may only act on its own tenant's questions.
 /// The human (no kitchen pane) and the chef may act on any.
 pub(crate) fn load_question(ctx: &Ctx, qid: i64) -> anyhow::Result<crate::ledger::Question> {
@@ -75,7 +99,7 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
     if !q.status.is_open() {
         anyhow::bail!("question already closed: #{qid}");
     }
-    if matches!(reply, Reply::Many { .. }) && q.kind != QKind::Multi {
+    if matches!(reply, Reply::Many { .. }) && q.shown_as() != QKind::Multi {
         anyhow::bail!("question #{qid} takes one answer: --option N or --text");
     }
     if q.kind == QKind::Check {
@@ -92,7 +116,7 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
         .agent(q.agent_id)?
         .ok_or_else(|| anyhow::anyhow!("agent #{} of question #{qid} is gone", q.agent_id))?;
     // A multi question takes one option or a text alone as a choice of one.
-    let reply = match (q.kind, reply) {
+    let reply = match (q.shown_as(), reply) {
         (QKind::Multi, Reply::Option(n)) => Reply::Many { options: vec![n], text: None },
         (QKind::Multi, Reply::Text(t)) => Reply::Many { options: vec![], text: Some(t) },
         (_, r) => r,
@@ -133,6 +157,9 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
             format!("text: {t}")
         }
     };
+    if q.kind == QKind::Ask {
+        return answer_ask(ctx, &q, &reply, &desc);
+    }
     dialog_still_there(ctx, &agent, &q)?;
     // Claim the question first so a second answer is refused before any key is sent.
     ctx.ledger.mark_answered(qid, &desc)?;
@@ -252,6 +279,50 @@ mod tests {
                 raw: None,
             })
             .unwrap()
+    }
+
+    fn kitchen_ask(k: &Kit, agent_id: i64, multi: bool) -> i64 {
+        k.ledger
+            .open_ask(&crate::ledger::NewAsk {
+                tenant: "t".into(),
+                agent_id,
+                text: "Which?\nit matters".into(),
+                options: vec!["a".into(), "b".into(), "c".into()],
+                multi,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn an_ask_is_answered_into_the_outbox_not_the_pane() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = kitchen_ask(&k, a, false);
+        answer(&k.ctx(None), q, Reply::Option(2)).unwrap();
+        assert!(sent(&k).is_empty(), "{:?}", k.api.calls());
+        assert_eq!(k.api.count("agent_prompt"), 0);
+        let rows = k.ledger.queued_prompts(None).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].question_id, rows[0].text.as_str()), (Some(q), format!("Answer to #{q} (Which?): b").as_str()));
+        assert_eq!(k.ledger.question(q).unwrap().unwrap().answer.as_deref(), Some("option 2: b"));
+        // A text is always allowed.
+        let q2 = kitchen_ask(&k, a, false);
+        answer(&k.ctx(None), q2, Reply::Text("neither".into())).unwrap();
+        assert!(k.ledger.queued_prompts(None).unwrap()[1].text.ends_with("(Which?): neither"));
+    }
+
+    #[test]
+    fn a_multi_ask_takes_several_options_and_a_text() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = kitchen_ask(&k, a, true);
+        answer(&k.ctx(None), q, Reply::Many { options: vec![1, 3], text: Some("and d".into()) }).unwrap();
+        let rows = k.ledger.queued_prompts(None).unwrap();
+        assert_eq!(rows[0].text, format!("Answer to #{q} (Which?): a; c. and d"));
+        assert!(sent(&k).is_empty());
+        // One option of a single-choice ask is not several.
+        let q2 = kitchen_ask(&k, a, false);
+        assert!(answer(&k.ctx(None), q2, Reply::Many { options: vec![1, 2], text: None }).is_err());
     }
 
     #[test]

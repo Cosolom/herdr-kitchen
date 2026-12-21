@@ -12,7 +12,9 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     if !q.status.is_open() {
         anyhow::bail!("question #{qid} is closed");
     }
-    if !matches!(q.kind, QKind::Dialog | QKind::Multi) || q.options.is_empty() {
+    // An `ask` takes a text, so it is handed to the sous with or without options.
+    let ask = q.kind == QKind::Ask;
+    if !ask && (!matches!(q.kind, QKind::Dialog | QKind::Multi) || q.options.is_empty()) {
         anyhow::bail!("only dialogs with options can be delegated; open it in Herdr: `kitchen open {qid}`");
     }
     if q.owner == "sous" {
@@ -29,8 +31,12 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     let who = asker.as_ref().map_or("?", |a| a.name.as_str());
     let task = asker.as_ref().and_then(|a| a.task_id.as_deref()).unwrap_or("-");
     let options: Vec<String> = q.options.iter().enumerate().map(|(i, o)| format!("{}. {o}", i + 1)).collect();
-    let how = if q.kind == QKind::Multi {
+    let how = if q.shown_as() == QKind::Multi {
         format!("Several answers: reply with `kitchen answer {qid} --option N --option M` (each option to check).")
+    } else if ask && q.options.is_empty() {
+        format!("Reply with `kitchen answer {qid} --text \"...\"`.")
+    } else if ask {
+        format!("Reply with `kitchen answer {qid} --option N` or `--text \"...\"`.")
     } else {
         format!("Reply with `kitchen answer {qid} --option N`.")
     };
@@ -86,6 +92,27 @@ mod tests {
         assert!(prompt.contains(&format!("Question #{qid} from cook-p1 (T-1) is yours to decide")), "{prompt}");
         assert!(prompt.contains("1. yes") && prompt.contains("2. no"), "{prompt}");
         assert!(prompt.contains(&format!("kitchen answer {qid} --option N")), "{prompt}");
+    }
+
+    #[test]
+    fn an_ask_without_options_can_be_handed_to_the_sous() {
+        let k = Kit::new();
+        k.agent(Role::Sous, "ps");
+        let cook = k.agent(Role::Cook, "p1");
+        let qid = k
+            .ledger
+            .open_ask(&crate::ledger::NewAsk {
+                tenant: "t".into(),
+                agent_id: cook,
+                text: "Which branch?".into(),
+                options: vec![],
+                multi: false,
+            })
+            .unwrap();
+        delegate(&k.ctx(None), qid).unwrap();
+        assert_eq!(k.ledger.question(qid).unwrap().unwrap().owner, "sous");
+        let prompt = k.api.calls().into_iter().find(|c| c.starts_with("agent_prompt ps")).unwrap();
+        assert!(prompt.contains(&format!("kitchen answer {qid} --text")), "{prompt}");
     }
 
     #[test]

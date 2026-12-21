@@ -2334,7 +2334,7 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             _ => None,
         };
     }
-    if q.kind == QKind::Multi && !row.delegated {
+    if q.shown_as() == QKind::Multi && !row.delegated {
         match k.code {
             KeyCode::Char(c @ '1'..='9') => {
                 let n = c as u8 - b'0';
@@ -2357,7 +2357,7 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             _ => {}
         }
     }
-    let dialog = matches!(q.kind, QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal) && !row.delegated;
+    let dialog = matches!(q.kind, QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal | QKind::Ask) && !row.delegated;
     match k.code {
         KeyCode::Char(c @ '1'..='9') if dialog => {
             let n = c as u8 - b'0';
@@ -2369,7 +2369,9 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::Char('o') => Some(Act::Open(qid)),
         // The sous asks a proposal: it cannot decide it.
-        KeyCode::Char('s') if dialog && !q.options.is_empty() && q.kind != QKind::Proposal => Some(Act::Delegate(qid)),
+        KeyCode::Char('s') if dialog && (!q.options.is_empty() || q.kind == QKind::Ask) && q.kind != QKind::Proposal => {
+            Some(Act::Delegate(qid))
+        }
         KeyCode::Char('z') => Some(Act::Snooze(qid)),
         _ => None,
     }
@@ -2791,6 +2793,27 @@ mod tests {
 
     /// A multi question (canvas `Pass` prop `multi`): digits and clicks toggle on the board
     /// only; ⏎ sends the checked ones; `i` sends a text with them.
+    #[test]
+    fn a_multi_ask_toggles_on_the_board() {
+        let mut mq = q(1, 7, QKind::Ask, Some(3));
+        mq.options = vec!["a".into(), "b".into()];
+        mq.multi = true;
+        let m = model(vec![mq]);
+        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        app.sync(&m);
+        assert_eq!(on_key(&mut app, &m, ch('2')), None);
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Answer { qid: 1, reply: Reply::Many { options: vec![2], text: None } })
+        );
+        // A single-choice ask answers on its digit.
+        let mut sq = q(2, 7, QKind::Ask, Some(3));
+        sq.options = vec!["a".into(), "b".into()];
+        let m = model(vec![sq]);
+        app.sync(&m);
+        assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Answer { qid: 2, reply: Reply::Option(2) }));
+    }
+
     #[test]
     fn a_multi_question_is_checked_on_the_board_then_sent() {
         let mut mq = q(1, 7, QKind::Multi, Some(4));
