@@ -220,6 +220,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Since 2026-12-11 it reports all agents rolled up: pass or a blocked pane `blocked`, else any
   working `working`, else any unread finish `done`, else `idle`; title `2 on the pass · 3
   working · 1 done`. Not yet seen live.
+  Since 2026-12-22 `done` is reported as `idle` (Herdr refuses a reported `done`, so the last
+  state stayed). Found live: the board amber with `7 done` and nobody at work. Not yet seen
+  live (no ledger migration; reload is the author's call).
 - **One finding, one question** (2026-12-10): a sous report whose note matches an open report
   question of another check of the job joins it (`sous nova on security-audit (a, b): ...`);
   `kitchen jobs report <job>` reports all the job's bad checks at once; an ack acks them all;

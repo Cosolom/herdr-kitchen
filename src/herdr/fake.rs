@@ -215,6 +215,8 @@ impl HerdrApi for FakeHerdr {
             message.unwrap_or("-"),
             resume.map(|r| r.join(" ")).unwrap_or_else(|| "-".into())
         ));
+        // As Herdr's `PaneAgentState`: `done` is its own reading, never a reported state.
+        anyhow::ensure!(state != AgentStatus::Done, "invalid_params: unknown variant `done`");
         self.check("report_agent")
     }
 

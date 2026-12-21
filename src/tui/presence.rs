@@ -81,10 +81,16 @@ pub struct Presence {
     pub resume: Option<Vec<String>>,
 }
 
-/// Report the board in the state of all kitchen's agents.
+/// Report the board in the state of all kitchen's agents. Herdr takes no `done` (it refuses the
+/// whole report, so the last state would stay): unread finishes are sent as `idle`, and the
+/// message and the title still count them.
 pub fn report(api: &dyn HerdrApi, p: &Presence, r: &Rollup) -> anyhow::Result<()> {
     let msg = r.text();
-    api.report_agent(&p.pane, AGENT, r.state(), (!msg.is_empty()).then_some(msg.as_str()), p.resume.as_deref())
+    let state = match r.state() {
+        AgentStatus::Done => AgentStatus::Idle,
+        s => s,
+    };
+    api.report_agent(&p.pane, AGENT, state, (!msg.is_empty()).then_some(msg.as_str()), p.resume.as_deref())
 }
 
 /// Whether to report now: first time, on a change, or after `EVERY`.
@@ -124,6 +130,15 @@ mod tests {
                 "report_agent pk kitchen idle msg=- resume=-".to_string(),
             ]
         );
+    }
+
+    /// Herdr refuses a reported `done`: the board stayed amber with no agent at work
+    /// (found live 2026-12-22).
+    #[test]
+    fn unread_finishes_are_reported_as_idle() {
+        let api = FakeHerdr::default();
+        report(&api, &presence(false), &Rollup::of(0, [Done, Done])).unwrap();
+        assert_eq!(api.calls(), vec!["report_agent pk kitchen idle msg=2 done resume=-".to_string()]);
     }
 
     #[test]
