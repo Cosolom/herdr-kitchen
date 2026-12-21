@@ -135,7 +135,8 @@ fn bar_line(n: &Node, w: usize) -> Option<Line<'static>> {
     let (label, ratio, color, txt) = match n.role {
         NodeRole::Cook => {
             let ctx = n.ctx_k?;
-            ("ctx", theme::ctx_ratio(ctx), theme::ctx_color(ctx), format!("{ctx}k / {}k", theme::ctx_scale_k()))
+            let w = n.ctx_window_k;
+            ("ctx", theme::ctx_ratio(ctx, w), theme::ctx_color(ctx, w), format!("{ctx}k / {}k", theme::ctx_scale_k(w)))
         }
         NodeRole::Sous | NodeRole::Tenant | NodeRole::Chef | NodeRole::Kitchen => {
             let (spent, cap) = n.budget?;

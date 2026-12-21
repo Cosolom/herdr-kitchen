@@ -71,6 +71,8 @@ pub struct Node {
     /// Tokens of children not drawn (a cook's finished commis): counted in `tok_tree`.
     pub tok_gone: Option<i64>,
     pub ctx_k: Option<i64>,
+    /// The model's context window (thousands of tokens) when the agent's transcript reports it.
+    pub ctx_window_k: Option<i64>,
     /// The model and effort of the agent's newest turn, as the transcript names them.
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -373,6 +375,7 @@ fn blank(key: NodeKey, role: NodeRole, name: &str) -> Node {
         tok_tree: None,
         tok_gone: None,
         ctx_k: None,
+        ctx_window_k: None,
         model: None,
         effort: None,
         age: String::new(),
@@ -427,6 +430,7 @@ fn agent_node(a: &Agent, role: NodeRole, i: &Inputs) -> Node {
     n.cost_own = (role != NodeRole::Commis && a.cost_usd > 0.0).then_some(a.cost_usd);
     n.tok_own = a.tokens;
     n.ctx_k = a.ctx_k;
+    n.ctx_window_k = a.ctx_window.map(|w| w / 1000);
     n.model = a.model.clone();
     n.effort = a.effort.clone();
     n.age = age(&a.created_at, i.now);

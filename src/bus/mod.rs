@@ -831,6 +831,13 @@ impl Sampler {
 
     /// Write the newest turn's model and effort when they differ from the ledger's.
     fn record_model(ledger: &Ledger, a: &crate::ledger::Agent, u: &crate::transcript::Usage) {
+        let window = u.window.map(|w| w as i64);
+        if window.is_some()
+            && window != a.ctx_window
+            && let Err(e) = ledger.set_ctx_window(a.id, window)
+        {
+            log(format!("context window of agent #{}: {e:#}", a.id));
+        }
         let Some(model) = u.model.as_deref() else { return };
         if a.model.as_deref() == Some(model) && a.effort == u.effort {
             return;

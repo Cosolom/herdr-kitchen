@@ -257,10 +257,10 @@ fn bar_spans(p: crate::tui::model::Progress) -> Vec<Span<'static>> {
 
 /// The context column (canvas `Main`): `▰▱▱▱▱▱ 112k`, the bar over half the window, in the
 /// context's color; the number dim until it turns amber. Blank without a reading.
-fn ctx_spans(ctx_k: Option<i64>) -> Vec<Span<'static>> {
+fn ctx_spans(ctx_k: Option<i64>, window_k: Option<i64>) -> Vec<Span<'static>> {
     let Some(k) = ctx_k else { return vec![Span::raw(" ".repeat(CTX_W))] };
-    let color = theme::ctx_color(k);
-    let filled = ((theme::ctx_ratio(k).clamp(0.0, 1.0) * CTX_BAR as f64).round() as usize).min(CTX_BAR);
+    let color = theme::ctx_color(k, window_k);
+    let filled = ((theme::ctx_ratio(k, window_k).clamp(0.0, 1.0) * CTX_BAR as f64).round() as usize).min(CTX_BAR);
     let num = format!("{k}k");
     let num_color = if color == theme::BLUE { DIM } else { color };
     vec![
@@ -435,10 +435,11 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
     spans.push(Span::raw(" "));
     spans.extend(prog_spans(r, m, w.prog));
     if w.ctx > 0 {
-        spans.extend(ctx_spans(match summary {
-            Some(s) => s.ctx_k,
-            None => n.ctx_k,
-        }));
+        // A folded tenant's largest context is drawn on the default window.
+        spans.extend(match summary {
+            Some(s) => ctx_spans(s.ctx_k, None),
+            None => ctx_spans(n.ctx_k, n.ctx_window_k),
+        });
     }
     if w.model > 0 {
         spans.extend(if summary.is_some() { vec![Span::raw(" ".repeat(w.model))] } else { model_spans(n, w.model) });

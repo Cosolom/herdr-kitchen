@@ -17,6 +17,9 @@ pub struct Usage {
     pub effort: Option<String>,
     /// The session's name, from its newest `custom-title` line (`--name`, `/rename`).
     pub title: Option<String>,
+    /// The model's context window in tokens, when the transcript reports it (Claude Code's
+    /// does not).
+    pub window: Option<u64>,
 }
 
 /// Default location of Claude Code transcripts.

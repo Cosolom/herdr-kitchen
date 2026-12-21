@@ -279,21 +279,27 @@ const CTX_SCALE_PCT: i64 = 50;
 const CTX_AMBER_PCT: i64 = 15;
 const CTX_RED_PCT: i64 = 25;
 
-/// The full length of a context bar, in thousands of tokens (500k).
-pub const fn ctx_scale_k() -> i64 {
-    CTX_WINDOW_K * CTX_SCALE_PCT / 100
+/// The full length of a context bar, in thousands of tokens: half the agent's window when its
+/// transcript reports one (`window_k`), else half of `CTX_WINDOW_K` (500k).
+pub fn ctx_scale_k(window_k: Option<i64>) -> i64 {
+    window(window_k) * CTX_SCALE_PCT / 100
+}
+
+fn window(window_k: Option<i64>) -> i64 {
+    window_k.filter(|w| *w > 0).unwrap_or(CTX_WINDOW_K)
 }
 
 /// How full a context bar is: `k` against half the window.
-pub fn ctx_ratio(k: i64) -> f64 {
-    k as f64 / ctx_scale_k() as f64
+pub fn ctx_ratio(k: i64, window_k: Option<i64>) -> f64 {
+    k as f64 / ctx_scale_k(window_k) as f64
 }
 
 /// A context's color: blue, amber from 15 % of the window, red from 25 %.
-pub fn ctx_color(k: i64) -> Color {
-    if k * 100 >= CTX_WINDOW_K * CTX_RED_PCT {
+pub fn ctx_color(k: i64, window_k: Option<i64>) -> Color {
+    let w = window(window_k);
+    if k * 100 >= w * CTX_RED_PCT {
         RED
-    } else if k * 100 >= CTX_WINDOW_K * CTX_AMBER_PCT {
+    } else if k * 100 >= w * CTX_AMBER_PCT {
         AMBER
     } else {
         BLUE
@@ -314,6 +320,27 @@ pub fn budget_color(ratio: f64) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ctx_bar_without_a_window_is_unchanged() {
+        // Today: a 1000k window, the bar over 500k, amber from 150k, red from 250k.
+        assert_eq!(ctx_scale_k(None), 500);
+        for k in [0, 100, 149, 150, 249, 250, 500, 1200] {
+            let color = if k >= 250 { RED } else if k >= 150 { AMBER } else { BLUE };
+            assert_eq!(ctx_color(k, None), color, "{k}");
+            assert_eq!(ctx_ratio(k, None), k as f64 / 500.0, "{k}");
+        }
+    }
+
+    #[test]
+    fn ctx_bar_scales_to_the_window() {
+        let w = Some(256);
+        assert_eq!(ctx_scale_k(w), 128);
+        assert_eq!(ctx_color(37, w), BLUE);
+        assert_eq!(ctx_color(39, w), AMBER);
+        assert_eq!(ctx_color(64, w), RED);
+        assert_eq!(ctx_ratio(64, w), 0.5);
+    }
 
     #[test]
     fn fit_pads_and_cuts_by_display_width() {
