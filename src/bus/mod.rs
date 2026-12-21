@@ -699,6 +699,11 @@ pub fn run(
                     {
                         pruned_at = Some(std::time::Instant::now());
                         let dir = crate::clipboard::images_dir(&crate::config::state_dir(home));
+                        // An answer still on its way keeps its image.
+                        match ledger.pending_outbox_texts() {
+                            Ok(texts) => crate::clipboard::keep_named(&dir, &texts, std::time::SystemTime::now()),
+                            Err(e) => log(format!("images to keep: {e:#}")),
+                        }
                         crate::clipboard::prune(&dir, std::time::SystemTime::now());
                     }
                     // Scheduled jobs; never fails the bus (it logs its own errors).

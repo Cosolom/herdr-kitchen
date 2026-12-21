@@ -57,6 +57,13 @@ impl Ledger {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Texts of rows not settled (`queued`, `sending`, `unknown`): their images are kept.
+    pub fn pending_outbox_texts(&self) -> anyhow::Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT text FROM outbox WHERE state IN ('queued', 'sending', 'unknown')")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// About to hand the row to Herdr: a bus that dies now leaves it `sending`.
     pub fn mark_sending(&self, id: i64) -> anyhow::Result<()> {
         self.conn.execute("UPDATE outbox SET state = 'sending' WHERE id = ?1 AND state = 'queued'", [id])?;

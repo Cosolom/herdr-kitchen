@@ -230,6 +230,9 @@ pub struct Inputs {
     pub unread: HashMap<String, u64>,
     /// Messages waiting for an agent's dialog (ledger `outbox`), by agent id.
     pub queued: HashMap<i64, u32>,
+    /// Agents with a `kitchen ask` not settled (open, snoozed, handed, or its answer not yet
+    /// delivered): they read waiting whatever their pane does.
+    pub asking: std::collections::HashSet<i64>,
     pub now: DateTime<Utc>,
     /// Decided plans whose decision has not reached the sous.
     pub undelivered: Vec<Question>,
@@ -408,7 +411,7 @@ fn agent_node(a: &Agent, role: NodeRole, i: &Inputs) -> Node {
             i.statuses.get(&a.pane_id).copied(),
             &a.state,
             task.map(|t| (t.status.as_str(), accepted(t))),
-            q.is_some(),
+            q.is_some() || i.asking.contains(&a.id),
             i.unread.contains_key(&a.pane_id),
         )
     };
@@ -423,7 +426,9 @@ fn agent_node(a: &Agent, role: NodeRole, i: &Inputs) -> Node {
     // blocked pane whose question the sous was not handed.
     let own = i.human.iter().any(|q| q.agent_id == a.id && q.kind != QKind::Check);
     let delegated = i.sous_q.iter().any(|q| q.agent_id == a.id);
-    n.needs = own || (disp == Disp::Waiting && !delegated);
+    // An `ask` alone (snoozed, handed, or answered) waits without needing the author.
+    let ask_only = q.is_none() && i.asking.contains(&a.id) && i.statuses.get(&a.pane_id) != Some(&AgentStatus::Blocked);
+    n.needs = own || (disp == Disp::Waiting && !delegated && !ask_only);
     n.task_status = task.map(|t| t.status.clone());
     // Herdr's cost covers the whole Claude session; a commis has none of its own, and a
     // pane that never published one reads as unknown, not $0.
@@ -1065,6 +1070,25 @@ mod tests {
             return Some(n);
         }
         n.children.iter().find_map(|c| find(c, key))
+    }
+
+    /// An agent with a `kitchen ask` not settled waits, whatever its pane does; a snoozed one
+    /// does not need the author.
+    #[test]
+    fn an_agent_with_an_open_ask_reads_waiting() {
+        let mut i = inputs(vec![agent(5, Role::Sous, Some("a"), None), agent(7, Role::Cook, Some("a"), Some(5))], &["a"]);
+        i.statuses.insert("p7".into(), AgentStatus::Working);
+        i.asking.insert(7);
+        let m = build_model(&i, true, None);
+        let n = find(&m.tree, &NodeKey::Agent(7)).unwrap();
+        assert_eq!((n.disp, n.needs), (Disp::Waiting, false));
+        // Not snoozed: it is on the pass, the author's.
+        let mut q = question(1, 7, "a");
+        q.kind = crate::ledger::QKind::Ask;
+        i.human.push(q);
+        let m = build_model(&i, true, None);
+        let n = find(&m.tree, &NodeKey::Agent(7)).unwrap();
+        assert_eq!((n.disp, n.needs), (Disp::Waiting, true));
     }
 
     #[test]

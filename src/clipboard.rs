@@ -180,6 +180,21 @@ pub fn set_text(text: &str) -> anyhow::Result<()> {
 
 /// Remove `img-*.png` files older than `KEEP` (a copied image file used as it is is not ours
 /// and never lives here).
+/// Saved images that `texts` name (answers not yet delivered) are marked as new, so `prune`
+/// keeps them however long their answer waits.
+pub fn keep_named(dir: &Path, texts: &[String], now: SystemTime) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("img-")
+            && texts.iter().any(|t| t.contains(&name))
+            && let Ok(f) = std::fs::File::options().write(true).open(e.path())
+        {
+            let _ = f.set_modified(now);
+        }
+    }
+}
+
 pub fn prune(dir: &Path, now: SystemTime) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -202,6 +217,17 @@ pub fn prune(dir: &Path, now: SystemTime) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prune_keeps_an_image_of_an_undelivered_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = dir.path().join("img-1.png");
+        std::fs::write(&img, b"png").unwrap();
+        let later = SystemTime::now() + KEEP + Duration::from_secs(60);
+        keep_named(dir.path(), &[format!("Answer to #3 (Which?): this [image: {}]", img.display())], later);
+        prune(dir.path(), later);
+        assert!(img.exists());
+    }
 
     #[test]
     fn prune_removes_only_old_saved_images() {

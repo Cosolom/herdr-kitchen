@@ -280,6 +280,7 @@ pub fn load_inputs_seen(
         for q in ledger.queued_prompts(None)? {
             *i.queued.entry(q.agent_id).or_default() += 1;
         }
+        i.asking = ledger.open_asks_of(None)?.into_iter().collect();
         i.history = ledger.tasks_recent(200)?;
         i.insp = load_insp(ledger, cfg)?;
         for t in &cfg.tenants {
