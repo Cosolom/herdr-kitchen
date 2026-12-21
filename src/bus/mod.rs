@@ -445,7 +445,24 @@ fn deliver_queued(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snap
         if held.contains(&q.agent_id) {
             continue;
         }
-        let Some(a) = ledger.agent(q.agent_id)?.filter(|a| a.closed_at.is_none()) else {
+        let alive = ledger.agent(q.agent_id)?.filter(|a| a.closed_at.is_none());
+        // An answer to `kitchen ask` goes only to the conversation that asked (spec §5.3).
+        let mut text = q.text.clone();
+        if let Some(qid) = q.question_id {
+            let Some(a) = &alive else {
+                answer_back(ledger, q.id, qid, ASK_CLOSED)?;
+                continue;
+            };
+            let now = ledger.recipient_now(a.id)?;
+            if now.task_id != q.task_id {
+                answer_back(ledger, q.id, qid, ASK_MOVED)?;
+                continue;
+            }
+            if q.session_id.is_some() && now.session_id != q.session_id {
+                text.push_str("\n(asked in an earlier session of this task)");
+            }
+        }
+        let Some(a) = alive else {
             ledger.drop_queued_prompt(q.id)?;
             log(format!("queued message #{} dropped: agent #{} is gone", q.id, q.agent_id));
             continue;
@@ -455,19 +472,49 @@ fn deliver_queued(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snap
             held.insert(q.agent_id);
             continue;
         }
-        match api.agent_prompt(&a.pane_id, &q.text) {
+        ledger.mark_sending(q.id)?;
+        match api.agent_prompt(&a.pane_id, &text) {
             Ok(()) => {
                 ledger.mark_prompt_delivered(q.id)?;
-                crate::commands::log_prompt(ledger, a.id, &q.sender, &q.text)?;
+                if let Some(qid) = q.question_id {
+                    ledger.close_question(qid, "delivered")?;
+                }
+                crate::commands::log_prompt(ledger, a.id, &q.sender, &text)?;
                 log(format!("queued message #{} sent to agent #{}", q.id, a.id));
             }
             Err(e) => {
+                ledger.requeue_prompt(q.id)?;
                 held.insert(q.agent_id);
                 if !crate::commands::is_blocked(&e) {
                     log(format!("queued message #{} to agent #{}: {e:#}", q.id, a.id));
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Why an `ask`'s answer came back to the pass (kept in the question's `raw`; the pass words it).
+pub const ASK_CLOSED: &str = "undelivered: agent closed";
+pub const ASK_MOVED: &str = "undelivered: the agent moved to another task";
+pub const ASK_UNKNOWN: &str = "maybe delivered: the bus stopped while sending it";
+
+/// The answer will not be sent: its row is dropped and the question goes back on the pass with
+/// its answer kept, for the human to resend, hand to the sous or drop.
+fn answer_back(ledger: &Ledger, row: i64, qid: i64, why: &str) -> anyhow::Result<()> {
+    ledger.drop_queued_prompt(row)?;
+    ledger.ask_back_on_pass(qid, why)?;
+    log(format!("answer to #{qid} not delivered: {why}"));
+    ledger.log_event("ask_undelivered", &serde_json::json!({"id": qid, "why": why}))?;
+    Ok(())
+}
+
+/// At bus start: deliveries a dead bus left `sending` may or may not have arrived. Their
+/// questions go back on the pass ("resend?"); nothing is resent by itself.
+pub fn recover_sending(ledger: &Ledger) -> anyhow::Result<()> {
+    for qid in ledger.sending_to_unknown()? {
+        ledger.ask_back_on_pass(qid, ASK_UNKNOWN)?;
+        log(format!("answer to #{qid}: the bus stopped while sending it; back on the pass"));
     }
     Ok(())
 }
@@ -541,6 +588,9 @@ pub fn run(
         log(format!("cannot record the bus pane: {e:#}"));
     }
     log("bus started");
+    if let Err(e) = recover_sending(ledger) {
+        log(format!("cannot recover deliveries left sending: {e:#}"));
+    }
     let initial = Duration::from_secs(1).min(opts.max_backoff);
     let mut backoff = initial;
     let mut stats = RunStats::default();
@@ -931,7 +981,7 @@ mod tests {
     use super::*;
     use crate::herdr::Event;
     use crate::herdr::fake::FakeHerdr;
-    use crate::ledger::{NewAgent, NewQuestion, QKind, Role};
+    use crate::ledger::{NewAgent, NewQuestion, QKind, QStatus, Role};
 
     const ASK: &str = include_str!("../../tests/fixtures/dialog_ask.txt");
 
@@ -1257,6 +1307,104 @@ mod tests {
         assert_eq!(sent, ["agent_prompt p1 first", "agent_prompt p1 second"]);
         assert!(l.queued_prompts(None).unwrap().is_empty());
         assert_eq!(l.prompts_to(sous).unwrap()[0], ("you".to_string(), "first".to_string()), "in the thread as yours");
+    }
+
+    /// A cook on `p1` (session s1, task T-1) with an answered `ask`; returns (agent, question).
+    fn answered_ask(f: &FakeHerdr, l: &Ledger) -> (i64, i64) {
+        f.add_pane("p1", "w1", AgentStatus::Idle);
+        let a = add(l, Role::Cook, "t", "p1");
+        l.set_session(a, "s1").unwrap();
+        l.create_task("t", "T-1", "title", a).unwrap();
+        let q = l
+            .open_ask(&crate::ledger::NewAsk {
+                tenant: "t".into(),
+                agent_id: a,
+                text: "Which?".into(),
+                options: vec!["a".into(), "b".into()],
+                multi: false,
+            })
+            .unwrap();
+        l.answer_ask(q, "option 1: a", "Answer to #1 (Which?): a", &l.recipient_now(a).unwrap()).unwrap();
+        (a, q)
+    }
+
+    fn prompts(f: &FakeHerdr) -> Vec<String> {
+        f.calls().into_iter().filter(|c| c.starts_with("agent_prompt")).collect()
+    }
+
+    #[test]
+    fn an_answer_reaches_its_agent_in_the_same_session() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (a, q) = answered_ask(&f, &l);
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert_eq!(prompts(&f), ["agent_prompt p1 Answer to #1 (Which?): a"]);
+        assert_eq!(l.question(q).unwrap().unwrap().status, QStatus::Closed);
+        assert_eq!(l.prompts_to(a).unwrap().len(), 1);
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert_eq!(prompts(&f).len(), 1, "once");
+    }
+
+    #[test]
+    fn an_answer_in_a_new_session_of_the_same_task_says_so() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (a, _) = answered_ask(&f, &l);
+        l.set_session(a, "s2").unwrap();
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        let sent = prompts(&f);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].contains("(asked in an earlier session of this task)"), "{sent:?}");
+    }
+
+    #[test]
+    fn an_answer_to_an_agent_on_another_task_goes_back_on_the_pass() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (a, q) = answered_ask(&f, &l);
+        l.start_next_task(a, "T-2", "next").unwrap();
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert!(prompts(&f).is_empty());
+        let back = l.question(q).unwrap().unwrap();
+        assert_eq!((back.status, back.answer.as_deref()), (QStatus::DeliveryFailed, Some("option 1: a")));
+        assert_eq!(back.raw.as_deref(), Some(ASK_MOVED));
+        assert!(l.queued_prompts(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_answer_to_a_closed_agent_goes_back_on_the_pass() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (a, q) = answered_ask(&f, &l);
+        l.close_agent(a, "test").unwrap();
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert!(prompts(&f).is_empty());
+        let back = l.question(q).unwrap().unwrap();
+        assert_eq!((back.status, back.raw.as_deref()), (QStatus::DeliveryFailed, Some(ASK_CLOSED)));
+    }
+
+    #[test]
+    fn a_sending_row_after_a_crash_is_unknown_not_resent() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (_, q) = answered_ask(&f, &l);
+        l.mark_sending(l.queued_prompts(None).unwrap()[0].id).unwrap();
+        recover_sending(&l).unwrap();
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert!(prompts(&f).is_empty());
+        let back = l.question(q).unwrap().unwrap();
+        assert_eq!((back.status, back.raw.as_deref()), (QStatus::DeliveryFailed, Some(ASK_UNKNOWN)));
+    }
+
+    #[test]
+    fn an_answer_waits_while_the_pane_is_blocked() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        let (_, q) = answered_ask(&f, &l);
+        f.set_status("p1", AgentStatus::Blocked);
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert!(prompts(&f).is_empty());
+        assert_eq!(l.queued_prompts(None).unwrap()[0].state, "queued");
+        // Herdr refuses it as blocked: it waits again, the question stays answered.
+        f.set_status("p1", AgentStatus::Idle);
+        f.fail.borrow_mut().insert("agent_prompt");
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert_eq!(l.queued_prompts(None).unwrap()[0].state, "queued");
+        assert_eq!(l.question(q).unwrap().unwrap().status, QStatus::Answered);
     }
 
     #[test]

@@ -81,6 +81,17 @@ impl Ledger {
         Ok(())
     }
 
+    /// An answered `ask` whose answer will not reach the agent: back on the pass
+    /// (`delivery_failed`), its answer kept, `why` in `raw`.
+    pub fn ask_back_on_pass(&self, id: i64, why: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "UPDATE questions SET status = 'delivery_failed', raw = ?2
+             WHERE id = ?1 AND kind = 'ask' AND status = 'answered'",
+            params![id, why],
+        )?;
+        Ok(())
+    }
+
     /// Close an `ask` that still waits (open, answered and undelivered, or back on the pass) and
     /// drop its undelivered row.
     pub fn withdraw_ask(&self, id: i64, reason: &str) -> anyhow::Result<()> {
