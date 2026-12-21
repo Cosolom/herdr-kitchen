@@ -176,7 +176,8 @@ pub fn spawn(ctx: &Ctx, a: &SpawnArgs) -> anyhow::Result<String> {
         Some(s) => {
             let denied = |e: anyhow::Error| exit(DENIED, format!("{e:#}"));
             let found = super::adopt::locate(ctx, &s.session_id).map_err(denied)?;
-            let usage = crate::transcript::usage_of_file(&found.transcript).ok_or_else(|| {
+            let reader = crate::agent::kind(found.kind).usage_reader(found.transcript.clone());
+            let usage = reader.and_then(|mut r| r.read_all().ok()).ok_or_else(|| {
                 exit(DENIED, format!("cannot read transcript {}", found.transcript.display()))
             })?;
             super::adopt::ensure_free(ctx, &s.session_id).map_err(denied)?;
@@ -421,7 +422,15 @@ fn launch(
     let name = target.name;
     let (brief, cwd) = prepare(ctx, a, target, tenant, body, id)?;
     // Before the tab: a failure here leaves no tab behind and the reservation still starting.
-    let r = ctx.cfg.resolve(crate::ledger::Role::Cook, Some(tenant))?;
+    let mut r = ctx.cfg.resolve(crate::ledger::Role::Cook, Some(tenant))?;
+    // An adopted thread goes on in the agent it is, whatever the config runs for cooks now.
+    if let Some(s) = target.adopt
+        && s.kind != r.kind
+    {
+        let cmd = crate::agent::default_cmd(&s.kind)
+            .ok_or_else(|| anyhow::anyhow!("session {} is a {} session, which has no default command", s.session_id, s.kind))?;
+        r = crate::config::Resolved { kind: s.kind.clone(), cmd, model: None, effort: None };
+    }
     let first = format!("Read {} and follow it.", brief.display());
     let tab = super::agent_tab(name, &tenant.id);
     let cmd = crate::agent::kind(&r.kind).line(
@@ -1126,7 +1135,7 @@ mod tests {
                 .to_string(),
         ];
         std::fs::write(dir.join(format!("{id}.jsonl")), lines.join("\n") + "\n").unwrap();
-        k.ledger.add_session_assignment("t", "T-9", id, "umbrella", &root).unwrap();
+        k.ledger.add_session_assignment("t", "T-9", id, "claude", "umbrella", &root).unwrap();
     }
 
     fn resume_args() -> SpawnArgs {

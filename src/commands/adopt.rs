@@ -6,26 +6,26 @@ use std::path::{Path, PathBuf};
 use super::Ctx;
 use crate::config::{Config, Tenant};
 
-/// A Claude session on disk: its transcript and the directory it ran in.
+/// An agent's session on disk: its kind, its transcript and the directory it ran in.
 #[derive(Debug, Clone)]
 pub struct Session {
     pub id: String,
+    pub kind: &'static str,
     pub transcript: PathBuf,
     pub cwd: PathBuf,
 }
 
-/// Find the session's transcript under the projects dir and read its cwd.
+/// Find the session's transcript, whichever agent made it, and read its cwd.
 pub fn locate(ctx: &Ctx, session_id: &str) -> anyhow::Result<Session> {
     // The id goes into a shell command line: letters, digits, `-` and `_` only (a UUID).
     if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         anyhow::bail!("invalid session id {session_id:?}");
     }
-    let transcript = crate::transcript::find(session_id, &ctx.projects_dir).ok_or_else(|| {
+    let s = crate::agent::session_any(&ctx.lookup(), session_id).ok_or_else(|| {
         anyhow::anyhow!("no transcript for session {session_id} under {}", ctx.projects_dir.display())
     })?;
-    let cwd = session_cwd(&transcript)
-        .ok_or_else(|| anyhow::anyhow!("transcript {} has no cwd", transcript.display()))?;
-    Ok(Session { id: session_id.into(), transcript, cwd })
+    let cwd = s.cwd.ok_or_else(|| anyhow::anyhow!("transcript {} has no cwd", s.path.display()))?;
+    Ok(Session { id: session_id.into(), kind: s.kind, transcript: s.path, cwd })
 }
 
 /// The `cwd` of the first JSONL record that has one (summary records and broken lines are

@@ -45,7 +45,13 @@ pub enum PaneCommand {
 
 /// Reads a transcript incrementally.
 pub trait UsageReader: Send {
+    /// What the transcript gained since the last call, as running totals; a half-written last
+    /// line waits for the next call.
     fn advance(&mut self) -> std::io::Result<crate::transcript::Usage>;
+    /// The totals of the whole file now, a final line without its newline included.
+    fn read_all(&mut self) -> std::io::Result<crate::transcript::Usage> {
+        self.advance()
+    }
 }
 
 /// An agent's question dialogs on its screen.
@@ -61,9 +67,9 @@ pub trait AgentKind: Sync {
     fn default_cmd(&self) -> Option<Vec<String>>;
     /// The text typed into the pane's shell to start (or resume) the agent.
     fn line(&self, ctx: &Ctx, l: &Launch) -> anyhow::Result<String>;
-    fn session(&self, ctx: &Ctx, id: &str) -> Option<SessionInfo>;
+    fn session(&self, lk: &Lookup, id: &str) -> Option<SessionInfo>;
     /// A live subagent's transcript (commis).
-    fn subagent(&self, ctx: &Ctx, session: &str, key: &str) -> Option<PathBuf>;
+    fn subagent(&self, lk: &Lookup, session: &str, key: &str) -> Option<PathBuf>;
     fn usage_reader(&self, path: PathBuf) -> Option<Box<dyn UsageReader>>;
     fn command(&self, c: &PaneCommand) -> Option<String>;
     fn dialog(&self) -> Option<&'static dyn DialogOps>;
@@ -91,13 +97,45 @@ pub fn of(a: &crate::ledger::Agent) -> &'static dyn AgentKind {
 }
 
 /// A session by id, whichever agent made it (Claude first).
-pub fn session_any(ctx: &Ctx, id: &str) -> Option<SessionInfo> {
-    [kind("claude")].into_iter().find_map(|k| k.session(ctx, id))
+pub fn session_any(lk: &Lookup, id: &str) -> Option<SessionInfo> {
+    [kind("claude")].into_iter().find_map(|k| k.session(lk, id))
+}
+
+/// The usage of an agent's session so far, read whole through its kind's adapter.
+pub fn usage(lk: &Lookup, kind_name: &str, session: &str) -> Option<crate::transcript::Usage> {
+    let k = kind(kind_name);
+    k.usage_reader(k.session(lk, session)?.path)?.read_all().ok()
+}
+
+/// Where the agents keep their sessions on this machine.
+#[derive(Debug, Clone)]
+pub struct Lookup {
+    /// Claude Code's projects dir (`~/.claude/projects`).
+    pub claude_projects: PathBuf,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_of_a_v19_row_is_claude() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("C--repo");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("s-1.jsonl"), "{\"cwd\":\"C:/repo\"}\n").unwrap();
+        let lk = Lookup { claude_projects: dir.path().to_path_buf() };
+        let s = session_any(&lk, "s-1").expect("found");
+        assert_eq!((s.kind, s.path, s.cwd), ("claude", proj.join("s-1.jsonl"), Some(PathBuf::from("C:/repo"))));
+        assert_eq!(session_any(&lk, "s-9"), None);
+        // A pre-v20 agent row reads `claude` (the migration's default), so its session is Claude's.
+        let l = crate::ledger::Ledger::open_memory().unwrap();
+        let id = l
+            .register_agent(crate::ledger::NewAgent { pane_id: "p1".into(), name: "seo".into(), ..Default::default() })
+            .unwrap();
+        let a = l.agent(id).unwrap().unwrap();
+        assert_eq!(of(&a).session(&lk, "s-1").map(|s| s.kind), Some("claude"));
+    }
 
     #[test]
     fn the_registry_knows_claude_and_falls_back_to_plain() {

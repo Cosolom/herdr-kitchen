@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::{AgentKind, DialogOps, Launch, PaneCommand, SessionInfo, UsageReader};
+use super::{AgentKind, DialogOps, Launch, Lookup, PaneCommand, SessionInfo, UsageReader};
 use crate::commands::Ctx;
 use crate::ledger::Role;
 
@@ -40,14 +40,17 @@ impl AgentKind for Claude {
         }
         Ok(line)
     }
-    fn session(&self, _ctx: &Ctx, _id: &str) -> Option<SessionInfo> {
-        todo!("Task 5")
+    /// `<projects>/*/<id>.jsonl`; its cwd from the first record that has one.
+    fn session(&self, lk: &Lookup, id: &str) -> Option<SessionInfo> {
+        let path = crate::transcript::find(id, &lk.claude_projects)?;
+        let cwd = crate::commands::adopt::session_cwd(&path);
+        Some(SessionInfo { kind: "claude", path, cwd })
     }
-    fn subagent(&self, _ctx: &Ctx, _session: &str, _key: &str) -> Option<PathBuf> {
-        todo!("Task 5")
+    fn subagent(&self, lk: &Lookup, session: &str, key: &str) -> Option<PathBuf> {
+        crate::transcript::find_subagent(session, key, &lk.claude_projects)
     }
-    fn usage_reader(&self, _path: PathBuf) -> Option<Box<dyn UsageReader>> {
-        todo!("Task 5")
+    fn usage_reader(&self, path: PathBuf) -> Option<Box<dyn UsageReader>> {
+        Some(Box::new(crate::transcript::Cursor::new(path)))
     }
     fn command(&self, c: &PaneCommand) -> Option<String> {
         Some(match c {

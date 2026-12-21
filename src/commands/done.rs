@@ -2,7 +2,6 @@
 
 use super::{Ctx, exit};
 use crate::ledger::Role;
-use crate::transcript;
 
 /// Exit code when a retro is required before `done`.
 pub const RETRO_REQUIRED: i32 = 3;
@@ -56,7 +55,7 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
             ));
         }
     }
-    let usage = session.as_deref().and_then(|s| transcript::usage(s, &ctx.projects_dir));
+    let usage = session.as_deref().and_then(|s| crate::agent::usage(&ctx.lookup(), &me.kind, s));
     let recorded = ctx.ledger.retro_recorded(me.id)?;
     if let Some(u) = &usage
         && u.ctx_peak >= u64::from(k) * 1000

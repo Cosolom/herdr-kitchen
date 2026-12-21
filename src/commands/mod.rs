@@ -75,6 +75,11 @@ impl<'a> Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// Where the agents' sessions are found.
+    pub fn lookup(&self) -> crate::agent::Lookup {
+        crate::agent::Lookup { claude_projects: self.projects_dir.clone() }
+    }
+
     /// The live kitchen agent bound to the calling pane.
     pub fn caller(&self) -> anyhow::Result<Option<Agent>> {
         match &self.pane_id {

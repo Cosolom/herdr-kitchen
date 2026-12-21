@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::{AgentKind, DialogOps, Launch, PaneCommand, SessionInfo, UsageReader};
+use super::{AgentKind, DialogOps, Launch, Lookup, PaneCommand, SessionInfo, UsageReader};
 use crate::commands::Ctx;
 use crate::ledger::Role;
 
@@ -25,10 +25,10 @@ impl AgentKind for Plain {
         }
         Ok(line)
     }
-    fn session(&self, _ctx: &Ctx, _id: &str) -> Option<SessionInfo> {
+    fn session(&self, _lk: &Lookup, _id: &str) -> Option<SessionInfo> {
         None
     }
-    fn subagent(&self, _ctx: &Ctx, _session: &str, _key: &str) -> Option<PathBuf> {
+    fn subagent(&self, _lk: &Lookup, _session: &str, _key: &str) -> Option<PathBuf> {
         None
     }
     fn usage_reader(&self, _path: PathBuf) -> Option<Box<dyn UsageReader>> {

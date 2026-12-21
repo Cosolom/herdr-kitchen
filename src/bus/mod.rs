@@ -726,8 +726,9 @@ fn handle_event(
 /// Live transcript usage per agent. Totals are recounted from the file after a restart or a
 /// session change and always *replace* the stored value, so nothing is counted twice.
 pub struct Sampler {
-    projects_dir: std::path::PathBuf,
-    cursors: HashMap<i64, (String, crate::transcript::Cursor)>,
+    lookup: crate::agent::Lookup,
+    /// Per agent: the session being read and its kind's reader.
+    cursors: HashMap<i64, (String, Box<dyn crate::agent::UsageReader>)>,
     /// Session names last read from each agent's transcript.
     titles: HashMap<i64, Option<String>>,
     /// `/rename` sent per agent: the name and when, so it is not typed again every tick.
@@ -739,7 +740,12 @@ const RENAME_RETRY: Duration = Duration::from_secs(300);
 
 impl Sampler {
     pub fn new(projects_dir: std::path::PathBuf) -> Self {
-        Self { projects_dir, cursors: HashMap::new(), titles: HashMap::new(), renamed: HashMap::new() }
+        Self {
+            lookup: crate::agent::Lookup { claude_projects: projects_dir },
+            cursors: HashMap::new(),
+            titles: HashMap::new(),
+            renamed: HashMap::new(),
+        }
     }
 
     /// A resting agent whose Claude session is named otherwise than kitchen names it (the
@@ -770,10 +776,11 @@ impl Sampler {
     }
 
     pub fn sample(&mut self, ledger: &Ledger, agents: &[crate::ledger::Agent]) {
-        let dir = self.projects_dir.clone();
+        let lk = self.lookup.clone();
         for a in agents {
             let Some(session) = a.session_id.as_deref() else { continue };
-            let Some(u) = self.advance(a, session, || crate::transcript::find(session, &dir)) else {
+            let k = crate::agent::of(a);
+            let Some(u) = self.advance(a, session, || k.usage_reader(k.session(&lk, session)?.path)) else {
                 continue;
             };
             if u.total_tokens > 0 {
@@ -793,12 +800,11 @@ impl Sampler {
         });
         let commis: Vec<_> = commis.into_iter().filter(|c| c.closed_at.is_none()).collect();
         for c in &commis {
-            let Some(session) = agents.iter().find(|a| Some(a.id) == c.parent_id).and_then(|a| a.session_id.as_deref())
-            else {
-                continue;
-            };
+            let Some(cook) = agents.iter().find(|a| Some(a.id) == c.parent_id) else { continue };
+            let Some(session) = cook.session_id.as_deref() else { continue };
             let Some((_, key)) = c.pane_id.rsplit_once(':') else { continue };
-            let found = || crate::transcript::find_subagent(session, key, &dir);
+            let k = crate::agent::of(cook);
+            let found = || k.usage_reader(k.subagent(&lk, session, key)?);
             if let Some(u) = self.advance(c, session, found) {
                 Self::record_model(ledger, c, &u);
             }
@@ -814,10 +820,10 @@ impl Sampler {
         &mut self,
         a: &crate::ledger::Agent,
         session: &str,
-        find: impl FnOnce() -> Option<std::path::PathBuf>,
+        open: impl FnOnce() -> Option<Box<dyn crate::agent::UsageReader>>,
     ) -> Option<crate::transcript::Usage> {
         if self.cursors.get(&a.id).is_none_or(|(s, _)| s != session) {
-            self.cursors.insert(a.id, (session.to_string(), crate::transcript::Cursor::new(find()?)));
+            self.cursors.insert(a.id, (session.to_string(), open()?));
         }
         let (_, cursor) = self.cursors.get_mut(&a.id)?;
         cursor.advance().map_err(|e| log(format!("transcript of agent #{}: {e}", a.id))).ok()
@@ -1257,6 +1263,27 @@ mod tests {
         let ag = l.agent(a).unwrap().unwrap();
         assert_eq!(ag.tokens, Some(130_000));
         assert_eq!((ag.ctx_k, ag.ctx_peak_k), (Some(90), Some(90)));
+    }
+
+    #[test]
+    fn sampler_reads_through_the_adapter() {
+        let dir = tempfile::tempdir().unwrap();
+        transcript(dir.path(), "s1", &[("m1", 40_000)]);
+        transcript(dir.path(), "s2", &[("m1", 40_000)]);
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Working);
+        f.add_pane("p2", "w1", AgentStatus::Working);
+        let l = Ledger::open_memory().unwrap();
+        let claude = add(&l, Role::Cook, "t", "p1");
+        l.set_session(claude, "s1").unwrap();
+        // An agent kitchen has no adapter for: a file of the same name is not its transcript.
+        let other = add(&l, Role::Cook, "t", "p2");
+        l.set_kind(other, "opencode").unwrap();
+        l.set_session(other, "s2").unwrap();
+        let mut s = Sampler::new(dir.path().to_path_buf());
+        tick_with(&f, &l, &["p1".to_string(), "p2".to_string()], &mut s).unwrap();
+        assert_eq!(l.agent(claude).unwrap().unwrap().tokens, Some(40_000));
+        assert_eq!(l.agent(other).unwrap().unwrap().tokens, None);
     }
 
     fn turn(model: &str, effort: &str) -> String {

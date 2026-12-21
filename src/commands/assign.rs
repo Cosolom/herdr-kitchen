@@ -110,7 +110,7 @@ fn record(ctx: &Ctx, a: &AssignArgs, intake: bool) -> anyhow::Result<String> {
     let adopted = adopted.map(|(s, name, _)| (s, name));
     let note = a.note;
     match &adopted {
-        Some((s, name)) => ctx.ledger.add_session_assignment(&t.id, task, &s.id, name, &s.cwd)?,
+        Some((s, name)) => ctx.ledger.add_session_assignment(&t.id, task, &s.id, s.kind, name, &s.cwd)?,
         None => ctx.ledger.add_assignment(&t.id, task, "human")?,
     }
     ctx.ledger.log_event(
@@ -317,6 +317,14 @@ mod tests {
 
     fn args<'a>(tenant: Option<&'a str>, session: &'a str, short: &'a str) -> AssignArgs<'a> {
         AssignArgs { tenant, task: "T-9", note: None, session: Some(session), short: Some(short), r#ref: None }
+    }
+
+    #[test]
+    fn adopt_records_the_session_kind() {
+        let k = Kit::new();
+        session(&k, "s-1");
+        assign_with(&k.ctx(None), &args(Some("t"), "s-1", "umbrella")).unwrap();
+        assert_eq!(k.ledger.session_assignment("t", "T-9").unwrap().unwrap().kind, "claude");
     }
 
     #[test]

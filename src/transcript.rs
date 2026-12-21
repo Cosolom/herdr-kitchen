@@ -55,6 +55,15 @@ pub fn usage_of_file(path: &Path) -> Option<Usage> {
     c.read(true).ok()
 }
 
+impl crate::agent::UsageReader for Cursor {
+    fn advance(&mut self) -> std::io::Result<Usage> {
+        Cursor::advance(self)
+    }
+    fn read_all(&mut self) -> std::io::Result<Usage> {
+        self.read(true)
+    }
+}
+
 /// Incremental reader of one transcript. Claude Code writes one line per content
 /// block, each repeating its message's `usage`, so a message counts once by `message.id`.
 /// Only complete lines are consumed; a half-written last line is read again next time.

@@ -210,9 +210,15 @@ pub fn read_thread(
     agent: i64,
 ) -> anyhow::Result<ThreadView> {
     let none = ThreadView { agent, found: false, rows: vec![] };
-    let Some(session) = ledger.agent(agent)?.and_then(|a| a.session_id) else { return Ok(none) };
+    let Some(a) = ledger.agent(agent)? else { return Ok(none) };
+    let Some(session) = a.session_id.clone() else { return Ok(none) };
     if cache.get(&agent).is_none_or(|(s, _)| *s != session) {
-        let Some(path) = crate::transcript::find(&session, projects) else { return Ok(none) };
+        // The thread is read from Claude Code's transcript; other agents show none yet.
+        let lk = crate::agent::Lookup { claude_projects: projects.to_path_buf() };
+        let Some(path) = crate::agent::of(&a).session(&lk, &session).filter(|s| s.kind == "claude").map(|s| s.path)
+        else {
+            return Ok(none);
+        };
         cache.insert(agent, (session, crate::thread::Thread::new(path)));
     }
     let Some((_, thread)) = cache.get_mut(&agent) else { return Ok(none) };

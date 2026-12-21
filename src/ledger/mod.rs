@@ -183,6 +183,8 @@ pub struct SessionAssignment {
     pub session_id: String,
     pub cook_name: String,
     pub cwd: std::path::PathBuf,
+    /// The kind of agent the session is (`claude` for rows from before v20).
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1306,13 +1308,14 @@ impl Ledger {
         tenant: &str,
         task_id: &str,
         session_id: &str,
+        session_kind: &str,
         cook_name: &str,
         cwd: &Path,
     ) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO assignments(tenant, task_id, source, created_at, session_id, cook_name, cwd)
-             VALUES (?1, ?2, 'human', ?3, ?4, ?5, ?6)",
-            params![tenant, task_id, now(), session_id, cook_name, cwd.to_string_lossy()],
+            "INSERT INTO assignments(tenant, task_id, source, created_at, session_id, cook_name, cwd, session_kind)
+             VALUES (?1, ?2, 'human', ?3, ?4, ?5, ?6, ?7)",
+            params![tenant, task_id, now(), session_id, cook_name, cwd.to_string_lossy(), session_kind],
         )?;
         Ok(())
     }
@@ -1322,7 +1325,7 @@ impl Ledger {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, tenant, task_id, session_id, cook_name, cwd FROM assignments
+                "SELECT id, tenant, task_id, session_id, cook_name, cwd, COALESCE(session_kind, 'claude') FROM assignments
                  WHERE tenant = ?1 AND task_id = ?2 AND consumed_by IS NULL AND session_id IS NOT NULL
                  ORDER BY id LIMIT 1",
                 params![tenant, task_id],
@@ -1334,6 +1337,7 @@ impl Ledger {
                         session_id: r.get(3)?,
                         cook_name: r.get(4)?,
                         cwd: std::path::PathBuf::from(r.get::<_, String>(5)?),
+                        kind: r.get(6)?,
                     })
                 },
             )
@@ -2441,7 +2445,7 @@ mod tests {
     #[test]
     fn session_assignment_roundtrip() {
         let l = Ledger::open_memory().unwrap();
-        l.add_session_assignment("t", "T-1", "sess-1", "umbrella", Path::new("C:/repo")).unwrap();
+        l.add_session_assignment("t", "T-1", "sess-1", "claude", "umbrella", Path::new("C:/repo")).unwrap();
         let a = l.session_assignment("t", "T-1").unwrap().expect("row");
         assert_eq!(
             (a.tenant.as_str(), a.task_id.as_str(), a.session_id.as_str(), a.cook_name.as_str()),
@@ -2457,7 +2461,7 @@ mod tests {
     #[test]
     fn plain_assignment_queries_ignore_session_rows() {
         let l = Ledger::open_memory().unwrap();
-        l.add_session_assignment("t", "T-1", "sess-1", "umbrella", Path::new("C:/repo")).unwrap();
+        l.add_session_assignment("t", "T-1", "sess-1", "claude", "umbrella", Path::new("C:/repo")).unwrap();
         assert!(!l.has_assignment("t", "T-1", "human").unwrap());
         let c = cook(&l, "t", "p1");
         assert!(!l.reserve_assignment("t", "T-1", "human", c).unwrap());
