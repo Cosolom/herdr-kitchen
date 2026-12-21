@@ -99,6 +99,16 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
 
     <sc-if value="{{showBody}}" hint-placeholder-val="{{true}}">
       <div style="flex: 1; min-height: 0; display: flex">
+        <!-- Plain mode (2026-12-21, prop plain): an agent kitchen has no adapter for (no
+             transcript to read) shows its pane's screen, read each refresh, under a dim line
+             that says why; compact and restart are dim with the reason. -->
+        <sc-if value="{{plain}}" hint-placeholder-val="{{false}}">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 20px; overflow: hidden">
+            <span style="color: #7a7e98; font-size: 12px">plain mode: {{plainKind}} has no kitchen adapter · the pane's screen, as Herdr reads it · tokens and $ unknown</span>
+            <div style="flex: 1; min-height: 0; background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; padding: 10px 14px; font-size: 13px; line-height: 1.55; color: #b9b6a8; white-space: pre; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">{{plainScreen}}</div>
+          </div>
+        </sc-if>
+        <sc-if value="{{notPlain}}" hint-placeholder-val="{{true}}">
         <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 20px; overflow: hidden">
           <sc-for list="{{msgs}}" as="m" hint-placeholder-count="8">
             <!-- A turn keeps its lines and paragraphs; markdown is drawn, not shown raw:
@@ -122,6 +132,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
             </div>
           </sc-if>
         </div>
+        </sc-if>
 
         <sc-if value="{{T.waiting}}" hint-placeholder-val="{{false}}">
           <div style="width: 470px; flex-shrink: 0; border-left: 1px solid #3a3d54; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: hidden">
@@ -226,7 +237,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["security","orcha","geo","acme"],"default":"security"},"size":{"editor":"enum","options":["half","full","hide"],"default":"half"},"tools":{"editor":"enum","options":["folded","lines"],"default":"folded"},"footer":{"editor":"enum","options":["keys","confirm reload","confirm restart","compact sent","busy"],"default":"keys"},"input":{"editor":"enum","options":["typing","typing + image","typing + stash","typing + paste","draft kept","empty"],"default":"typing"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["security","orcha","geo","acme"],"default":"security"},"size":{"editor":"enum","options":["half","full","hide"],"default":"half"},"tools":{"editor":"enum","options":["folded","lines"],"default":"folded"},"footer":{"editor":"enum","options":["keys","confirm reload","confirm restart","compact sent","busy"],"default":"keys"},"input":{"editor":"enum","options":["typing","typing + image","typing + stash","typing + paste","draft kept","empty"],"default":"typing"},"plain":{"editor":"enum","options":["off","on"],"default":"off"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const st = this.state || {};
@@ -477,14 +488,36 @@ class Component extends DCLogic {
     // Compact for any agent with a pane; restart for the chef and a sous only. Both only while
     // the agent rests: /clear in the middle of a turn would lose the work.
     const canRestart = raw.role === 'chef' || raw.role === 'sous';
-    const rests = !T.waiting && !T.working;
+    const plain = this.props.plain === 'on';
+    const plainKind = 'opencode';
+    const rests = !T.waiting && !T.working && !plain;
     const acts = [['⇲ compact', 'C', true, 'sends /compact: Claude summarises the context and goes on'],
       ['↻ restart', 'R', canRestart, '/clear, then the kitchen skill: a fresh context (asks y / n)']]
       .filter((a) => a[2]).map(([label, key, , tip]) => ({
-        label, key, tip: rests ? tip : 'the agent ' + (T.waiting ? 'waits on a dialog' : 'is at work') + ': try once it rests',
+        label, key,
+        tip: plain ? 'not supported by ' + plainKind : rests ? tip : 'the agent ' + (T.waiting ? 'waits on a dialog' : 'is at work') + ': try once it rests',
         color: rests ? '#dcd8c8' : '#5d6078', keyColor: rests ? '#ead9a2' : '#5d6078',
         cursor: rests ? 'pointer' : 'not-allowed', press: () => {}
       }));
+    if (plain) {
+      T.waiting = false; T.working = false; T.meta = 'ctx — · $ —';
+      T.sub = T.sub + ' · ' + plainKind;
+    }
+    const plainScreen = [
+      '  ┃ Build  claude-sonnet · opencode',
+      '',
+      '  Edited src/checkout/session.ts (+12 −3)',
+      '  $ npm test -- checkout',
+      '    ✓ 41 passed · 0 failed (6.2s)',
+      '',
+      '  The session cookie is now SameSite=Lax; the redirect test passes.',
+      '  I\'ll run `kitchen done --status done` with the summary.',
+      '',
+      '  $ kitchen done --status done --summary "SameSite=Lax on the session cookie; tests green"',
+      '  task T-1 done',
+      '',
+      ' >                                                              ctrl+p commands'
+    ].join('\n');
     const footNote = footer === 'compact sent' ? '/compact sent to ' + T.name + ': Claude summarises its context; ctx drops once it ends'
       : footer === 'busy' ? T.name + ' is ' + (T.waiting ? 'waiting on a dialog: answer it first' : 'at work: compact and restart wait until it rests') : '';
     const sizes = [['hide', 'hide'], ['half', 'half'], ['full', 'full']].map(([v, label]) => ({
@@ -535,6 +568,7 @@ class Component extends DCLogic {
       boxBorder: input.startsWith('typing') ? '#ead9a2' : '#3a3d54',
       confirmReload: footer === 'confirm reload', confirmRestart: footer === 'confirm restart' && canRestart,
       restartSkill: raw.role === 'chef' ? '/kitchen-chef' : '/kitchen-sous',
+      plain, notPlain: !plain, plainKind, plainScreen,
       hasNote: !!footNote, footNote, footNoteColor: footer === 'busy' ? '#f07272' : '#9195ad',
       showKeys: footer === 'keys' || (footer === 'confirm restart' && !canRestart), acts,
       showBrigade: size !== 'full', showBody: size !== 'hide',
