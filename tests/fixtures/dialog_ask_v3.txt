@@ -1,0 +1,14 @@
+────────────────────────────────────────────────────────────────────────────────
+ Ask · Prod SSH
+
+ │ ACME-3609 (баны CrowdSec на ExpressVPN у support@): нужен read-only доступ к prod, чтобы понять, откуда бан (CAPI-список или наш детект) и упирался ли человек в 403. Один батч-ssh: `cscli decisions/alerts -i` для 6 IP (нужен
+ │ root – cscli только под root), staff-view.json/staff-allow.json и grep nginx-логов по этим IP. Ничего не меняю. Разрешаешь?
+❯ 1. Да, root read-only (Recommended)
+     Один батч-ssh shop-prod-root: только cscli list и чтение логов/JSON, без записей
+  2. Только duser
+     Без cscli: только staff-view.json и nginx-логи, происхождение бана определю по ним
+  3. Нет, без prod
+     Работаю только по коду и Slack; источник останется NOT VERIFIED
+  4. Type something else
+
+ ↑/↓ to navigate · enter to select · esc to cancel

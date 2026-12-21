@@ -1,0 +1,279 @@
+//! Token usage of a Claude Code session, read from its JSONL transcript.
+
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Usage {
+    /// Sum over assistant messages of input (incl. cache) + output tokens.
+    pub total_tokens: u64,
+    /// Largest single-message context (input + cache creation + cache read).
+    pub ctx_peak: u64,
+    /// Context of the last counted message: the session's current context size.
+    pub last_ctx: u64,
+    /// Model of the newest assistant turn (`message.model`, e.g. `claude-opus-5-5`).
+    pub model: Option<String>,
+    /// Reasoning effort of the newest assistant turn (`effort`); `None` when that turn
+    /// carries none (older Claude Code).
+    pub effort: Option<String>,
+    /// The session's name, from its newest `custom-title` line (`--name`, `/rename`).
+    pub title: Option<String>,
+}
+
+/// Default location of Claude Code transcripts.
+pub fn default_projects_dir() -> PathBuf {
+    dirs::home_dir().unwrap_or_default().join(".claude").join("projects")
+}
+
+/// Path of `<projects_dir>/*/<session_id>.jsonl`, if it exists.
+pub fn find(session_id: &str, projects_dir: &Path) -> Option<PathBuf> {
+    if session_id.is_empty() || session_id.contains(['/', '\\', '*', '?']) {
+        return None;
+    }
+    let pattern = projects_dir.join("*").join(format!("{session_id}.jsonl"));
+    glob::glob(&pattern.to_string_lossy()).ok()?.flatten().next()
+}
+
+/// Path of a subagent's transcript, `<projects_dir>/*/<session_id>/subagents/agent-<key>.jsonl`
+/// (`key` is the hook's `agent_id`), if it exists.
+pub fn find_subagent(session_id: &str, key: &str, projects_dir: &Path) -> Option<PathBuf> {
+    let unsafe_part = |s: &str| s.is_empty() || s.contains(['/', '\\', '*', '?', '[', ']']);
+    if unsafe_part(session_id) || unsafe_part(key) {
+        return None;
+    }
+    let pattern = projects_dir.join("*").join(session_id).join("subagents").join(format!("agent-{key}.jsonl"));
+    glob::glob(&pattern.to_string_lossy()).ok()?.flatten().next()
+}
+
+/// Find `<projects_dir>/*/<session_id>.jsonl` and sum its usage.
+pub fn usage(session_id: &str, projects_dir: &Path) -> Option<Usage> {
+    usage_of_file(&find(session_id, projects_dir)?)
+}
+
+/// Usage of a whole transcript file, including a final line without a newline.
+pub fn usage_of_file(path: &Path) -> Option<Usage> {
+    let mut c = Cursor::new(path.to_path_buf());
+    c.read(true).ok()
+}
+
+/// Incremental reader of one transcript. Claude Code writes one line per content
+/// block, each repeating its message's `usage`, so a message counts once by `message.id`.
+/// Only complete lines are consumed; a half-written last line is read again next time.
+#[derive(Debug)]
+pub struct Cursor {
+    path: PathBuf,
+    offset: u64,
+    seen: std::collections::HashSet<String>,
+    usage: Usage,
+}
+
+impl Cursor {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, offset: 0, seen: Default::default(), usage: Usage::default() }
+    }
+
+    /// Read lines appended since the last call and return the running totals.
+    /// A file shorter than what was already read is recounted from the start.
+    pub fn advance(&mut self) -> std::io::Result<Usage> {
+        self.read(false)
+    }
+
+    fn read(&mut self, include_tail: bool) -> std::io::Result<Usage> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = std::fs::File::open(&self.path)?;
+        let len = f.metadata()?.len();
+        if len < self.offset {
+            *self = Self::new(self.path.clone());
+        }
+        f.seek(SeekFrom::Start(self.offset))?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)?;
+        let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        for line in buf[..complete].split(|&b| b == b'\n') {
+            self.count(line);
+        }
+        self.offset += complete as u64;
+        if include_tail && complete < buf.len() {
+            self.count(&buf[complete..]);
+        }
+        Ok(self.usage.clone())
+    }
+
+    fn count(&mut self, line: &[u8]) {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else { return };
+        if v.get("type").and_then(serde_json::Value::as_str) == Some("custom-title") {
+            if let Some(t) = v.get("customTitle").and_then(serde_json::Value::as_str) {
+                self.usage.title = Some(t.to_string());
+            }
+            return;
+        }
+        let Some(usage) = v.pointer("/message/usage") else { return };
+        // A synthetic turn (an API error Claude Code writes itself) names no real model.
+        if let Some(model) = v.pointer("/message/model").and_then(serde_json::Value::as_str)
+            && !model.starts_with('<')
+        {
+            self.usage.model = Some(model.to_string());
+            self.usage.effort = v.get("effort").and_then(serde_json::Value::as_str).map(String::from);
+        }
+        if let Some(id) = v.pointer("/message/id").and_then(serde_json::Value::as_str)
+            && !self.seen.insert(id.to_string())
+        {
+            return;
+        }
+        let n = |k: &str| usage.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let ctx = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
+        self.usage.ctx_peak = self.usage.ctx_peak.max(ctx);
+        self.usage.last_ctx = ctx;
+        self.usage.total_tokens += ctx + n("output_tokens");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(ctx_parts: (u64, u64, u64), output: u64) -> String {
+        serde_json::json!({
+            "type": "assistant",
+            "message": {"usage": {
+                "input_tokens": ctx_parts.0,
+                "cache_creation_input_tokens": ctx_parts.1,
+                "cache_read_input_tokens": ctx_parts.2,
+                "output_tokens": output
+            }}
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn usage_sums_and_peaks() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("C--example");
+        std::fs::create_dir_all(&proj).unwrap();
+        let body = [
+            r#"{"type":"user","message":{"content":"hi"}}"#.to_string(),
+            line((10, 490, 500), 10),
+            "not json".to_string(),
+            line((0, 1000, 2000), 20),
+        ]
+        .join("\n");
+        std::fs::write(proj.join("sess-1.jsonl"), body).unwrap();
+        let u = usage("sess-1", dir.path()).unwrap();
+        assert_eq!(u.ctx_peak, 3000);
+        assert_eq!(u.total_tokens, 1000 + 10 + 3000 + 20);
+    }
+
+    fn mline(id: &str, ctx_parts: (u64, u64, u64), output: u64) -> String {
+        serde_json::json!({
+            "type": "assistant",
+            "message": {"id": id, "usage": {
+                "input_tokens": ctx_parts.0,
+                "cache_creation_input_tokens": ctx_parts.1,
+                "cache_read_input_tokens": ctx_parts.2,
+                "output_tokens": output
+            }}
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn usage_counts_each_message_id_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("C--example");
+        std::fs::create_dir_all(&proj).unwrap();
+        let body = [
+            mline("m1", (10, 490, 500), 10),
+            mline("m1", (10, 490, 500), 10),
+            mline("m2", (0, 1000, 2000), 20),
+        ]
+        .join("\n");
+        std::fs::write(proj.join("sess-2.jsonl"), body).unwrap();
+        let u = usage("sess-2", dir.path()).unwrap();
+        assert_eq!(u.total_tokens, 1010 + 3020);
+        assert_eq!(u.ctx_peak, 3000);
+        assert_eq!(u.last_ctx, 3000);
+    }
+
+    #[test]
+    fn cursor_skips_half_written_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("s.jsonl");
+        let m1 = mline("m1", (10, 490, 500), 10);
+        let m2 = mline("m2", (0, 1000, 2000), 20);
+        let (head, tail) = m2.split_at(m2.len() / 2);
+        std::fs::write(&f, format!("{m1}\n{head}")).unwrap();
+        let mut c = Cursor::new(f.clone());
+        assert_eq!(c.advance().unwrap().total_tokens, 1010);
+        std::fs::write(&f, format!("{m1}\n{head}{tail}\n")).unwrap();
+        let u = c.advance().unwrap();
+        assert_eq!(u.total_tokens, 1010 + 3020);
+        assert_eq!(u.last_ctx, 3000);
+    }
+
+    #[test]
+    fn cursor_recounts_after_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("s.jsonl");
+        let m1 = mline("m1", (10, 490, 500), 10);
+        let m2 = mline("m2", (0, 1000, 2000), 20);
+        std::fs::write(&f, format!("{m1}\n{m2}\n")).unwrap();
+        let mut c = Cursor::new(f.clone());
+        assert_eq!(c.advance().unwrap().total_tokens, 1010 + 3020);
+        std::fs::write(&f, format!("{m1}\n")).unwrap();
+        let u = c.advance().unwrap();
+        assert_eq!(u.total_tokens, 1010);
+        assert_eq!(u.ctx_peak, 1000);
+    }
+
+    #[test]
+    fn model_and_effort_come_from_the_newest_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("s.jsonl");
+        let turn = |id: &str, model: &str, effort: Option<&str>| {
+            let mut v = serde_json::json!({
+                "type": "assistant",
+                "message": {"id": id, "model": model, "usage": {"input_tokens": 1, "output_tokens": 1}}
+            });
+            if let Some(e) = effort {
+                v["effort"] = e.into();
+            }
+            v.to_string()
+        };
+        std::fs::write(&f, format!("{}\n", turn("m1", "claude-opus-5-5", Some("high")))).unwrap();
+        let mut c = Cursor::new(f.clone());
+        let u = c.advance().unwrap();
+        assert_eq!((u.model.as_deref(), u.effort.as_deref()), (Some("claude-opus-5-5"), Some("high")));
+        // `/model` switched: the next turn names the new model and effort.
+        let body = [
+            turn("m1", "claude-opus-5-5", Some("high")),
+            turn("m2", "claude-sonnet-5-5", Some("low")),
+            // An API error is written as a synthetic turn: not a model.
+            turn("m3", "<synthetic>", None),
+        ]
+        .join("\n");
+        std::fs::write(&f, format!("{body}\n")).unwrap();
+        let u = c.advance().unwrap();
+        assert_eq!((u.model.as_deref(), u.effort.as_deref()), (Some("claude-sonnet-5-5"), Some("low")));
+        // An older Claude Code writes no effort: the model alone.
+        std::fs::write(&f, format!("{body}\n{}\n", turn("m4", "claude-haiku-5-5", None))).unwrap();
+        let u = c.advance().unwrap();
+        assert_eq!((u.model.as_deref(), u.effort.as_deref()), (Some("claude-haiku-5-5"), None));
+    }
+
+    #[test]
+    fn title_is_the_newest_custom_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("s.jsonl");
+        let title = |t: &str| serde_json::json!({"type": "custom-title", "customTitle": t, "sessionId": "s"}).to_string();
+        std::fs::write(&f, format!("{}\n", line((1, 0, 0), 1))).unwrap();
+        let mut c = Cursor::new(f.clone());
+        assert_eq!(c.advance().unwrap().title, None, "no name yet");
+        std::fs::write(&f, format!("{}\n{}\n{}\n", line((1, 0, 0), 1), title("T-1 a@t"), title("T-2 b@t"))).unwrap();
+        assert_eq!(c.advance().unwrap().title.as_deref(), Some("T-2 b@t"));
+    }
+
+    #[test]
+    fn usage_missing_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(usage("nope", dir.path()), None);
+    }
+}

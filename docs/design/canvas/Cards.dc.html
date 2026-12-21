@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — brigade cards</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1300px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="display: flex; align-items: center; gap: 18px; padding: 0 20px; height: 56px; border-bottom: 1px solid #3a3d54; background: #222433; flex-shrink: 0">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <nav style="display: flex; align-self: stretch; border-left: 1px solid #3a3d54">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2">brigade</a>
+      <a href="Pass.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; color: #9195ad">the pass <span style="color: #f07272">3</span></a>
+      <a href="History.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; color: #9195ad">history</a>
+      <a href="Inspector.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; color: #9195ad">inspector <span style="color: #f07272">1</span></a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <div role="group" aria-label="Levels" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden">
+      <sc-for list="{{segLevels}}" as="s" hint-placeholder-count="2">
+        <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 32px; padding: 0 12px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+      </sc-for>
+    </div>
+    <div role="group" aria-label="View" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden">
+      <sc-for list="{{segView}}" as="s" hint-placeholder-count="2">
+        <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 32px; padding: 0 12px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+      </sc-for>
+    </div>
+    <div role="group" aria-label="Card style" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden">
+      <sc-for list="{{segVar}}" as="s" hint-placeholder-count="3">
+        <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 32px; padding: 0 12px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+      </sc-for>
+    </div>
+  </div>
+
+  <!-- All levels: the chef is this one line, not a card (selectable like a table row).
+       One level: the breadcrumb of drilled nodes, then `esc up`. -->
+  <div style="display: flex; align-items: center; gap: 10px; padding: 0 20px; height: 44px; flex-shrink: 0; font-size: 13px">
+    <sc-if value="{{allLevels}}" hint-placeholder-val="{{true}}">
+      <button type="button" onClick="{{chef.open}}" style="display: flex; align-items: center; gap: 14px; height: 30px; padding: 0 10px; background: none; border: 0; border-left: 3px solid transparent; font-family: inherit; font-size: 14px; cursor: pointer">
+        <span style="color: {{chef.glyphColor}}">{{chef.glyph}}</span>
+        <span style="color: #b4a3f5; font-weight: 700">{{chef.name}} · chef</span>
+        <span style="color: #dcd8c8">{{chef.cost}}</span>
+        <span style="color: #9195ad">tok {{chef.tok}}</span>
+        <span style="color: {{chef.statusColor}}">{{chef.status}}</span>
+      </button>
+    </sc-if>
+    <sc-if value="{{oneLevel}}" hint-placeholder-val="{{false}}">
+      <sc-for list="{{crumbs}}" as="k" hint-placeholder-count="1">
+        <span style="color: #9195ad">{{k.sep}}</span>
+        <button type="button" onClick="{{k.go}}" style="background: none; border: 0; padding: 0; font-family: inherit; font-size: 14px; font-weight: 700; color: #ead9a2; cursor: pointer">{{k.label}}</button>
+      </sc-for>
+      <button type="button" onClick="{{up}}" aria-label="Up one level" style="margin-left: 14px; height: 28px; padding: 0 10px; background: transparent; border: 1px solid #3a3d54; border-radius: 6px; color: #9195ad; font-family: inherit; font-size: 12px; cursor: pointer">esc up</button>
+    </sc-if>
+    <span style="flex-grow: 1"></span>
+    <span style="color: #9195ad; font-size: 12px">{{hint}}</span>
+  </div>
+
+  <div style="flex: 1; min-height: 0; overflow: auto; padding: 0 20px 20px">
+    <!-- No card for the chef or a drilled node: the grid of its children only. -->
+    <div style="display: flex; flex-direction: column; gap: 14px">
+
+      <sc-if value="{{isEmpty}}" hint-placeholder-val="{{false}}">
+        <div style="border: 1px dashed #3a3d54; border-radius: 8px; padding: 24px; color: #9195ad; text-align: center">{{emptyTxt}}</div>
+      </sc-if>
+
+      <sc-if value="{{isCards}}" hint-placeholder-val="{{true}}">
+        <div style="display: grid; grid-template-columns: repeat({{cols}}, minmax(0, 1fr)); gap: 14px; align-items: start">
+          <sc-for list="{{F.kidsList}}" as="a" hint-placeholder-count="8">
+            <div style="{{a.box}}">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
+                <span style="color: {{a.glyphColor}}">{{a.glyph}}</span>
+                <!-- One sous per tenant: a tenant card's title is its chip alone (2026-12-06). -->
+                <button type="button" onClick="{{a.open}}" aria-label="Open {{a.name}}" style="display: flex; align-items: center; background: none; border: 0; padding: 0; font-family: inherit; font-size: 14px; font-weight: 700; color: {{a.nameColor}}; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0"><sc-if value="{{a.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{a.badgeStyle}}">{{a.badge}}</span></sc-if>{{a.nameShown}}</button>
+                <sc-if value="{{a.hasRole}}" hint-placeholder-val="{{true}}"><span style="{{a.roleTag}}">{{a.role}}</span></sc-if>
+                <span style="flex-grow: 1"></span>
+                <span style="color: {{a.statusColor}}; font-size: 12px; white-space: nowrap">{{a.statusTxt}}</span>
+              </div>
+              <sc-if value="{{a.hasAbout}}" hint-placeholder-val="{{false}}">
+                <div style="font-size: 12px; color: #9195ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.about}}</div>
+              </sc-if>
+              <div style="font-size: 12px; color: #9195ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #ead9a2">{{a.task}}</span> {{a.title}}</div>
+              <!-- A cook's tracker subtasks, as the table's SUBTASKS column (2026-12-02). -->
+              <sc-if value="{{a.hasSub}}" hint-placeholder-val="{{false}}">
+                <div style="font-size: 12px; color: #9195ad; white-space: pre">subtasks <span style="color: {{a.sub.color}}">{{a.sub.fill}}</span><span style="color: #5d6180">{{a.sub.empty}}</span><span style="color: {{a.sub.color}}"> {{a.sub.txt}}</span></div>
+              </sc-if>
+              <sc-if value="{{a.inline}}" hint-placeholder-val="{{true}}">
+                <div style="font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #a7cf7f">{{a.costTxt}}</span><span style="color: #9195ad"> · {{a.tokTxt}}{{a.extra}}</span></div>
+              </sc-if>
+              <sc-if value="{{a.grid}}" hint-placeholder-val="{{false}}">
+                <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; font-size: 12px; color: #9195ad">
+                  <span>$ own <span style="color: #a7cf7f">{{a.costOwn}}</span></span>
+                  <span>$ tree <span style="color: #a7cf7f">{{a.costTree}}</span></span>
+                  <span>tok own <span style="color: #dcd8c8">{{a.tokOwn}}</span></span>
+                  <span>tok tree <span style="color: #dcd8c8">{{a.tokTree}}</span></span>
+                </div>
+              </sc-if>
+              <sc-if value="{{a.showBar}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: #9195ad">
+                  <span style="width: 48px">{{a.barLabel}}</span>
+                  <div style="flex: 1; height: 4px; background: #3a3d54; border-radius: 2px"><div style="width: {{a.barPct}}; height: 4px; background: {{a.barColor}}; border-radius: 2px"></div></div>
+                  <span>{{a.barTxt}}</span>
+                </div>
+              </sc-if>
+              <sc-if value="{{a.showChips}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; gap: 6px; font-size: 11px; flex-wrap: wrap; align-items: center">
+                  <span style="padding: 1px 6px; border: 1px solid #3a3d54; border-radius: 4px; color: #a7cf7f">◆ {{a.insp.ok}}</span>
+                  <span style="padding: 1px 6px; border: 1px solid #3a3d54; border-radius: 4px; color: {{a.warnColor}}">▲ {{a.insp.warn}}</span>
+                  <span style="padding: 1px 6px; border: 1px solid #3a3d54; border-radius: 4px; color: {{a.failColor}}">✕ {{a.insp.fail}}</span>
+                  <span style="color: #9195ad">next {{a.insp.next}}</span>
+                </div>
+              </sc-if>
+              <sc-if value="{{a.showQBox}}" hint-placeholder-val="{{false}}">
+                <div style="border: 1px solid #f07272; background: #2b2030; border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45">{{a.question}}</div>
+              </sc-if>
+              <sc-if value="{{a.showQLine}}" hint-placeholder-val="{{false}}">
+                <div style="font-size: 12px; color: #f07272; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">? {{a.question}}</div>
+              </sc-if>
+              <sc-if value="{{a.showFoot}}" hint-placeholder-val="{{false}}">
+                <div style="font-size: 11px; color: #9195ad">{{a.foot}}</div>
+              </sc-if>
+              <sc-if value="{{a.showSummary}}" hint-placeholder-val="{{false}}">
+                <button type="button" onClick="{{a.open}}" style="align-self: flex-start; background: none; border: 0; padding: 0; font-family: inherit; font-size: 12px; color: #9195ad; cursor: pointer">{{a.summary}}</button>
+              </sc-if>
+
+              <!-- Cooks and their commis inside the tenant card: one line each, tree guides,
+                   the glyph in the state color, name, task and subtree $ in the role color. -->
+              <sc-if value="{{a.hasLines}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-direction: column; margin-top: 2px">
+                  <sc-for list="{{a.lines}}" as="b" hint-placeholder-count="3">
+                    <button type="button" onClick="{{b.open}}" aria-label="Open {{b.name}}" style="display: flex; align-items: center; min-width: 0; height: 20px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 13px; text-align: left; cursor: pointer">
+                      <span style="color: #5d6180; white-space: pre; flex-shrink: 0">{{b.guide}}</span>
+                      <span style="color: {{b.glyphColor}}; white-space: pre; flex-shrink: 0">{{b.glyph}} </span>
+                      <span style="color: {{b.roleColor}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0">{{b.text}}</span>
+                      <sc-if value="{{b.hasSub}}" hint-placeholder-val="{{false}}">
+                        <span style="white-space: pre; flex-shrink: 0"> <span style="color: {{b.sub.color}}">{{b.sub.fill}}</span><span style="color: #5d6180">{{b.sub.empty}}</span><span style="color: {{b.sub.color}}"> {{b.sub.txt}}</span></span>
+                      </sc-if>
+                      <span style="color: {{b.roleColor}}; white-space: pre; flex-shrink: 0"> {{b.money}}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isTable}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column">
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) 120px 170px 140px 300px; column-gap: 14px; align-items: center; height: 30px; padding: 0 12px; color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid #3a3d54">
+            <span>agent · task</span><span>status</span><span style="text-align: right">$ own / tree</span><span style="text-align: right">tok own / tree</span><span>info</span>
+          </div>
+          <sc-for list="{{tableRows}}" as="r" hint-placeholder-count="12">
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) 120px 170px 140px 300px; column-gap: 14px; align-items: center; height: 30px; padding: 0 12px">
+              <div style="display: flex; align-items: center; gap: 10px; min-width: 0; height: 30px">
+                <div style="display: flex; flex-shrink: 0; height: 30px; margin-right: -6px">
+                  <sc-for list="{{r.guides}}" as="g" hint-placeholder-count="0">
+                    <div style="width: 24px; height: 30px; display: flex; flex-direction: column">
+                      <div style="height: 15px; margin-left: 10px; box-sizing: border-box; border-left: 1px solid {{g.top}}; border-bottom: 1px solid {{g.horiz}}"></div>
+                      <div style="height: 15px; margin-left: 10px; border-left: 1px solid {{g.bottom}}"></div>
+                    </div>
+                  </sc-for>
+                </div>
+                <span style="width: 14px; color: {{r.glyphColor}}">{{r.glyph}}</span>
+                <span style="width: 64px; flex-shrink: 0; display: flex; align-items: center; color: {{r.roleColor}}; font-size: 12px"><sc-if value="{{r.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{r.badgeStyle}}">{{r.badge}}</span></sc-if>{{r.roleLabel}}</span>
+                <button type="button" onClick="{{r.open}}" style="background: none; border: 0; padding: 0; font-family: inherit; font-size: 14px; font-weight: {{r.weight}}; color: {{r.nameColor}}; cursor: pointer; flex-shrink: 0">{{r.nameShown}}</button>
+                <span style="flex-shrink: 0; color: #9195ad">{{r.task}}</span>
+                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
+              </div>
+              <span style="color: {{r.statusColor}}">{{r.statusTxt}}</span>
+              <span style="color: #a7cf7f; text-align: right">{{r.costTxt}}</span>
+              <span style="color: #9195ad; text-align: right">{{r.tokTxt}}</span>
+              <span style="color: {{r.infoColor}}; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.info}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px; flex-shrink: 0">
+    <span><span style="color: #ead9a2">↑↓←→</span> move</span>
+    <span><span style="color: #ead9a2">⏎</span> open level</span>
+    <span><span style="color: #ead9a2">esc</span> up</span>
+    <span><span style="color: #ead9a2">l</span> all / one level</span>
+    <span><span style="color: #ead9a2">v</span> cards / table</span>
+    <span><span style="color: #ead9a2">c</span> card style</span>
+    <span><span style="color: #ead9a2">f</span> focus in herdr</span>
+    <span style="flex-grow: 1"></span>
+    <span>space orcha · herdr plugin kitchen v0.1</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"variant":{"editor":"enum","options":["a","b","c"],"default":"a"},"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const variant = st.variant || this.props.variant || 'a';
+    const levels = st.levels || 'all';
+    const view = st.view || 'cards';
+    const path = st.path || ['orcha'];
+
+    const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', green: '#a7cf7f', dim: '#9195ad', cream: '#ead9a2', violet: '#b4a3f5', teal: '#7fd1c2', text: '#dcd8c8' };
+    const RC = { chef: C.violet, sous: C.cream, cook: C.blue, commis: C.teal };
+    // Agent states in Herdr's colors: working yellow, blocked red, done teal/blue, idle green
+    // (an idle card's frame stays quiet; only its glyph is green).
+    const SC = { waiting: C.red, working: C.amber, idle: '#5d6180', done: C.blue, failed: C.red };
+    const G = { waiting: '●', working: '●', idle: '○', done: '✓', failed: '✕' };
+    const STC = { 'in progress': C.amber, waiting: C.red, done: C.blue, scheduled: C.cream, backlog: C.dim, canceled: C.dim, failed: C.red };
+    const BG = ['#1f2030', '#24263a', '#2a2c40', '#303248'];
+    // Tenant badges: three-letter codes on the tenant's own color, as on the board.
+    const BD = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'], 'bot-b': ['MSB', '#9ad46a'],
+      'bot-a': ['BTA', '#c58af9'], harbor: ['HRB', '#5bc0de'], beacon: ['BCN', '#e3d26f'], 'bot-c': ['BTC', '#ff8f70'] };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; flex-shrink: 0; background: ';
+
+    const tree = {
+      id: 'orcha', role: 'chef', name: 'orcha', state: 'working', status: 'in progress', title: 'Portfolio: the week’s course check', cost: 1.23, tok: 0.4, cap: 250,
+      kids: [
+        { id: 'acme', role: 'sous', name: 'acme', state: 'working', status: 'in progress', title: 'Acme Store · YouTrack', cost: 3.10, tok: 1.1, cap: 120,
+          insp: { ok: 14, warn: 1, fail: 0, next: '14:00' },
+          kids: [
+            { id: 'ACME-2786', role: 'cook', name: 'security', task: 'ACME-2786', title: 'Password guessing traces in access.log', state: 'waiting', status: 'waiting', cost: 27.65, tok: 3.9, ctx: 112, age: '1h 12m',
+              question: '3 IPs are guessing passwords on /user/login. Block in the Cloudflare WAF?',
+              kids: [{ id: 'log-scan', role: 'commis', name: 'log-scan', title: '7 days of access.log', state: 'working', status: 'in progress', cost: 2.10, tok: 0.4, kids: [] }] },
+            { id: 'ACME-2771', role: 'cook', name: 'bounty', task: 'ACME-2771', title: 'Bounty: report #44, reproduce', state: 'working', status: 'in progress', cost: 22.89, tok: 3.1, ctx: 96, age: '2h 49m', kids: [] },
+            { id: 'ACME-2790', role: 'cook', name: 'ups', task: 'ACME-2790', title: 'UPS: rate update', state: 'done', status: 'done', cost: 3.23, tok: 0.5, ctx: 38, age: '24m', retro: 'skipped <60k', kids: [] }
+          ] },
+        { id: 'nova', role: 'sous', name: 'nova', state: 'working', status: 'in progress', title: 'nova-app · ClickUp', cost: 2.40, tok: 0.8, cap: 60,
+          insp: { ok: 11, warn: 0, fail: 1, next: '13:45' },
+          kids: [
+            { id: 'HRB-712', role: 'cook', name: 'geo', task: 'HRB-712', title: 'GEO: traffic from AI answers', state: 'working', status: 'in progress', cost: 31.50, tok: 4.6, ctx: 141, age: '2h 37m', kids: [] },
+            { id: 'HRB-705', role: 'cook', name: 'seo', task: 'HRB-705', title: 'SEO: virtual numbers (umbrella)', state: 'working', status: 'in progress', cost: 18.40, tok: 2.7, ctx: 96, age: '3h 05m', subs: [7, 12], kids: [] }
+          ] },
+        { id: 'market', role: 'sous', name: 'market', state: 'working', status: 'in progress', title: 'clientco · Amazon', cost: 0.80, tok: 0.3, cap: 80,
+          insp: { ok: 9, warn: 0, fail: 0, next: '15:00' },
+          kids: [
+            { id: 'MRK-118', role: 'cook', name: 'amazon', task: 'MRK-118', title: 'Amazon: activating listings', state: 'waiting', status: 'waiting', cost: 43.13, tok: 6.5, ctx: 168, age: '2h 05m',
+              question: '4 SKUs have no UPC. Buy GS1 codes ($30) or ask for an exemption?', kids: [] }
+          ] },
+        { id: 'bot-b', role: 'sous', name: 'bot-b', state: 'working', status: 'in progress', title: 'Client · drops', cost: 1.10, tok: 0.2, cap: 30,
+          insp: { ok: 4, warn: 0, fail: 0, next: '14:15' },
+          kids: [{ id: 'MB-3', role: 'cook', name: 'listly', task: 'MB-3', title: 'Listly: price import', state: 'working', status: 'in progress', cost: 5.79, tok: 0.9, ctx: 74, age: '4h 42m', kids: [] }] },
+        { id: 'bot-a', role: 'sous', name: 'bot-a', state: 'working', status: 'in progress', title: 'Client · dialer', cost: 0.60, tok: 0.1, cap: 30,
+          insp: { ok: 5, warn: 0, fail: 0, next: '14:30' },
+          kids: [{ id: 'CB-41', role: 'cook', name: 'dialer', task: 'CB-41', title: 'Call queue: retries', state: 'working', status: 'in progress', cost: 10.00, tok: 1.5, ctx: 88, age: '58m', kids: [] }] },
+        { id: 'harbor', role: 'sous', name: 'harbor', state: 'idle', status: 'scheduled', title: 'personal · 1 task at 18:00', cost: 0, tok: 0, cap: 20,
+          insp: { ok: 4, warn: 0, fail: 0, next: '18:00' }, kids: [] },
+        { id: 'beacon', role: 'sous', name: 'beacon', state: 'idle', status: 'backlog', title: 'personal · t44 live', cost: 0, tok: 0, cap: 20,
+          insp: { ok: 6, warn: 0, fail: 0, next: '13:50' }, kids: [] },
+        { id: 'bot-c', role: 'sous', name: 'bot-c', state: 'idle', status: 'backlog', title: 'Client · Paper trading', cost: 0, tok: 0, cap: 20,
+          insp: { ok: 3, warn: 0, fail: 0, next: '16:00' }, kids: [] }
+      ]
+    };
+
+    // Autonomy and max cooks per tenant (kitchen.toml), for the sous card's `[cmd 3/4]`.
+    const AUTO = { acme: ['cmd', 4], nova: ['plan', 3], market: ['cmd', 2], 'bot-b': ['auto', 2], 'bot-a': ['cmd', 2],
+      harbor: ['cmd', 1], beacon: ['plan', 1], 'bot-c': ['cmd', 1] };
+    // A cook's tracker subtasks, as the table's SUBTASKS column: six cells, the last one left
+    // empty until everything is done; green when it is.
+    const subBar = (s) => {
+      if (!s) return null;
+      const [done, total] = s;
+      let fill = Math.min(Math.ceil((done * 6) / total), 6);
+      if (done < total) fill = Math.min(fill, 5);
+      return { fill: '▰'.repeat(fill), empty: '▱'.repeat(6 - fill), txt: done + '/' + total, color: done === total ? C.green : C.text };
+    };
+    const sub = (n) => n.cost + (n.kids || []).reduce((s, k) => s + sub(k), 0);
+    const subTok = (n) => n.tok + (n.kids || []).reduce((s, k) => s + subTok(k), 0);
+    const waitN = (n) => (n.state === 'waiting' ? 1 : 0) + (n.kids || []).reduce((s, k) => s + waitN(k), 0);
+    const usd = (v) => '$' + v.toFixed(2);
+    const mt = (v) => (v === 0 ? '0' : v.toFixed(1) + 'M');
+    const go = (p) => () => this.setState({ path: p });
+    const nouns = { chef: 'sous', sous: 'cooks', cook: 'commis', commis: '' };
+
+    // All levels always shows the whole kitchen; the path drills in one-level mode only.
+    const nodes = [tree];
+    for (const id of (levels === 'all' ? [] : path.slice(1))) {
+      const next = (nodes[nodes.length - 1].kids || []).find((k) => k.id === id);
+      if (!next) break;
+      nodes.push(next);
+    }
+    const focus = nodes[nodes.length - 1];
+    const focusPath = nodes.map((n) => n.id);
+
+    // The board draws the cooks and commis inside a tenant card as one line each:
+    // `├ ✓ ups ACME-2790 $3.23`, guides as in the table, the text in the role color.
+    const lineList = (n, prefix, nodePath) => {
+      const out = [];
+      const ks = n.kids || [];
+      ks.forEach((k, i) => {
+        const last = i === ks.length - 1;
+        const p = nodePath.concat([k.id]);
+        out.push({
+          guide: prefix + (last ? '└ ' : '├ '),
+          glyph: G[k.state], glyphColor: k.state === 'idle' ? C.green : SC[k.state],
+          roleColor: RC[k.role], name: k.name,
+          text: [k.name, k.task].filter(Boolean).join(' '), money: usd(sub(k)),
+          hasSub: !!k.subs, sub: subBar(k.subs) || {},
+          open: go(p)
+        });
+        out.push(...lineList(k, prefix + (last ? '  ' : '│ '), p));
+      });
+      return out;
+    };
+
+    const prep = (n, level, showKids, nodePath) => {
+      const kids = n.kids || [];
+      const hasTree = kids.length > 0;
+      const w = waitN(n);
+      const disp = hasTree && w > 0 ? 'waiting' : n.state;
+      const tree$ = sub(n);
+      const treeT = subTok(n);
+      const rc = RC[n.role];
+      const border = variant === 'c' ? SC[disp] : rc;
+      const bw = variant === 'a' ? 1 : 2;
+      const bg = variant === 'c' && disp === 'waiting' ? '#2b2030' : BG[Math.min(level, 3)];
+      const pad = level === 0 ? '16px 18px' : (variant === 'b' ? '12px 14px' : '10px 12px');
+      const gap = level === 0 ? 14 : (variant === 'b' ? 8 : 6);
+      const box = 'border: ' + bw + 'px solid ' + border + '; border-radius: ' + (variant === 'b' ? 10 : 8) + 'px; padding: ' + pad + '; background: ' + bg + '; display: flex; flex-direction: column; gap: ' + gap + 'px; min-width: 0';
+      const roleTag = variant === 'b'
+        ? 'font-size: 11px; padding: 1px 6px; border-radius: 4px; background: ' + rc + '; color: #1b1c26; font-weight: 700; flex-shrink: 0'
+        : 'font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid ' + rc + '; color: ' + rc + '; flex-shrink: 0';
+      let bar = null;
+      if (n.cap) {
+        const pct = (tree$ / n.cap) * 100;
+        bar = { label: 'budget', pct: Math.min(pct, 100).toFixed(0) + '%', color: pct >= 100 ? C.red : pct >= 80 ? C.amber : C.green, txt: pct.toFixed(0) + '% of $' + n.cap };
+      } else if (n.ctx) {
+        bar = { label: 'ctx', pct: Math.min((n.ctx / 200) * 100, 100).toFixed(0) + '%', color: n.ctx >= 150 ? C.amber : C.blue, txt: n.ctx + 'k / 200k' };
+      }
+      const insp = n.insp || null;
+      let extra = '';
+      if (variant === 'a' && n.cap) extra += ' · budget ' + ((tree$ / n.cap) * 100).toFixed(0) + '%';
+      if (variant !== 'b' && insp) extra += ' · ◆' + insp.ok + ' ▲' + insp.warn + ' ✕' + insp.fail;
+      if (variant === 'a' && n.ctx) extra += ' · ctx ' + n.ctx + 'k';
+      if (variant !== 'b' && n.age) extra += ' · ' + n.age;
+      if (variant !== 'b' && n.retro) extra += ' · retro ' + n.retro;
+      const kidsList = showKids ? kids.map((k) => prep(k, level + 1, showKids, nodePath.concat([k.id]))) : [];
+      const lines = showKids && level >= 1 ? lineList(n, '', nodePath) : [];
+      // As the board: a card that does not show its children says how many are below.
+      const summary = hasTree ? kids.length + ' below · ⏎ open' : '';
+      // A sous card: the tenant's `about` line, then `[cmd 3/4] 1 on the pass · 3 cooks`.
+      const cooksTxt = kids.length === 0 ? 'no cooks' : kids.length === 1 ? '1 cook' : kids.length + ' cooks';
+      const sousTitle = n.role === 'sous'
+        ? '[' + AUTO[n.id][0] + ' ' + kids.length + '/' + AUTO[n.id][1] + '] ' + (w > 0 ? w + ' on the pass · ' : '') + cooksTxt
+        : '';
+      const foot = [n.age, n.retro ? 'retro ' + n.retro : ''].filter(Boolean).join(' · ');
+      const bd = n.role === 'sous' ? BD[n.id] : null;
+      return {
+        box, roleTag,
+        hasBadge: !!bd, badge: bd ? bd[0] : '', badgeStyle: bd ? CHIP + bd[1] : '',
+        glyph: G[disp], glyphColor: disp === 'idle' ? C.green : SC[disp],
+        name: n.name, role: n.role,
+        nameShown: bd ? '' : n.name, hasRole: !bd,
+        nameColor: n.role === 'chef' || n.role === 'sous' ? C.cream : C.text,
+        statusTxt: hasTree && w > 0 ? '● ' + w + ' waiting' : n.status,
+        statusColor: hasTree && w > 0 ? C.red : (STC[n.status] || C.dim),
+        task: n.task || '', title: n.role === 'sous' ? sousTitle : n.title,
+        hasAbout: n.role === 'sous', about: n.role === 'sous' ? n.title : '',
+        hasSub: !!n.subs, sub: subBar(n.subs) || {},
+        inline: variant !== 'b', grid: variant === 'b',
+        costTxt: hasTree ? usd(n.cost) + ' / ' + usd(tree$) : usd(n.cost),
+        tokTxt: hasTree ? mt(n.tok) + ' / ' + mt(treeT) : mt(n.tok),
+        extra,
+        costOwn: usd(n.cost), costTree: hasTree ? usd(tree$) : '—',
+        tokOwn: mt(n.tok), tokTree: hasTree ? mt(treeT) : '—',
+        hasBar: !!bar, showBar: variant !== 'a' && !!bar,
+        barLabel: bar ? bar.label : '', barPct: bar ? bar.pct : '0%', barColor: bar ? bar.color : C.dim, barTxt: bar ? bar.txt : '',
+        hasInsp: !!insp, showChips: variant === 'b' && !!insp,
+        insp: insp || { ok: 0, warn: 0, fail: 0, next: '' },
+        warnColor: insp && insp.warn ? C.amber : C.dim, failColor: insp && insp.fail ? C.red : C.dim,
+        hasQuestion: !!n.question, question: n.question || '',
+        showQBox: variant !== 'a' && !!n.question, showQLine: variant === 'a' && !!n.question,
+        hasAge: !!foot, showFoot: variant === 'b' && !!foot, foot,
+        showSummary: !showKids && hasTree, summary,
+        hasKids: kidsList.length > 0, kidsList,
+        hasLines: lines.length > 0, lines,
+        open: go(nodePath)
+      };
+    };
+
+    const F = prep(focus, 0, false, focusPath);
+    F.kidsList = (focus.kids || []).map((k) => prep(k, 1, levels === 'all', focusPath.concat([k.id])));
+    const isEmpty = F.kidsList.length === 0;
+    const emptyTxt = 'No ' + (nouns[focus.role] || 'children') + ' under ' + focus.name + ' right now';
+
+    const LINE = '#5d6180';
+    const flat = [];
+    const walk = (n, depth, p) => {
+      flat.push({ n, depth, p });
+      if (depth === 0 || levels === 'all') (n.kids || []).forEach((k) => walk(k, depth + 1, p.concat([k.id])));
+    };
+    walk(focus, 0, focusPath);
+    const tableRows = flat.map((row, i) => {
+      const nextAt = (lvl) => {
+        for (let j = i + 1; j < flat.length; j++) {
+          if (flat[j].depth < lvl) return false;
+          if (flat[j].depth === lvl) return true;
+        }
+        return false;
+      };
+      const guides = [];
+      for (let k = 1; k < row.depth; k++) {
+        const cont = nextAt(k) ? LINE : 'transparent';
+        guides.push({ top: cont, bottom: cont, horiz: 'transparent' });
+      }
+      if (row.depth > 0) guides.push({ top: LINE, bottom: nextAt(row.depth) ? LINE : 'transparent', horiz: LINE });
+      const n = row.n;
+      const p = prep(n, row.depth, false, row.p);
+      let info = '';
+      if (n.question) info = '? ' + n.question;
+      else if (n.insp) info = 'budget ' + ((sub(n) / n.cap) * 100).toFixed(0) + '% · ◆' + n.insp.ok + ' ▲' + n.insp.warn + ' ✕' + n.insp.fail;
+      else if (n.ctx) info = 'ctx ' + n.ctx + 'k · ' + n.age + (n.retro ? ' · retro ' + n.retro : '');
+      return {
+        guides, glyph: p.glyph, glyphColor: p.glyphColor, role: n.role, roleColor: RC[n.role],
+        hasBadge: p.hasBadge, badge: p.badge, badgeStyle: p.badgeStyle,
+        roleLabel: p.hasBadge ? '' : n.role, nameShown: p.nameShown,
+        name: n.name, nameColor: p.nameColor, weight: n.role === 'chef' || n.role === 'sous' ? 700 : 400,
+        task: n.task || '', title: n.title, statusTxt: p.statusTxt, statusColor: p.statusColor,
+        costTxt: p.costTxt, tokTxt: p.tokTxt, info, infoColor: n.question ? C.red : C.dim, open: p.open
+      };
+    });
+
+    const seg = (opts, cur, key) => opts.map(([v, label]) => ({
+      label, on: v === cur, bg: v === cur ? '#3a3d54' : 'transparent', color: v === cur ? C.cream : C.text,
+      pick: () => this.setState({ [key]: v })
+    }));
+    const crumbs = nodes.map((n, i) => ({
+      sep: i ? '›' : '', label: n.name, color: RC[n.role], go: go(focusPath.slice(0, i + 1))
+    }));
+    const hint = levels === 'all' ? 'click a line to select' : 'one level · ⏎ on a card drills down';
+    // The chef line (all levels): its own glyph, subtree $ and tokens, `● N waiting` below it.
+    const chefWait = waitN(tree) - (tree.state === 'waiting' ? 1 : 0);
+    const chef = {
+      name: tree.name, glyph: G[tree.state], glyphColor: tree.state === 'idle' ? C.green : SC[tree.state],
+      cost: usd(sub(tree)), tok: mt(subTok(tree)),
+      status: chefWait > 0 ? '● ' + chefWait + ' waiting' : tree.status,
+      statusColor: chefWait > 0 ? C.red : (STC[tree.status] || C.dim),
+      open: go(['orcha'])
+    };
+
+    return {
+      allLevels: levels === 'all', oneLevel: levels !== 'all', chef,
+      segLevels: seg([['all', 'all levels'], ['one', 'one level']], levels, 'levels'),
+      segView: seg([['cards', 'cards'], ['table', 'table']], view, 'view'),
+      segVar: seg([['a', 'A outline'], ['b', 'B detailed'], ['c', 'C state']], variant, 'variant'),
+      up: go(focusPath.length > 1 ? focusPath.slice(0, -1) : focusPath),
+      crumbs, hint, F, isEmpty, emptyTxt,
+      isCards: view === 'cards' && !isEmpty, isTable: view === 'table',
+      cols: focus.role === 'chef' ? 4 : 3,
+      tableRows
+    };
+  }
+}
+</script>
+</body>
+</html>

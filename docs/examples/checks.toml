@@ -1,0 +1,43 @@
+# Example `.kitchen/checks.toml` for a tenant (nova-style). Kitchen's bus runs these jobs on
+# their schedules; see docs/superpowers/specs/2026-11-23-kitchen-inspector-design.md.
+# Check it with: kitchen jobs validate --tenant <id>
+#
+# Kind follows the fields: `command` → check (a script, no model); `command` + `skill` or
+# `prompt` → checkup (a script, then a cook reads its envelopes); `skill`/`prompt` only →
+# routine (a cook). Scripts run in the tenant root with KITCHEN_TENANT, KITCHEN_JOB,
+# KITCHEN_RUN, KITCHEN_OUT (the run directory) and KITCHEN_PROD (`read`, only with
+# `prod = "read"`). Add `.kitchen/runs/` to the tenant's .gitignore.
+
+[defaults]
+timeout = "5m"
+ladder = { 1 = "sous", 2 = "escalate", 3 = "page_me" }   # the default when unset
+
+# A check: a script writes envelopes (JSON lines) to $KITCHEN_OUT/envs.jsonl or stdout.
+[[job]]
+id = "server"
+command = ["bash", "scripts/checks/server.sh"]
+schedule = "every 15m"
+severity = "p1"
+ladder = { 1 = "create_task", 2 = "escalate", 3 = "page_me" }
+page_after = "30m"            # an escalation unanswered this long pages too
+
+# A checkup: nova's collector, then a cook with the daily-checkup skill when anything is not
+# PASS. The collector keeps its files in the run directory (CHECKUP_HOME) and prints
+# `envelopes: <path>`, which kitchen reads. Without approved prod access it runs in its
+# no-prod mode (CHECKUP_NO_PROD=1): prod checks come back UNKNOWN.
+[[job]]
+id = "daily-checkup"
+command = ["bash", "-c", '''export CHECKUP_HOME="$KITCHEN_OUT"; [ "$KITCHEN_PROD" = read ] || export CHECKUP_NO_PROD=1; exec bash .claude/skills/daily-checkup/scripts/collect.sh all''']
+skill = "daily-checkup"
+schedule = "0 9 * * *"
+timeout = "15m"
+prod = "read"                 # standing read-only prod access for this job (spec §7)
+accept = { "awin.activity" = "UNKNOWN" }   # the Awin API is 403 on this plan, every day
+# wake = "always"             # hire the cook even when everything passed
+
+# A routine: a cook with a skill, no script.
+[[job]]
+id = "daily-wrap"
+skill = "daily-wrap"
+prompt = "Evening wrap for today."
+schedule = "0 19 * * 1-5"

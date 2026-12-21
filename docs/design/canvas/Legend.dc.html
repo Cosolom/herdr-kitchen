@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — legend</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1000px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; padding: 36px 40px; display: flex; flex-direction: column; gap: 26px">
+
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <span style="color: #ead9a2; font-weight: 700; font-size: 16px">BRIGADE</span>
+    <sc-for list="{{roles}}" as="r" hint-placeholder-count="6">
+      <div style="display: grid; grid-template-columns: 110px 120px minmax(0, 1fr); column-gap: 16px; align-items: baseline; line-height: 1.5">
+        <span style="color: {{r.color}}; font-weight: 700">{{r.id}}</span>
+        <span style="color: #9195ad">{{r.ru}}</span>
+        <span>{{r.desc}}</span>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; gap: 48px">
+    <div style="display: flex; flex-direction: column; gap: 10px; flex: 1">
+      <span style="color: #ead9a2; font-weight: 700; font-size: 16px">AGENT STATE</span>
+      <sc-for list="{{glyphs}}" as="g" hint-placeholder-count="6">
+        <div style="display: flex; gap: 14px; align-items: baseline">
+          <span style="width: 16px; color: {{g.color}}">{{g.glyph}}</span>
+          <span style="width: 90px">{{g.name}}</span>
+          <span style="color: #9195ad">{{g.desc}}</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px; flex: 1">
+      <span style="color: #ead9a2; font-weight: 700; font-size: 16px">TASK STATUS</span>
+      <sc-for list="{{statuses}}" as="s" hint-placeholder-count="7">
+        <div style="display: flex; gap: 14px; align-items: baseline">
+          <span style="width: 110px; color: {{s.color}}">{{s.name}}</span>
+          <span style="color: #9195ad">{{s.desc}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <span style="color: #ead9a2; font-weight: 700; font-size: 16px">TENANT BADGE</span>
+    <div style="display: flex; gap: 18px; flex-wrap: wrap">
+      <sc-for list="{{badges}}" as="b" hint-placeholder-count="8">
+        <span style="display: inline-flex; align-items: center; gap: 8px"><span style="{{b.style}}">{{b.badge}}</span><span style="color: #9195ad">{{b.id}}</span></span>
+      </sc-for>
+    </div>
+    <div style="line-height: 1.6; color: #9195ad">Each tenant has its own three-letter chip on its own color: on its sous’s row and card, on the pass, in history and in the inspector. Set in kitchen.toml: <span style="color: #dcd8c8">badge = "ACM"</span>, <span style="color: #dcd8c8">color = "#f2a65a"</span>. Unset: a code from the id (the first letter and the next consonants: acme → ACM, bot-c → BTC) and a palette color in tenant order.</div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <span style="color: #ead9a2; font-weight: 700; font-size: 16px">BUDGET · RETRO</span>
+    <div style="line-height: 1.6"><span style="color: #a7cf7f">$3.10 / $58.97</span> <span style="color: #9195ad">— own spend / whole subtree (this agent + every child below). Same for tokens: </span><span style="color: #9195ad">1.1M / 14.6M</span></div>
+    <div style="line-height: 1.6"><span style="color: #9195ad">Per-tenant daily cap; at 80% the sous goes amber, at 100% it stops spawning cooks and asks on the pass.</span></div>
+    <div style="line-height: 1.6"><span style="color: #9195ad">Retro: a cook runs /retro before closing when its context reached ≥ 60k tokens (per-tenant setting). Smaller tasks show </span><span>retro skipped</span><span style="color: #9195ad">.</span></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const roles = [
+      { id: 'chef', ru: 'chef', color: '#b4a3f5', desc: 'The main orchestrator. Space orcha. Portfolio, global plans, course checks.' },
+      { id: 'sous', ru: 'sous', color: '#ead9a2', desc: 'The tenant’s orchestrator. One per space. Takes tasks, hires cooks.' },
+      { id: 'cook', ru: 'cook', color: '#7fbbe3', desc: 'An agent for one task. A Herdr tab, its own worktree, a retro before closing.' },
+      { id: 'commis', ru: 'commis', color: '#7fd1c2', desc: 'A cook’s subagent. Only if the task allows it.' },
+      { id: 'inspector', ru: 'inspector', color: '#e3b566', desc: 'A tenant’s scheduled checks and the reactions to them.' },
+      { id: 'the pass', ru: 'the pass', color: '#f07272', desc: 'The queue of questions to you from every agent.' }
+    ];
+    const glyphs = [
+      // Agent states in Herdr's colors: working yellow, blocked red, done teal/blue, idle green.
+      { glyph: '●', color: '#e3b566', name: 'working', desc: 'the agent works (amber, as in Herdr)' },
+      { glyph: '●', color: '#f07272', name: 'waiting', desc: 'waits for an answer; red rises to the sous' },
+      { glyph: '●', color: '#7fbbe3', name: 'unread', desc: 'finished a turn you have not seen (blue, as done in Herdr); goes out when you open its pane in Herdr or its thread on the board (the board focuses the pane in Herdr for a moment so the sidebar clears too)' },
+      { glyph: '○', color: '#a7cf7f', name: 'idle', desc: 'free, or handed the task in and the sous has not accepted it yet (green, as in Herdr)' },
+      { glyph: '✓', color: '#7fbbe3', name: 'done', desc: 'the cook handed the task in (kitchen done) and the sous accepted it (kitchen accept) (blue, as in Herdr)' },
+      { glyph: '✕', color: '#f07272', name: 'failed', desc: 'failed, or a check FAILed' },
+      { glyph: '▲', color: '#e3b566', name: 'warn', desc: 'a check WARN / budget ≥ 80%' }
+    ];
+    const statuses = [
+      { name: 'backlog', color: '#9195ad', desc: 'in the tracker, not planned' },
+      { name: 'scheduled', color: '#ead9a2', desc: 'timed or in the sous’s queue' },
+      { name: 'in progress', color: '#e3b566', desc: 'the cook works' },
+      { name: 'waiting', color: '#f07272', desc: 'waits for you on the pass' },
+      { name: 'done', color: '#7fbbe3', desc: 'done' },
+      { name: 'failed', color: '#f07272', desc: 'did not work, needs a look' },
+      { name: 'canceled', color: '#9195ad', desc: 'cancelled' }
+    ];
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; background: ';
+    const badges = [['acme', 'ACM', '#f2a65a'], ['nova', 'NOV', '#6fb3ff'], ['market', 'MRK', '#f27ea9'], ['bot-b', 'MSB', '#9ad46a'],
+      ['bot-a', 'BTA', '#c58af9'], ['harbor', 'HRB', '#5bc0de'], ['beacon', 'BCN', '#e3d26f'], ['bot-c', 'BTC', '#ff8f70']]
+      .map(([id, badge, color]) => ({ id, badge, style: CHIP + color }));
+    return { roles, glyphs, statuses, badges };
+  }
+}
+</script>
+</body>
+</html>

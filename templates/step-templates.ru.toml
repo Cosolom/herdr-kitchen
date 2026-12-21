@@ -1,0 +1,55 @@
+# Step templates in Russian, for `language = "ru"`; the same as step-templates.en.toml.
+# Appended to kitchen.toml by the setup.
+
+[defaults.step_templates.bugfix]
+when = "ошибка в коде, который уходит в прод"
+steps = [
+  "воспроизвести: красный тест",
+  { title = "исправить", split = true },
+  "зелёный тест",
+  { title = "деплой", required = true },
+  { title = "проверить деплой", required = true },
+  { title = "проверить мониторинг и алерты", required = true },
+  { title = "отметить время, если ведёте учёт", required = true },
+  { title = "закрыть задачу", required = true },
+]
+
+[defaults.step_templates.feature]
+when = "новая функциональность или доработка в коде"
+steps = [
+  "разобрать задачу",
+  { title = "реализовать", split = true },
+  "тесты",
+  { title = "PR и ревью", required = true },
+  { title = "деплой", required = true },
+  { title = "проверить деплой", required = true },
+  { title = "проверить мониторинг и алерты", required = true },
+  { title = "отметить время, если ведёте учёт", required = true },
+  { title = "закрыть задачу", required = true },
+]
+
+[defaults.step_templates.config]
+when = "без кода: настройки, админка, сервисы, контент"
+steps = [
+  { title = "внести изменения", split = true },
+  { title = "проверить результат", required = true },
+  { title = "отметить время, если ведёте учёт", required = true },
+  { title = "закрыть задачу", required = true },
+]
+
+[defaults.step_templates.research]
+when = "исследование, сравнение вариантов, ответ на вопрос"
+steps = [
+  { title = "собрать данные", split = true },
+  "выводы",
+  { title = "отчёт в задаче", required = true },
+  { title = "отметить время, если ведёте учёт", required = true },
+]
+
+[defaults.step_templates.umbrella]
+when = "зонтик: работа разбита на подзадачи в трекере"
+steps = [
+  "план подзадач в трекере",
+  { title = "все подзадачи закрыты", required = true },
+  { title = "закрыть зонтик", required = true },
+]

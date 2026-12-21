@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — cook subtasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="display: flex; align-items: center; gap: 28px; padding: 0 20px; height: 52px; flex-shrink: 0; border-bottom: 1px solid #3a3d54; background: #222433">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <nav style="display: flex; align-self: stretch; border-left: 1px solid #3a3d54">
+      <a href="Subtasks.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2">brigade</a>
+      <a href="Pass.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">the pass <span style="color: #f07272">3</span></a>
+      <a href="History.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">history</a>
+      <a href="Inspector.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">inspector <span style="color: #f07272">1</span></a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; align-items: center; gap: 10px">
+      <span style="color: #9195ad">today</span>
+      <span style="color: #a7cf7f">$156.55</span>
+      <span style="color: #9195ad">of $250</span>
+      <div style="width: 120px; height: 6px; background: #3a3d54; border-radius: 3px">
+        <div style="width: 63%; height: 6px; background: #a7cf7f; border-radius: 3px"></div>
+      </div>
+    </div>
+    <span style="color: #7fbbe3">8 cooks</span>
+    <span style="color: #f07272">● 3 on the pass</span>
+  </div>
+
+  <sc-if value="{{showBrigade}}" hint-placeholder-val="{{true}}">
+    <div style="flex: {{brigadeFlex}}; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; overflow: hidden">
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 220px 120px 170px 150px; column-gap: 16px; align-items: center; height: 26px; flex-shrink: 0; padding: 0 20px; color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">
+        <span>agent · task</span>
+        <span>progress</span>
+        <span>status</span>
+        <span style="text-align: right">$ own / subtree</span>
+        <span style="text-align: right">tok own / subtree</span>
+      </div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
+        <button type="button" onClick="{{r.pick}}" aria-label="Open the thread of {{r.role}} {{r.name}}" style="display: grid; grid-template-columns: minmax(0, 1fr) 220px 120px 170px 150px; column-gap: 16px; align-items: center; height: 26px; flex-shrink: 0; padding: 0 20px; background: {{r.bg}}; border: 0; border-left: 3px solid {{r.mark}}; color: #dcd8c8; font-family: inherit; font-size: 14px; text-align: left; cursor: pointer">
+          <span style="display: flex; align-items: center; gap: 10px; min-width: 0; height: 26px">
+            <span style="display: flex; flex-shrink: 0; height: 26px; margin-right: -6px">
+              <sc-for list="{{r.guides}}" as="g" hint-placeholder-count="0">
+                <span style="width: 24px; height: 26px; display: flex; flex-direction: column">
+                  <span style="height: 13px; margin-left: 10px; box-sizing: border-box; border-left: 1px solid {{g.top}}; border-bottom: 1px solid {{g.horiz}}"></span>
+                  <span style="height: 13px; margin-left: 10px; border-left: 1px solid {{g.bottom}}"></span>
+                </span>
+              </sc-for>
+            </span>
+            <span style="width: 14px; color: {{r.glyphColor}}">{{r.glyph}}</span>
+            <span style="width: 70px; flex-shrink: 0; display: flex; align-items: center; color: {{r.roleColor}}; font-size: 12px"><sc-if value="{{r.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{r.badgeStyle}}">{{r.badge}}</span></sc-if>{{r.roleLabel}}</span>
+            <sc-if value="{{r.hasRef}}" hint-placeholder-val="{{false}}"><span style="flex-shrink: 0; color: {{r.refColor}}">{{r.task}}</span></sc-if>
+            <span style="flex-shrink: 0; color: {{r.nameColor}}; font-weight: {{r.nameWeight}}">{{r.nameShown}}</span>
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
+          </span>
+          <span style="display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden">
+            <sc-if value="{{r.hasSub}}" hint-placeholder-val="{{false}}">
+              <span style="display: flex; align-items: center; gap: 8px; white-space: nowrap">
+                <span style="width: 70px; height: 6px; background: #3a3d54; border-radius: 3px; display: flex">
+                  <span style="width: {{r.subPct}}; height: 6px; background: {{r.subColor}}; border-radius: 3px"></span>
+                </span>
+                <span style="color: {{r.subColor}}; font-size: 12px">{{r.subText}}</span>
+                <span style="color: #e3b566; font-size: 12px">{{r.subSkip}}</span>
+              </span>
+            </sc-if>
+          </span>
+          <span style="color: {{r.statusColor}}">{{r.status}}</span>
+          <span style="color: #a7cf7f; text-align: right">{{r.cost}}</span>
+          <span style="color: #9195ad; text-align: right">{{r.tok}}</span>
+        </button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <div style="flex: {{threadFlex}}; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #3a3d54; background: #1f2030">
+    <div style="display: flex; align-items: center; gap: 12px; height: 38px; flex-shrink: 0; padding: 0 20px; background: #222433; border-bottom: 1px solid #3a3d54">
+      <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">thread</span>
+      <span style="color: {{T.glyphColor}}">{{T.glyph}}</span>
+      <sc-if value="{{T.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{T.badgeStyle}}">{{T.badge}}</span></sc-if>
+      <span style="color: {{T.roleColor}}; font-size: 12px">{{T.role}}</span>
+      <span style="font-weight: 700; color: {{T.nameColor}}">{{T.name}}</span>
+      <span style="color: #9195ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0">{{T.sub}}</span>
+      <span style="flex-grow: 1"></span>
+      <span style="color: #9195ad; font-size: 12px; white-space: nowrap">{{T.meta}}</span>
+      <div role="group" aria-label="Thread size" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden; flex-shrink: 0">
+        <sc-for list="{{sizes}}" as="s" hint-placeholder-count="3">
+          <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 26px; padding: 0 10px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+        </sc-for>
+      </div>
+      <button type="button" style="height: 26px; padding: 0 10px; background: transparent; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 12px; cursor: pointer; flex-shrink: 0">⏎ open in herdr</button>
+    </div>
+
+    <sc-if value="{{showBody}}" hint-placeholder-val="{{true}}">
+      <div style="flex: 1; min-height: 0; display: flex">
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 20px; overflow: hidden">
+          <sc-for list="{{msgs}}" as="m" hint-placeholder-count="8">
+            <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 52px; column-gap: 14px; align-items: baseline; line-height: 1.5">
+              <span style="color: {{m.whoColor}}; font-size: 12px; text-align: right; white-space: nowrap">{{m.who}}</span>
+              <span style="color: {{m.color}}; font-size: {{m.size}}; background: {{m.bg}}; border-radius: 4px; padding: {{m.pad}}; white-space: pre-line">{{m.text}}</span>
+              <span style="color: #5d6180; font-size: 11px; text-align: right">{{m.at}}</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{T.working}}" hint-placeholder-val="{{false}}">
+            <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr); column-gap: 14px; line-height: 1.5">
+              <span></span>
+              <span style="color: #e3b566; font-size: 12px">● working · {{T.live}}</span>
+            </div>
+          </sc-if>
+        </div>
+
+        <sc-if value="{{side.show}}" hint-placeholder-val="{{true}}">
+          <div style="width: {{side.width}}; flex-shrink: 0; border-left: 1px solid #3a3d54; display: flex; flex-direction: column; overflow: hidden">
+            <div style="display: flex; align-items: center; gap: 0; height: 34px; flex-shrink: 0; padding: 0 16px 0 0; border-bottom: 1px solid #3a3d54; font-size: 12px">
+              <div role="tablist" aria-label="Right panel" style="display: flex; align-self: stretch">
+                <sc-for list="{{side.tabs}}" as="t" hint-placeholder-count="2">
+                  <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-right: 1px solid #3a3d54; background: {{t.bg}}; box-shadow: {{t.line}}; color: {{t.color}}; font-family: inherit; font-size: 12px; cursor: pointer">
+                    <span style="color: {{t.dotColor}}">{{t.dot}}</span>
+                    <span>{{t.label}}</span>
+                    <span style="color: {{t.countColor}}">{{t.count}}</span>
+                  </button>
+                </sc-for>
+              </div>
+              <span style="flex-grow: 1"></span>
+              <span style="color: #5d6180">{{side.hint}}</span>
+            </div>
+
+            <sc-if value="{{side.isQuestion}}" hint-placeholder-val="{{false}}">
+              <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: hidden">
+                <div style="display: flex; align-items: center; gap: 8px; font-size: 12px">
+                  <span style="color: #f07272">● waiting for you</span>
+                  <span style="flex-grow: 1"></span>
+                  <a href="Pass.dc.html" style="font-size: 12px">on the pass #1 ›</a>
+                </div>
+                <div style="border: 1px solid #f07272; border-radius: 6px; padding: 10px 12px; background: #2a2c3d; font-size: 13px; line-height: 1.45; color: #ead9a2">{{T.question}}</div>
+                <div style="background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; padding: 8px 12px; font-size: 12px; line-height: 1.55; color: #b9b6a8; white-space: pre-line">{{T.screen}}</div>
+                <sc-for list="{{T.opts}}" as="o" hint-placeholder-count="3">
+                  <button type="button" style="display: flex; gap: 12px; align-items: center; text-align: left; min-height: 34px; padding: 0 12px; background: #24263a; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 13px; cursor: pointer">
+                    <span style="color: #ead9a2">{{o.key}}</span>
+                    <span>{{o.label}}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{side.isTasks}}" hint-placeholder-val="{{true}}">
+              <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 16px 8px; gap: 8px; overflow: hidden">
+                <div style="display: flex; align-items: center; gap: 12px; font-size: 12px">
+                  <span style="color: #9195ad">{{S.root}}</span>
+                  <span style="width: 140px; height: 6px; background: #3a3d54; border-radius: 3px; display: flex">
+                    <span style="width: {{S.pct}}; height: 6px; background: #a7cf7f; border-radius: 3px"></span>
+                  </span>
+                  <span style="color: #a7cf7f">{{S.done}}</span>
+                  <span style="color: #9195ad">{{S.spent}}</span>
+                  <span style="flex-grow: 1"></span>
+                  <span style="color: #5d6180">{{S.source}}</span>
+                </div>
+                <div style="display: grid; grid-template-columns: 30px 82px minmax(0, 1fr) 96px 62px 50px; column-gap: 10px; align-items: center; height: 22px; color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid #3a3d54">
+                  <span></span>
+                  <span>id</span>
+                  <span>subtask</span>
+                  <span>status</span>
+                  <span style="text-align: right">spent</span>
+                  <span style="text-align: right">closed</span>
+                </div>
+                <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden">
+                  <sc-for list="{{S.items}}" as="s" hint-placeholder-count="12">
+                    <div style="display: grid; grid-template-columns: 30px 82px minmax(0, 1fr) 96px 62px 50px; column-gap: 10px; align-items: center; min-height: 25px; font-size: 13px; border-bottom: 1px solid {{s.rule}}">
+                      <span style="color: {{s.color}}">{{s.box}}</span>
+                      <span style="color: {{s.idColor}}">{{s.id}}</span>
+                      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{s.titleColor}}"><span style="color: #5d6180">{{s.path}}</span>{{s.title}}</span>
+                      <span style="color: {{s.color}}; font-size: 12px">{{s.status}}</span>
+                      <span style="color: #9195ad; font-size: 12px; text-align: right">{{s.spent}}</span>
+                      <span style="color: #9195ad; font-size: 12px; text-align: right">{{s.closed}}</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <div style="display: flex; gap: 16px; font-size: 11px; color: #5d6180">
+                  <span>open first · closed below</span>
+                  <span>nested subtasks flattened, parents dim</span>
+                  <span style="flex-grow: 1"></span>
+                  <span>click a row: open in youtrack</span>
+                </div>
+              </div>
+            </sc-if>
+
+            <!-- Steps (2026-12-10): a task without tracker subtasks shows its steps: the
+                 template the sous picked at hire (or the cook switched to, with a reason),
+                 the cook's own steps, `!` on a required one. `kitchen done` waits for every
+                 required step to be done or skipped with a reason. -->
+            <sc-if value="{{side.isSteps}}" hint-placeholder-val="{{false}}">
+              <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 16px 8px; gap: 8px; overflow: hidden">
+                <div style="display: flex; align-items: center; gap: 12px; font-size: 12px">
+                  <span style="color: #9195ad">template</span>
+                  <span style="color: #ead9a2">{{P.template}}</span>
+                  <span style="width: 140px; height: 6px; background: #3a3d54; border-radius: 3px; display: flex">
+                    <span style="width: {{P.pct}}; height: 6px; background: {{P.barColor}}; border-radius: 3px"></span>
+                  </span>
+                  <span style="color: {{P.barColor}}">{{P.done}}</span>
+                  <span style="color: #e3b566">{{P.skipped}}</span>
+                </div>
+                <div style="color: #9195ad; font-size: 12px">{{P.when}}</div>
+                <sc-if value="{{P.switched}}" hint-placeholder-val="{{false}}">
+                  <div style="border: 1px solid #5a5032; background: #26251f; border-radius: 6px; padding: 6px 10px; font-size: 12px; line-height: 1.5; color: #ead9a2">↻ {{P.switchText}}</div>
+                </sc-if>
+                <div style="display: grid; grid-template-columns: 30px 26px minmax(0, 1fr) 96px; column-gap: 10px; align-items: center; height: 22px; color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid #3a3d54">
+                  <span></span>
+                  <span>#</span>
+                  <span>step</span>
+                  <span>state</span>
+                </div>
+                <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden">
+                  <sc-for list="{{P.items}}" as="s" hint-placeholder-count="8">
+                    <div style="display: grid; grid-template-columns: 30px 26px minmax(0, 1fr) 96px; column-gap: 10px; align-items: baseline; padding: 3px 0; font-size: 13px">
+                      <span style="color: {{s.color}}">{{s.box}}</span>
+                      <span style="color: #5d6180">{{s.n}}</span>
+                      <span style="display: flex; flex-direction: column; min-width: 0">
+                        <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{s.titleColor}}"><span style="color: #5d6180">{{s.guide}}</span>{{s.title}}<span style="color: #f07272">{{s.req}}</span><span style="color: #5d6180">{{s.own}}</span><span style="color: #e3b566">{{s.split}}</span></span>
+                        <sc-if value="{{s.hasWhy}}" hint-placeholder-val="{{false}}"><span style="color: #e3b566; font-size: 12px">why: {{s.why}}</span></sc-if>
+                        <sc-if value="{{s.hasHint}}" hint-placeholder-val="{{false}}"><span style="color: #e3b566; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.hint}}</span></sc-if>
+                      </span>
+                      <span style="color: {{s.color}}; font-size: 12px">{{s.state}}</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <div style="display: flex; gap: 16px; font-size: 11px; color: #5d6180">
+                  <span><span style="color: #f07272">!</span> required · done waits for it</span>
+                  <span>· own: the cook's step</span>
+                  <span><span style="color: #e3b566">⇣</span> split before it starts</span>
+                  <span style="flex-grow: 1"></span>
+                  <span>kitchen steps split N "…" "…" · done N · skip N --why</span>
+                </div>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 20px 12px; flex-shrink: 0; border-top: 1px solid #3a3d54">
+        <label for="thread-input" style="color: #9195ad; font-size: 12px; white-space: nowrap">to {{T.role}} {{T.name}}</label>
+        <input id="thread-input" type="text" placeholder="{{T.placeholder}}" style="flex: 1; min-width: 0; height: 38px; box-sizing: border-box; padding: 0 14px; background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 14px">
+        <button type="button" style="height: 38px; padding: 0 18px; background: #ead9a2; color: #1b1c26; border: 0; border-radius: 6px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">Send</button>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; flex-shrink: 0; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px">
+    <span><span style="color: #ead9a2">↑↓←→</span> pick agent</span>
+    <span><span style="color: #ead9a2">i</span> write to agent</span>
+    <span><span style="color: #ead9a2">s</span> side: question / tasks / steps</span>
+    <span><span style="color: #ead9a2">t</span> thread size</span>
+    <span><span style="color: #ead9a2">PgUp PgDn</span> scroll thread</span>
+    <span><span style="color: #ead9a2">esc</span> back to brigade</span>
+    <span><span style="color: #ead9a2">F1</span> keys</span>
+    <span style="flex-grow: 1"></span>
+    <span>space orcha · herdr plugin kitchen v0.3</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["seo","bounty","amazon","listly","security","geo"],"default":"seo"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const sel = st.sel || this.props.selected || 'seo';
+    const size = st.size || 'half';
+    const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', green: '#a7cf7f', dim: '#9195ad', cream: '#ead9a2', violet: '#b4a3f5', teal: '#7fd1c2', text: '#dcd8c8', faint: '#5d6180' };
+    const G = { working: ['●', C.amber], waiting: ['●', C.red], idle: ['○', C.green], done: ['✓', C.blue] };
+    const ST = { 'in progress': C.amber, waiting: C.red, done: C.blue, scheduled: C.cream, backlog: C.dim };
+    const RC = { chef: C.violet, sous: C.cream, cook: C.blue, commis: C.teal };
+    const BD = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'], 'bot-b': ['MSB', '#9ad46a'] };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; flex-shrink: 0; background: ';
+
+    // Subtask states, each with its own box glyph so state never relies on hue alone.
+    // The tenant's script maps tracker states onto these five.
+    const SS = {
+      done: ['[x]', C.green, 'done'],
+      'in progress': ['[~]', C.blue, 'in progress'],
+      review: ['[?]', C.amber, 'review'],
+      blocked: ['[!]', C.red, 'blocked'],
+      open: ['[ ]', C.dim, 'open']
+    };
+    // A flat list from the tenant's subtasks script: [id, parent chain, title, state, spent, closed].
+    // Nested subtasks keep their parents as a dim prefix.
+    const SUBTASKS = {
+      seo: {
+        root: 'HRB-705', source: 'youtrack · 2 min ago',
+        items: [
+          ['HRB-706', [], 'Audit of current pages', 'done', '3h 10m', '11-18'],
+          ['HRB-707', [], 'Semantic core', 'done', '5h 40m', '11-19'],
+          ['HRB-731', ['HRB-707'], 'City clusters', 'done', '2h 05m', '11-19'],
+          ['HRB-732', ['HRB-707'], '«Temporary number» clusters', 'done', '1h 30m', '11-20'],
+          ['HRB-708', [], 'meta title / description', 'done', '2h 20m', '11-21'],
+          ['HRB-709', [], 'schema.org Product on landing pages', 'done', '1h 45m', '11-22'],
+          ['HRB-710', [], 'Internal links', 'in progress', '3h 05m', ''],
+          ['HRB-733', ['HRB-710'], 'Country hubs → cities', 'done', '1h 15m', '11-24'],
+          ['HRB-734', ['HRB-710'], 'Blog → landing pages', 'in progress', '0h 40m', ''],
+          ['HRB-711', [], 'Article: virtual numbers', 'review', '4h 20m', ''],
+          ['HRB-735', ['HRB-711'], 'Illustrations for the article', 'open', '', ''],
+          ['HRB-737', ['HRB-711', 'HRB-735'], 'Call flow', 'blocked', '0h 25m', '']
+        ]
+      },
+      security: {
+        root: 'ACME-2786', source: 'youtrack · 5 min ago',
+        items: [
+          ['ACME-2787', [], '7 days of access.log', 'done', '0h 50m', '11-26'],
+          ['ACME-2788', [], 'Block in the Cloudflare WAF', 'blocked', '', ''],
+          ['ACME-2789', [], 'the fail2ban jail drupal-auth', 'open', '', ''],
+          ['ACME-2790', ['ACME-2789'], 'An alert on a /user/login spike', 'open', '', '']
+        ]
+      }
+    };
+    // Steps (2026-12-10) of a task without tracker subtasks: the template's steps (required
+    // ones marked) plus the cook's own. [title, required, state, why, own, group, split].
+    // Split steps (2026-12-16): a template step marked `split = true` (the work itself: "fix",
+    // "make the changes") cannot be started or marked done until the cook splits it into its
+    // own concrete steps (`kitchen steps split N "a" "b" ...`); they take its place under its
+    // title (`group`), and progress counts them, not the template's one line.
+    const STEPS = {
+      bounty: {
+        template: 'bugfix', when: 'a bug in code that ships to prod',
+        items: [
+          ['reproduce report #44', false, 'done', '', true],
+          ['red test', false, 'done', '', false],
+          ['guard a null shipment in the label job', false, 'done', '', true, 'fix'],
+          ['retry the carrier call in the queue', false, 'in progress', '', true, 'fix'],
+          ['migrate the 312 stuck rows', false, 'open', '', true, 'fix'],
+          ['green test', false, 'open', '', false],
+          ['deploy', true, 'open', '', false],
+          ['check the deploy', true, 'open', '', false],
+          ['Sentry and alerts', true, 'open', '', false],
+          ['log hours', true, 'open', '', false],
+          ['close the task', true, 'open', '', false]
+        ]
+      },
+      listly: {
+        template: 'config', when: 'no code: settings, admin, services, content',
+        items: [
+          ['make the changes', false, 'open', '', false, '', true],
+          ['check the result', true, 'open', '', false],
+          ['log hours', true, 'open', '', false],
+          ['close the task', true, 'open', '', false]
+        ]
+      },
+      amazon: {
+        template: 'listing', when: 'marketplace listings, no code',
+        switched: 'bugfix → listing, by the cook: "no code change: Seller Central only"',
+        items: [
+          ['check the SKUs', false, 'done', '', false],
+          ['fix the attributes', false, 'done', '', false],
+          ['UPC for 4 SKUs', true, 'in progress', '', false],
+          ['activate', true, 'open', '', false],
+          ['Sentry and alerts', true, 'skipped', 'nothing deployed, nothing reaches Sentry', false],
+          ['log hours', true, 'done', '', false],
+          ['close the task', true, 'open', '', false]
+        ]
+      }
+    };
+    // Progress on a row: tracker subtasks when the script returned any, else the steps
+    // (done + skipped of all).
+    const progress = (key) => {
+      const s = SUBTASKS[key];
+      if (s) {
+        const done = s.items.filter((x) => x[3] === 'done').length;
+        return { done, skipped: 0, total: s.items.length, pct: Math.round((100 * done) / s.items.length) + '%' };
+      }
+      const p = STEPS[key];
+      if (!p) return null;
+      const done = p.items.filter((x) => x[2] === 'done').length;
+      const skipped = p.items.filter((x) => x[2] === 'skipped').length;
+      return { done, skipped, total: p.items.length, pct: Math.round((100 * (done + skipped)) / p.items.length) + '%' };
+    };
+    // A cook's name is `<ref> <short>` (2026-12-10); kitchen composes it from --ref / --short.
+    const SHORT = { security: 'brute-force-logs', bounty: 'bounty-44-repro', ups: 'ups-rates', geo: 'ai-traffic',
+      seo: 'seo-virtual-numbers', amazon: 'amazon-listings', listly: 'price-import' };
+
+    const list = [
+      [0, 'working', 'chef', 'orcha', '', 'Portfolio: the week’s course check', 'in progress', '$1.23 / $156.55', '0.4M / 31.2M'],
+      [1, 'waiting', 'sous', 'acme', '', '1 question on the pass · 3 cooks', 'waiting', '$3.10 / $58.97', '1.1M / 14.6M'],
+      [2, 'waiting', 'cook', 'security', 'ACME-2786', 'Password guessing traces in access.log', 'waiting', '$27.65 / $29.75', '3.9M / 4.3M'],
+      [3, 'working', 'commis', 'log-scan', '', '7 days of access.log', 'in progress', '$2.10', '0.4M'],
+      [2, 'working', 'cook', 'bounty', 'ACME-2771', 'Bounty: report #44, reproduce', 'in progress', '$22.89', '3.1M'],
+      [2, 'done', 'cook', 'ups', 'ACME-2790', 'UPS: rate update · retro ✓', 'done', '$3.23', '0.5M'],
+      [1, 'working', 'sous', 'nova', '', '2 cooks', 'in progress', '$2.40 / $34.93', '0.8M / 6.1M'],
+      [2, 'working', 'cook', 'geo', 'HRB-712', 'GEO: traffic from AI answers', 'in progress', '$31.50', '4.6M'],
+      [2, 'working', 'cook', 'seo', 'HRB-705', 'SEO: virtual numbers (umbrella)', 'in progress', '$18.40', '2.7M'],
+      [1, 'waiting', 'sous', 'market', '', '1 question on the pass · 1 cook', 'waiting', '$0.80 / $43.93', '0.3M / 6.8M'],
+      [2, 'waiting', 'cook', 'amazon', 'MRK-118', 'Amazon: activating listings', 'waiting', '$43.13', '6.5M'],
+      [1, 'working', 'sous', 'bot-b', '', '1 cook', 'in progress', '$1.10 / $6.89', '0.2M / 1.1M'],
+      [2, 'working', 'cook', 'listly', 'MB-3', 'Listly: price import', 'in progress', '$5.79', '0.9M']
+    ];
+    const LINE = '#5d6180';
+    const rows = list.map(([depth, state, role, name, task, title, status, cost, tok], i) => {
+      const nextAt = (lvl) => {
+        for (let j = i + 1; j < list.length; j++) {
+          if (list[j][0] < lvl) return false;
+          if (list[j][0] === lvl) return true;
+        }
+        return false;
+      };
+      const guides = [];
+      for (let k = 1; k < depth; k++) {
+        const cont = nextAt(k) ? LINE : 'transparent';
+        guides.push({ top: cont, bottom: cont, horiz: 'transparent' });
+      }
+      if (depth > 0) guides.push({ top: LINE, bottom: nextAt(depth) ? LINE : 'transparent', horiz: LINE });
+      const on = name === sel;
+      const bd = role === 'sous' ? BD[name] : null;
+      const p = role === 'cook' ? progress(name) : null;
+      return {
+        guides, glyph: G[state][0], glyphColor: G[state][1], role, roleColor: RC[role],
+        hasBadge: !!bd, badge: bd ? bd[0] : '', badgeStyle: bd ? CHIP + bd[1] : '',
+        // One sous per tenant: its row shows only the tenant's chip, in the role column (2026-12-06).
+        roleLabel: role === 'sous' ? '' : role,
+        nameShown: role === 'sous' ? '' : (SHORT[name] || name),
+        name, nameColor: role === 'chef' || role === 'sous' ? C.cream : role === 'cook' ? C.blue : C.text, nameWeight: role === 'chef' || role === 'sous' ? 700 : 400,
+        task, hasRef: !!task, refColor: state === 'working' || state === 'waiting' ? G[state][1] : C.dim,
+        title, status, statusColor: ST[status] || C.dim, cost, tok,
+        hasSub: !!p, subPct: p ? p.pct : '0%', subText: p ? (p.done + p.skipped) + '/' + p.total : '',
+        subSkip: p && p.skipped ? '·' + p.skipped + ' skip' : '',
+        subColor: p && p.done + p.skipped === p.total ? C.green : C.text,
+        bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent',
+        pick: () => this.setState({ sel: name, side: null })
+      };
+    });
+
+    const you = (text, at) => ({ who: 'you', whoColor: C.cream, text, at, color: C.text, size: '14px', bg: '#2a2c3d', pad: '4px 10px' });
+    const from = (who, color, text, at) => ({ who, whoColor: color, text, at, color: C.text, size: '14px', bg: '#24263a', pad: '4px 10px' });
+    const say = (who, color, text, at) => ({ who, whoColor: color, text, at, color: C.text, size: '14px', bg: 'transparent', pad: '0' });
+    const tool = (text, at) => ({ who: 'tool', whoColor: '#5d6180', text, at, color: C.dim, size: '12px', bg: 'transparent', pad: '0' });
+
+    const threads = {
+      seo: {
+        role: 'cook', name: 'seo', tenant: 'nova', state: 'working',
+        sub: 'HRB-705 · SEO: virtual numbers (umbrella)', meta: '$18.40 · ctx 96k / 200k · 3h 02m',
+        placeholder: 'For example: finish internal links today, leave CWV for tomorrow',
+        live: 'Edit · content/blog/virtual-numbers.md',
+        msgs: [
+          from('sous nova', C.cream, 'Brief HRB-705: the SEO umbrella on virtual numbers. Work through the subtasks in YouTrack, close them one by one, change the status there.', '09:10'),
+          say('seo', C.blue, 'On it. Audit, core, meta and schema.org were closed earlier. Today: internal links, HRB-710.', '09:12'),
+          tool('Bash · youtrack issue HRB-733 --state Done', '10:48'),
+          say('seo', C.blue, 'Country hubs → cities done (HRB-733). Next: blog → landing pages (HRB-734).', '10:49'),
+          tool('Grep · "virtual" content/blog → 14 files', '11:05'),
+          say('seo', C.blue, 'HRB-737 (illustrations) is blocked: waiting for the call flow from the designer.', '11:40'),
+          tool('Edit · content/blog/virtual-numbers.md', '12:02')
+        ]
+      },
+      security: {
+        role: 'cook', name: 'security', tenant: 'acme', state: 'waiting',
+        sub: 'ACME-2786 · Password guessing traces in access.log', meta: '$27.65 · ctx 112k / 200k · 1h 12m',
+        placeholder: 'For example: block it and add the fail2ban jail drupal-auth',
+        question: '3 IPs (203.0.113.x) are guessing passwords on /user/login: 1 240 attempts in 2 hours, no successful logins. Block them in the Cloudflare WAF?',
+        screen: '› drupal watchdog: 0 successful logins\n› fail2ban: jail drupal-auth is not set up\n● waiting for an answer: block in the WAF?',
+        opts: [{ key: '1', label: 'Yes, block the 3 IPs in the WAF' }, { key: '2', label: 'Only a rate limit on /user/login' }, { key: '3', label: 'No, watch for a day' }],
+        msgs: [
+          from('sous acme', C.cream, 'Brief ACME-2786: find password-guessing traces in 7 days of access.log. If confirmed, propose a block. Do not touch the prod config without asking.', '11:48'),
+          say('security', C.blue, 'On it. First 7 days of logs and fail2ban.', '11:49'),
+          tool('Task · commis log-scan: 7 days of access.log', '11:52'),
+          say('security', C.blue, '3 IPs (203.0.113.x) make 1 240 attempts in 2 hours. The fail2ban jail drupal-auth is not set up.', '12:20'),
+          you('check whether they logged in successfully in 30 days', '12:31'),
+          tool('Bash · drush watchdog:show --type=user --count=500 → 0 rows', '12:33'),
+          say('security', C.blue, 'No successful logins from these IPs in 30 days. I propose blocking them in the WAF; waiting for a decision.', '12:54')
+        ]
+      },
+      geo: {
+        role: 'cook', name: 'geo', tenant: 'nova', state: 'working',
+        sub: 'HRB-712 · GEO: traffic from AI answers', meta: '$31.50 · ctx 141k / 200k · 2h 37m',
+        placeholder: 'For example: add a comparison with last month to the report',
+        live: 'WebFetch · perplexity.ai/search?q=virtual+phone+numbers',
+        msgs: [
+          from('sous nova', C.cream, 'Brief HRB-712: estimate October’s traffic from AI answers (ChatGPT, Perplexity, Gemini) and what to improve in llms.txt.', '10:31'),
+          say('geo', C.blue, 'Starting with GA4: sources with referrer chat.openai.com, perplexity.ai, gemini.google.com.', '10:33'),
+          tool('Bash · ga4 report --dim source --from 2026-10-01 --to 2026-10-31', '10:36'),
+          say('geo', C.blue, 'October: 1 840 sessions from AI answers (+64% on September), 71% Perplexity.', '11:12'),
+          say('geo', C.blue, 'Checking which pages Perplexity cites for our queries.', '12:58')
+        ]
+      }
+    };
+    const fallback = (r) => ({
+      role: r.role, name: r.name, tenant: '', state: 'idle', sub: r.title, meta: r.cost, placeholder: 'A message to the agent',
+      msgs: [tool('the thread appears once the agent has a Claude session', '')]
+    });
+    const selRow = rows.find((r) => r.name === sel) || rows[0];
+    const raw = threads[sel] || fallback(selRow);
+    const tb = raw.tenant ? BD[raw.tenant] : BD[raw.name];
+    const T = {
+      ...raw,
+      // The thread header names the cook as the board does: `<ref> <short>`.
+      name: raw.role === 'cook' ? selRow.task + ' ' + selRow.nameShown : raw.name,
+      sub: raw.role === 'cook' ? selRow.title : raw.sub,
+      glyph: G[raw.state][0], glyphColor: G[raw.state][1], roleColor: RC[raw.role],
+      nameColor: raw.role === 'chef' || raw.role === 'sous' ? C.cream : C.text,
+      hasBadge: !!tb, badge: tb ? tb[0] : '', badgeStyle: tb ? CHIP + tb[1] : '',
+      waiting: raw.state === 'waiting', working: raw.state === 'working',
+      question: raw.question || '', screen: raw.screen || '', opts: raw.opts || [], live: raw.live || ''
+    };
+
+    // The right panel: a question tab while the agent waits, a tasks tab when its task has
+    // subtasks. A waiting agent opens on the question; otherwise on the tasks.
+    const subs = SUBTASKS[sel];
+    const steps = subs ? null : STEPS[sel];
+    const p = progress(sel);
+    const tabsAvail = [];
+    if (T.waiting) tabsAvail.push('question');
+    if (subs) tabsAvail.push('tasks');
+    if (steps) tabsAvail.push('steps');
+    const view = tabsAvail.includes(st.side) ? st.side : tabsAvail[0];
+    const tabs = tabsAvail.map((v) => {
+      const on = v === view;
+      const q = v === 'question';
+      return {
+        label: v, on,
+        dot: q ? '●' : '', dotColor: C.red,
+        count: q ? '' : (p.done + p.skipped) + '/' + p.total, countColor: on ? C.green : C.dim,
+        bg: on ? '#2f3247' : 'transparent', color: on ? C.cream : C.dim,
+        line: on ? 'inset 0 -2px 0 #ead9a2' : 'none',
+        pick: () => this.setState({ side: v })
+      };
+    });
+    const order = { 'in progress': 0, blocked: 1, review: 2, open: 3, done: 4 };
+    const S = subs ? {
+      root: subs.root, source: subs.source, pct: p.pct,
+      done: p.done + ' of ' + p.total + ' closed',
+      spent: subs.items.reduce((m, x) => {
+        const mm = /(\d+)h (\d+)m/.exec(x[4]);
+        return mm ? m + 60 * +mm[1] + +mm[2] : m;
+      }, 0),
+      items: subs.items
+        .map((x, i) => [x, i])
+        .sort((a, b) => (order[a[0][3]] - order[b[0][3]]) || (a[1] - b[1]))
+        .map(([[id, path, title, state, spent, closed]], i, all) => {
+          const s = SS[state];
+          const isDone = state === 'done';
+          const nextDone = all[i + 1] && all[i + 1][0][3] === 'done';
+          return {
+            id, title, box: s[0], color: s[1], status: s[2],
+            path: path.length ? path.join(' › ') + ' › ' : '',
+            idColor: isDone ? C.faint : C.dim, titleColor: isDone ? C.dim : C.text,
+            spent: spent || '—', closed: closed || '',
+            rule: !isDone && nextDone ? '#3a3d54' : 'transparent'
+          };
+        })
+    } : { root: '', source: '', pct: '0%', done: '', spent: '', items: [] };
+    if (subs) S.spent = Math.floor(S.spent / 60) + 'h ' + String(S.spent % 60).padStart(2, '0') + 'm spent';
+
+    // Step states, each with its own box glyph.
+    const PS = { done: ['[x]', C.green], 'in progress': ['[~]', C.amber], open: ['[ ]', C.dim], skipped: ['[-]', C.amber] };
+    const P = steps ? {
+      template: steps.template, when: steps.when, pct: p.pct,
+      barColor: p.done + p.skipped === p.total ? C.green : C.text,
+      done: (p.done + p.skipped) + ' of ' + p.total,
+      skipped: p.skipped ? p.skipped + ' skipped' : '',
+      switched: !!steps.switched, switchText: steps.switched || '',
+      // A split step's own steps sit under an unnumbered line with its title; the numbers stay
+      // flat, as `kitchen steps done N` takes them.
+      items: steps.items.flatMap(([title, req, state, why, own, group, split], i, all) => {
+        const g = group || '';
+        const first = g && (i === 0 || (all[i - 1][5] || '') !== g);
+        const last = g && (i === all.length - 1 || (all[i + 1][5] || '') !== g);
+        const out = [];
+        if (first) {
+          const mine = all.filter((x) => (x[5] || '') === g);
+          const fin = mine.filter((x) => x[2] === 'done' || x[2] === 'skipped').length;
+          const st = fin === mine.length ? 'done' : mine.some((x) => x[2] !== 'open') ? 'in progress' : 'open';
+          out.push({
+            n: '', guide: '', title: g, req: '', own: '', split: '',
+            box: '▾', color: PS[st][1], state: fin + ' of ' + mine.length,
+            titleColor: C.cream, hasWhy: false, why: '', hasHint: false, hint: ''
+          });
+        }
+        out.push({
+          n: String(i + 1), guide: g ? (last ? '└ ' : '├ ') : '', title,
+          req: req ? ' !' : '', own: own && !g ? ' · own' : '', split: split ? '  ⇣ split' : '',
+          box: PS[state][0], color: PS[state][1], state,
+          titleColor: state === 'done' ? C.dim : C.text,
+          hasWhy: !!why, why,
+          hasHint: !!split, hint: split ? 'split it before you start: kitchen steps split ' + (i + 1) + ' "…" "…"' : ''
+        });
+        return out;
+      })
+    } : { template: '', when: '', pct: '0%', barColor: C.text, done: '', skipped: '', switched: false, switchText: '', items: [] };
+
+    const side = {
+      show: tabsAvail.length > 0,
+      width: view === 'tasks' ? '640px' : view === 'steps' ? '560px' : '470px',
+      tabs, isQuestion: view === 'question', isTasks: view === 'tasks', isSteps: view === 'steps',
+      hint: tabsAvail.length > 1 ? 's switches' : ''
+    };
+    const sizes = [['hide', 'hide'], ['half', 'half'], ['full', 'full']].map(([v, label]) => ({
+      label, on: v === size, bg: v === size ? '#3a3d54' : 'transparent', color: v === size ? C.cream : C.text,
+      pick: () => this.setState({ size: v })
+    }));
+    return {
+      rows, T, S, P, side, msgs: raw.msgs, sizes,
+      showBrigade: size !== 'full', showBody: size !== 'hide',
+      brigadeFlex: size === 'hide' ? '1' : '0 0 400px', threadFlex: size === 'hide' ? '0 0 38px' : '1'
+    };
+  }
+}
+</script>
+</body>
+</html>

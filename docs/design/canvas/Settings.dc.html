@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — board settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column; position: relative">
+
+  <div style="display: flex; align-items: center; gap: 14px; padding: 0 20px; height: 52px; flex-shrink: 0; border-bottom: 1px solid #3a3d54; background: #222433; opacity: 0.4">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <span style="padding: 0 12px; color: #ead9a2">brigade</span>
+    <span style="color: #9195ad">the pass</span>
+    <span style="color: #9195ad">history</span>
+    <span style="color: #9195ad">inspector</span>
+  </div>
+  <div style="flex: 1; padding: 20px; color: #9195ad; opacity: 0.25; line-height: 2">
+    <div>● orcha │ ● ACM  ● NOV  ● MRK  ● MSB  ○ BTA  ✓ HRB  ✓ BCN  ✓ BTC</div>
+    <div>● ACM 3 cooks</div>
+    <div>  ├ ● ACME-2786 brute-force-logs  Password guessing traces in access.log</div>
+    <div>  ├ ● ACME-2771 bounty-44-repro  Bounty: report #44, reproduce</div>
+    <div>  └ ▲ inspector  14 ok · 1 warn · 0 fail · next 14:00</div>
+  </div>
+
+  <!-- Board settings (2026-12-14): `,` opens it over any tab, esc closes without saving, ⏎
+       saves to .state/tui.toml (`tenant_style`, `cols`, `tenant_order`), like the other toggles.
+       The order holds in the brigade (tree, one level, strip, cards); the pass keeps its
+       priority. A tenant missing from `tenant_order` (new in kitchen.toml) goes last. -->
+  <div style="position: absolute; left: 400px; top: 110px; width: 640px; box-sizing: border-box; background: #222433; border: 1px solid #5d6180; border-radius: 8px; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: baseline; justify-content: space-between; padding: 16px 22px 12px; border-bottom: 1px solid #3a3d54">
+      <span style="color: #ead9a2; font-weight: 700">SETTINGS</span>
+      <span style="color: #9195ad; font-size: 12px">.state/tui.toml</span>
+    </div>
+
+    <div style="padding: 16px 22px 6px; color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">tenants in the strip</div>
+    <div role="radiogroup" aria-label="Tenants in the strip" style="display: flex; flex-direction: column; gap: 6px; padding: 0 22px 14px">
+      <sc-for list="{{styles}}" as="s" hint-placeholder-count="2">
+        <button type="button" role="radio" aria-checked="{{s.on}}" onClick="{{s.pick}}" style="display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 12px; border: 1px solid {{s.border}}; border-radius: 6px; background: {{s.bg}}; font-family: inherit; font-size: 13px; color: #dcd8c8; cursor: pointer; text-align: left">
+          <span style="width: 16px; color: {{s.markColor}}">{{s.mark}}</span>
+          <span style="width: 56px; color: {{s.labelColor}}">{{s.label}}</span>
+          <span style="display: flex; align-items: center; gap: 8px; white-space: nowrap">
+            <span style="color: #f07272; font-size: 16px; line-height: 1">●</span>
+            <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; background: #f27ea9">{{s.chip}}</span>
+            <span style="color: #e3b566; font-size: 16px; line-height: 1">●</span>
+            <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; background: #5bc0de">{{s.chip2}}</span>
+          </span>
+        </button>
+      </sc-for>
+    </div>
+
+    <!-- Columns of the brigade table (2026-12-15): moved here from the top bar's
+         `progress ctx model $ tok` segments. A checked one is shown; space or a click flips
+         it; saved with the rest (`cols` in .state/tui.toml). AGENT · TITLE always shows. -->
+    <div style="display: flex; align-items: baseline; justify-content: space-between; padding: 10px 22px 6px; border-top: 1px solid #3a3d54">
+      <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">columns in the table</span>
+      <span style="color: #9195ad; font-size: 12px"><span style="color: #ead9a2">space</span> show / hide</span>
+    </div>
+    <div role="group" aria-label="Columns in the table" style="display: flex; gap: 8px; padding: 0 22px 14px">
+      <sc-for list="{{cols}}" as="c" hint-placeholder-count="5">
+        <button type="button" role="checkbox" aria-checked="{{c.on}}" onClick="{{c.pick}}" style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid {{c.border}}; border-radius: 6px; background: {{c.bg}}; font-family: inherit; font-size: 13px; color: {{c.color}}; cursor: pointer">
+          <span style="color: {{c.markColor}}">{{c.mark}}</span>{{c.label}}
+        </button>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; align-items: baseline; justify-content: space-between; padding: 10px 22px 6px; border-top: 1px solid #3a3d54">
+      <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">order of tenants</span>
+      <span style="color: #9195ad; font-size: 12px"><span style="color: #ead9a2">shift+↑↓</span> move</span>
+    </div>
+    <div role="listbox" aria-label="Order of tenants" style="display: flex; flex-direction: column; padding: 0 22px 14px">
+      <sc-for list="{{order}}" as="t" hint-placeholder-count="8">
+        <div role="option" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: grid; grid-template-columns: 24px 40px minmax(0, 1fr) 70px 76px; align-items: center; column-gap: 10px; height: 34px; padding: 0 8px; background: {{t.bg}}; border-left: 3px solid {{t.mark}}; cursor: pointer">
+          <span style="color: #9195ad; text-align: right">{{t.n}}</span>
+          <span style="{{t.badgeStyle}}">{{t.badge}}</span>
+          <span style="color: #ead9a2">{{t.title}} <span style="color: #9195ad">{{t.name}}</span></span>
+          <span style="color: #9195ad; font-size: 12px">{{t.group}}</span>
+          <span style="display: flex; gap: 4px; justify-content: flex-end">
+            <button type="button" aria-label="{{t.upLabel}}" onClick="{{t.up}}" style="width: 30px; height: 26px; border: 1px solid #3a3d54; border-radius: 4px; background: transparent; color: {{t.upColor}}; font-family: inherit; cursor: pointer">↑</button>
+            <button type="button" aria-label="{{t.downLabel}}" onClick="{{t.down}}" style="width: 30px; height: 26px; border: 1px solid #3a3d54; border-radius: 4px; background: transparent; color: {{t.downColor}}; font-family: inherit; cursor: pointer">↓</button>
+          </span>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; padding: 12px 22px; border-top: 1px solid #3a3d54">
+      <span style="color: #9195ad; font-size: 12px">the chef stays first · new tenants go last</span>
+      <span style="flex-grow: 1"></span>
+      <a href="Tenants.dc.html" style="display: flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid #3a3d54; border-radius: 6px; font-size: 12px">cancel <span style="color: #ead9a2; margin-left: 8px">esc</span></a>
+      <a href="Tenants.dc.html" style="display: flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid #ead9a2; border-radius: 6px; background: #3a3d54; color: #ead9a2; font-size: 12px">save <span style="margin-left: 8px">⏎</span></a>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 20px; align-items: center; height: 34px; flex-shrink: 0; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px">
+    <span><span style="color: #ead9a2">↑↓</span> move</span>
+    <span><span style="color: #ead9a2">tab</span> section</span>
+    <span><span style="color: #ead9a2">←→</span> column</span>
+    <span><span style="color: #ead9a2">space</span> pick / show</span>
+    <span><span style="color: #ead9a2">shift+↑↓</span> reorder</span>
+    <span><span style="color: #ead9a2">⏎</span> save</span>
+    <span><span style="color: #ead9a2">esc</span> cancel</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"strip":{"editor":"enum","options":["short","full"],"default":"short"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const C = { dim: '#9195ad', cream: '#ead9a2', line: '#3a3d54' };
+    const B = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'], 'bot-b': ['MSB', '#9ad46a'],
+      'bot-a': ['BTA', '#c58af9'], harbor: ['HRB', '#5bc0de'], beacon: ['BCN', '#e3d26f'], 'bot-c': ['BTC', '#ff8f70'] };
+    const GROUP = { acme: 'work', nova: 'work', market: 'work', 'bot-b': 'home', 'bot-a': 'home', harbor: 'home', beacon: 'home', 'bot-c': 'home' };
+    // Tenant titles (kitchen.toml `title`, default the id); the canvas's are placeholders.
+    const TITLE = { acme: 'Acme Store', nova: 'Nova', market: 'Marketplace', 'bot-b': 'Bot B', 'bot-a': 'Bot A',
+      harbor: 'Harbor', beacon: 'Beacon', 'bot-c': 'Bot C' };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; background: ';
+    const st = this.state || {};
+    const strip = st.strip || (this.props.strip ?? 'short');
+    const styles = [['short', 'short', false], ['full', 'full', true]].map(([k, label, full]) => {
+      const on = strip === k;
+      return { label, full, on, chip: full ? 'Marketplace' : 'MRK', chip2: full ? 'Harbor' : 'HRB', mark: on ? '◉' : '○', markColor: on ? C.cream : C.dim, labelColor: on ? C.cream : C.dim,
+        border: on ? C.cream : C.line, bg: on ? '#2f3247' : 'transparent', pick: () => this.setState({ strip: k }) };
+    });
+    const names = st.order || ['acme', 'nova', 'market', 'bot-b', 'bot-a', 'harbor', 'beacon', 'bot-c'];
+    const sel = st.sel || 'nova';
+    const move = (i, d) => () => {
+      const j = i + d;
+      if (j < 0 || j >= names.length) return;
+      const o = names.slice();
+      [o[i], o[j]] = [o[j], o[i]];
+      this.setState({ order: o, sel: names[i], strip });
+    };
+    const order = names.map((n, i) => {
+      const on = n === sel;
+      return { n: i + 1, name: n, title: TITLE[n], group: GROUP[n], badge: B[n][0], badgeStyle: CHIP + B[n][1], on,
+        bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent',
+        pick: () => this.setState({ sel: n, order: names, strip }),
+        up: move(i, -1), down: move(i, 1), upLabel: 'move ' + n + ' up', downLabel: 'move ' + n + ' down',
+        upColor: i === 0 ? C.line : C.cream, downColor: i === names.length - 1 ? C.line : C.cream };
+    });
+    // Columns of the brigade table, as the board keeps them (`cols`).
+    const on0 = { prog: true, ctx: true, model: false, cost: true, tok: false, ...(st.cols || {}) };
+    const cols = [['prog', 'progress'], ['ctx', 'ctx'], ['model', 'model'], ['cost', '$'], ['tok', 'tok']].map(([k, label]) => {
+      const on = on0[k];
+      return { label, on, mark: on ? '[x]' : '[ ]', markColor: on ? C.cream : C.dim, color: on ? '#dcd8c8' : C.dim,
+        border: on ? C.cream : C.line, bg: on ? '#2f3247' : 'transparent',
+        pick: () => this.setState({ cols: { ...on0, [k]: !on }, order: names, sel, strip }) };
+    });
+    return { styles, cols, order };
+  }
+}
+</script>
+</body>
+</html>

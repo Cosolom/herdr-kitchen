@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — inspector</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="display: flex; align-items: center; gap: 28px; padding: 0 20px; height: 52px; border-bottom: 1px solid #3a3d54; background: #222433">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <nav style="display: flex; align-self: stretch; border-left: 1px solid #3a3d54">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">brigade</a>
+      <a href="Pass.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">the pass <span style="color: #f07272">3</span></a>
+      <a href="History.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">history</a>
+      <a href="Inspector.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2">inspector <span style="color: #f07272">2</span></a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <span style="color: #9195ad">verdicts: scripts · a WARN is triaged: ok or fail · green is silent</span>
+    <sc-if value="{{B.broke}}" hint-placeholder-val="{{false}}">
+      <span style="color: #f07272; font-weight: 700">● budget spent: nova</span>
+    </sc-if>
+    <div role="group" aria-label="Mode" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden">
+      <sc-for list="{{M.segs}}" as="s" hint-placeholder-count="2">
+        <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 32px; padding: 0 12px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+      </sc-for>
+    </div>
+    <div role="group" aria-label="View" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden">
+      <sc-for list="{{B.views}}" as="v" hint-placeholder-count="2">
+        <button type="button" aria-pressed="{{v.on}}" onClick="{{v.go}}" aria-label="Show {{v.label}}" style="height: 32px; padding: 0 12px; border: 0; background: {{v.bg}}; color: {{v.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{v.label}} <span style="color: {{v.nColor}}">{{v.n}}</span></button>
+      </sc-for>
+    </div>
+    <button type="button" onClick="{{H.go}}" aria-label="{{H.label}}" style="{{H.style}}">{{H.label}}</button>
+  </div>
+
+  <sc-if value="{{H.on}}" hint-placeholder-val="{{true}}">
+    <div style="display: flex; align-items: center; gap: 16px; height: 34px; padding: 0 20px; background: #33301f; border-bottom: 1px solid #5a5032; color: #e3b566; font-size: 13px">
+      <span style="font-weight: 700">‖ all checks paused at 14:02</span>
+      <span style="color: #c9b98a">no script runs, no reaction fires · cooks at work finish · open escalations stay on the pass</span>
+      <span style="flex-grow: 1"></span>
+      <button type="button" onClick="{{H.go}}" style="{{H.style}}">▶ resume all</button>
+    </div>
+  </sc-if>
+
+  <div style="display: flex; flex: 1; min-height: 0">
+
+    <sc-if value="{{M.side}}" hint-placeholder-val="{{true}}">
+    <div style="width: 240px; flex-shrink: 0; border-right: 1px solid #3a3d54; background: #1f2030; padding: 12px 0; display: flex; flex-direction: column">
+      <div style="padding: 0 16px 8px; color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">tenant · ✓ ▲ ✕ ?</div>
+      <sc-for list="{{tenants}}" as="t" hint-placeholder-count="9">
+        <div style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 16px; background: {{t.bg}}; border-left: 3px solid {{t.mark}}">
+          <span style="color: {{t.glyphColor}}; width: 12px">{{t.glyph}}</span>
+          <span style="{{t.badgeStyle}}">{{t.badge}}</span>
+          <span style="color: #ead9a2; flex-grow: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.name}}</span>
+          <span style="color: #9195ad; font-size: 12px; white-space: nowrap">{{t.sum}}</span>
+        </div>
+      </sc-for>
+    </div>
+    </sc-if>
+
+    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 14px 20px 10px">
+        <span style="{{M.chipStyle}}">NOV</span>
+        <span style="color: #ead9a2; font-weight: 700">{{M.title}}</span>
+        <span style="color: #9195ad; font-size: 13px; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{M.sub}}</span>
+        <span style="color: #e3b566; font-size: 13px; white-space: nowrap">{{T.note}}</span>
+        <span style="flex-grow: 1"></span>
+        <sc-if value="{{T.show}}" hint-placeholder-val="{{true}}">
+          <button type="button" onClick="{{T.go}}" aria-label="{{T.label}}" style="{{T.style}}; flex-shrink: 0">{{T.label}} <span style="color: #9195ad">P</span></button>
+        </sc-if>
+      </div>
+      <div style="display: flex; align-items: center; gap: 16px; padding: 0 20px 10px; white-space: nowrap; font-size: 13px">
+        <span style="letter-spacing: -1px; font-size: 13px; line-height: 1; flex: 0 1 auto; min-width: 24px; overflow: hidden"><sc-for list="{{B.segs}}" as="g" hint-placeholder-count="4"><span style="color: {{g.c}}">{{g.cells}}</span></sc-for></span>
+        <sc-for list="{{B.counts}}" as="c" hint-placeholder-count="4">
+          <span style="color: {{c.color}}">{{c.glyph}} {{c.n}} <span style="color: #9195ad">{{c.label}}</span></span>
+        </sc-for>
+        <span style="flex-grow: 1"></span>
+      </div>
+      <div style="display: grid; grid-template-columns: minmax(170px, 1fr) 64px 112px 52px 52px 84px 124px; column-gap: 10px; white-space: nowrap; align-items: center; height: 30px; padding: 0 20px; color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid #3a3d54">
+        <span>job / check</span><span>kind</span><span>schedule</span><span>last</span><span>next</span><span>status</span><span>streak · reaction</span>
+      </div>
+      <div style="display: flex; flex-direction: column; overflow: hidden">
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
+          <button type="button" onClick="{{r.pick}}" aria-label="Show {{r.id}}" style="display: grid; grid-template-columns: minmax(170px, 1fr) 64px 112px 52px 52px 84px 124px; column-gap: 10px; white-space: nowrap; align-items: center; height: 30px; flex-shrink: 0; padding: 0 20px; background: {{r.bg}}; border: 0; border-left: 3px solid {{r.mark}}; color: #dcd8c8; font-family: inherit; font-size: 14px; text-align: left; cursor: pointer">
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="white-space: pre">{{r.indent}}</span><span onClick="{{r.fold}}" style="color: #9195ad">{{r.caret}}</span><span style="color: #5d6180">{{r.guide}}</span><span style="{{r.chipStyle}}">{{r.chip}}</span><span style="color: {{r.idColor}}; font-weight: {{r.weight}}">{{r.id}}</span><span style="color: {{r.foldColor}}">{{r.folded}}</span></span>
+            <span style="color: {{r.kindColor}}; font-size: 12px">{{r.kind}}</span>
+            <span style="color: #9195ad">{{r.every}}</span>
+            <span style="color: #9195ad">{{r.last}}</span>
+            <span style="color: {{r.nextColor}}">{{r.next}}</span>
+            <span style="color: {{r.statusColor}}">{{r.glyph}} {{r.status}}</span>
+            <span style="color: {{r.reactColor}}">{{r.react}}</span>
+          </button>
+        </sc-for>
+        <sc-if value="{{B.empty}}" hint-placeholder-val="{{false}}">
+          <div style="padding: 18px 20px; color: #a7cf7f">✓ nothing to look at {{B.where}} · {{B.total}} checks pass · <span style="color: #9195ad">f shows all</span></div>
+        </sc-if>
+      </div>
+    </div>
+
+    <div style="width: 400px; flex-shrink: 0; border-left: 1px solid #3a3d54; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; background: #1f2030; overflow: hidden">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span style="display: flex; gap: 10px; align-items: baseline"><span style="color: {{D.statusColor}}">{{D.glyph}}</span><span style="color: #ead9a2; font-weight: 700">{{D.title}}</span><span style="color: #9195ad; font-size: 12px">{{D.kind}}</span></span>
+        <span style="color: #9195ad; font-size: 12px">{{D.sub}}</span>
+        <sc-if value="{{D.hasRun}}" hint-placeholder-val="{{false}}"><span style="color: #e3b566; font-size: 13px">{{D.run}}</span></sc-if>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <sc-for list="{{D.actions}}" as="b" hint-placeholder-count="2">
+          <button type="button" onClick="{{b.go}}" aria-label="{{b.label}}" style="{{b.style}}">{{b.label}} <span style="color: #9195ad">{{b.key}}</span></button>
+        </sc-for>
+      </div>
+      <div style="font-size: 13px; line-height: 1.5; color: {{D.msgColor}}">{{D.msg}}</div>
+
+      <sc-if value="{{D.hasTri}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-direction: column; gap: 3px; font-size: 13px">
+          <span style="color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">triage</span>
+          <span style="color: #e3b566; line-height: 1.5">{{D.triNote}}</span>
+          <sc-for list="{{D.tri}}" as="e" hint-placeholder-count="3">
+            <div style="display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 10px; line-height: 1.55">
+              <span style="color: #9195ad">{{e.t}}</span>
+              <span style="color: {{e.color}}">{{e.what}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span style="color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">{{D.stripTitle}}</span>
+        <div style="display: flex; gap: 3px">
+          <sc-for list="{{D.strip}}" as="s" hint-placeholder-count="24">
+            <span style="width: 12px; height: 14px; border-radius: 2px; background: {{s.c}}"></span>
+          </sc-for>
+        </div>
+      </div>
+
+      <sc-if value="{{D.hasLadder}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-direction: column; gap: 3px; font-size: 13px">
+          <span style="color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">reaction ladder</span>
+          <sc-for list="{{D.ladder}}" as="l" hint-placeholder-count="3">
+            <div style="display: flex; gap: 10px; padding: 2px 8px; border-radius: 4px; background: {{l.bg}}">
+              <span style="color: #9195ad; width: 92px">{{l.when}}</span>
+              <span style="color: {{l.color}}; flex-grow: 1">{{l.what}}</span>
+              <span style="color: {{l.markColor}}">{{l.mark}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{D.hasEsc}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-direction: column; gap: 3px; font-size: 13px">
+          <span style="color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">{{D.escTitle}}</span>
+          <sc-for list="{{D.esc}}" as="e" hint-placeholder-count="4">
+            <div style="display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 10px; line-height: 1.55">
+              <span style="color: #9195ad">{{e.t}}</span>
+              <span style="color: {{e.color}}">{{e.what}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <div style="display: flex; flex-direction: column; gap: 3px; font-size: 13px; min-height: 0">
+        <span style="color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">{{D.bodyTitle}}</span>
+        <sc-for list="{{D.body}}" as="b" hint-placeholder-count="6">
+          <div style="display: grid; grid-template-columns: 52px 64px minmax(0, 1fr); column-gap: 10px; line-height: 1.55">
+            <span style="color: #9195ad">{{b.t}}</span>
+            <span style="color: {{b.color}}">{{b.s}}</span>
+            <span style="color: {{b.textColor}}">{{b.msg}}</span>
+          </div>
+        </sc-for>
+      </div>
+
+      <sc-if value="{{D.hasLinks}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+          <span style="color: #9195ad; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em">linked</span>
+          <sc-for list="{{D.links}}" as="k" hint-placeholder-count="2">
+            <div style="display: flex; gap: 10px">
+              <span style="color: {{k.color}}">{{k.glyph}}</span>
+              <span style="color: #9195ad">{{k.ref}}</span>
+              <span>{{k.text}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px">
+    <span><span style="color: #ead9a2">⏎</span> open run</span>
+    <span><span style="color: #ead9a2">space</span> fold</span>
+    <span><span style="color: #ead9a2">f</span> all / problems</span>
+    <span><span style="color: #ead9a2">r</span> run now</span>
+    <span><span style="color: #ead9a2">s</span> → sous</span>
+    <span><span style="color: #ead9a2">p</span> pause / resume job or check</span>
+    <span><span style="color: #ead9a2">P</span> {{M.pKey}}</span>
+    <span><span style="color: #ead9a2">t</span> {{M.tKey}}</span>
+    <span><span style="color: #ead9a2">a</span> ack (stop paging)</span>
+    <span><span style="color: #ead9a2">o</span> / <span style="color: #ead9a2">x</span> a WARN: ok / fail</span>
+    <span><span style="color: #ead9a2">Esc</span> up</span>
+    <span style="flex-grow: 1"></span>
+    <span style="color: {{F.color}}">{{F.text}}</span>
+    <span style="color: #ead9a2">F1 help</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["backups.heartbeat","server","ads.spend_pacing","orders.stuck","daily-checkup","daily-wrap","server.disk","tenant row nova"],"default":"backups.heartbeat"},"warn":{"editor":"enum","options":["triage · cook","triage · sous","ok","fail","on the pass","cook not hired"],"default":"triage · cook"},"run":{"editor":"enum","options":["none","requested","after a run","started","refused (paused)"],"default":"none"},"escalation":{"editor":"enum","options":["on the pass","to sous","sous asks","acked","new after ack","ladder → sous","in work","verify run"],"default":"sous asks"},"pause":{"editor":"enum","options":["none","check","job","tenant","all"],"default":"check"},"view":{"editor":"enum","options":["all","problems"],"default":"all"},"mode":{"editor":"enum","options":["tenant","tree"],"default":"tenant"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const RUN = this.props.run || 'none';
+    const sel0 = st.sel || (RUN === 'refused (paused)' ? 'ads-weekly' : RUN !== 'none' ? 'server' : this.props.selected || 'backups.heartbeat');
+    // The tree (`t`, the `mode` prop, 2026-12-04): every tenant's jobs in one table, tenants on
+    // top; the sidebar goes. A tenant row is selected as `T:<tenant>`, another tenant's job or
+    // check as `<tenant>/<id>`; nova's rows keep their plain ids.
+    const tree = st.mode ? st.mode === 'tree' : this.props.mode === 'tree';
+    let sel = sel0 === 'tenant row nova' ? (tree ? 'T:nova' : 'backups.heartbeat') : sel0;
+    const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', green: '#a7cf7f', dim: '#9195ad', text: '#dcd8c8', cream: '#ead9a2', violet: '#b4a3f5', line: '#5d6180' };
+    // Verdict glyphs: never by hue alone. running / queued / paused are job states.
+    const ST = { PASS: ['✓', C.green], WARN: ['▲', C.amber], FAIL: ['✕', C.red], UNKNOWN: ['?', C.dim],
+      running: ['●', C.amber], queued: ['◌', C.dim], paused: ['‖', C.dim], done: ['✓', C.green] };
+    const RX = { notify: C.dim, create_task: C.blue, sous: C.cream, run_runbook: C.text, escalate: C.amber, page_me: C.red };
+    const KIND = { check: C.dim, checkup: C.amber, routine: C.blue };
+    // Tenant badges: three-letter codes on the tenant's color, as on the board.
+    const BD = { acme: ['ACM', '#f2a65a'], 'bot-a': ['BTA', '#6fb3ff'], 'bot-b': ['MSB', '#f27ea9'], 'bot-c': ['BTC', '#9ad46a'],
+      market: ['MRK', '#c58af9'], nova: ['NOV', '#5bc0de'], harbor: ['HRB', '#e3d26f'], beacon: ['BCN', '#ff8f70'], orcha: ['CHF', '#b4a3f5'] };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; flex-shrink: 0; background: ';
+    // Pause at four levels (the `pause` prop sets the start; the buttons toggle it):
+    // all checks, a tenant, a job (its script does not run), a check (its job still runs it;
+    // the verdict is recorded and shown but climbs nothing).
+    const init = { none: {}, check: { checks: ['backups.heartbeat'] }, job: { jobs: ['server'] }, tenant: { tenants: ['nova'] }, all: { all: true } }[this.props.pause || 'check'] || {};
+    const pz = st.pz || { all: !!init.all, tenants: init.tenants || [], jobs: ['ads-weekly'].concat(init.jobs || []), checks: init.checks || [] };
+    const tHeld = (name) => pz.all || pz.tenants.includes(name);
+    const setPz = (patch) => this.setState({ pz: Object.assign({}, pz, patch) });
+    const flip = (key, id) => () => setPz({ [key]: pz[key].includes(id) ? pz[key].filter(x => x !== id) : pz[key].concat([id]) });
+    // A button as the terminal draws it: a rounded frame three rows tall, like the top bar's
+    // segments (`╭───────────╮` / `│ ↻ run now r │` / `╰───────────╯`, 2026-12-05); a resume
+    // in amber on the hold color.
+    const BTN = 'display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; box-sizing: border-box; border-radius: 6px; font-family: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; ';
+    const btn = (paused) => BTN + (paused ? 'border: 1px solid #5a5032; background: #33301f; color: #e3b566' : 'border: 1px solid #3a3d54; background: transparent; color: #dcd8c8');
+    const H = { on: pz.all, label: pz.all ? '▶ resume all' : '‖ pause all', style: btn(pz.all), go: () => setPz({ all: !pz.all }) };
+    // The tenant's pause button: always in the per-tenant view; in the tree only while a
+    // tenant row has the focus (P does nothing elsewhere).
+    const selT = tree ? (sel.startsWith('T:') ? sel.slice(2) : '') : 'nova';
+    const tOn = selT && pz.tenants.includes(selT);
+    const T = { show: !!selT, label: (tOn ? '▶ resume ' : '‖ pause ') + selT, style: btn(tOn), go: flip('tenants', selT),
+      note: tOn ? '‖ ' + selT + ' paused at 14:02' : '' };
+    const upper = pz.all ? 'all paused' : pz.tenants.includes('nova') ? 'nova paused' : '';
+    // "run now" (r): a request the bus takes on its next tick (every 10s). Until then the job
+    // shows it: NEXT `◌ now`, the button `◌ requested`, a log line saying when it starts.
+    // A busy job takes it after its run (`◌ after`); a paused one refuses it at once.
+    // rq: job -> 'requested' | 'after' | 'started'.
+    const rqInit = { requested: { server: 'requested' }, 'after a run': { server: 'after' }, started: { server: 'started' } }[RUN] || {};
+    const rq = st.rq || rqInit;
+    const msgInit = { requested: ['run requested: nova/server · starts within 10s', C.cream],
+      'after a run': ['run requested: nova/server · starts after run #212 ends', C.cream],
+      'refused (paused)': ['nova/ads-weekly is paused: resume it first', C.red] }[RUN];
+    const say = st.say || msgInit;
+    const F = say ? { text: say[0], color: say[1] } : { text: 'next: server 14:00 · payments 14:00 · daily-wrap 19:00', color: C.dim };
+    const tenant = (name, sum, v, on) => {
+      const held = tHeld(name);
+      return { name, sum: held ? 'paused' : sum, badge: BD[name][0], badgeStyle: CHIP + BD[name][1],
+        glyph: held ? '‖' : ST[v][0], glyphColor: held ? C.amber : ST[v][1], bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent' };
+    };
+    const tenants = [
+      tenant('acme', '6·0·0·0', 'PASS'), tenant('nova', '7·1·1·0', 'FAIL', true), tenant('market', '3·0·0·0', 'PASS'),
+      tenant('bot-b', '2·0·0·0', 'PASS'), tenant('bot-a', '0·0·0·1', 'UNKNOWN'), tenant('bot-c', '4·0·0·0', 'PASS'),
+      tenant('harbor', '—', 'PASS'), tenant('beacon', '—', 'PASS'), tenant('orcha', '1·0·0·0', 'PASS')
+    ];
+
+    // Where the escalation of backups.heartbeat is (spec 2026-11-30-kitchen-escalation-status):
+    // the REACTION column names the stage once an escalation exists; the detail lists its path.
+    const STAGES = ['on the pass', 'to sous', 'sous asks', 'acked'];
+    // The ladder's `sous` step (spec 2026-12-05-kitchen-sous-reaction): the 1st FAIL goes to the
+    // sous with the assignment fix-server, no question; its fix cook's done runs the check again.
+    const VIA = ['ladder → sous', 'in work', 'verify run'];
+    const via = VIA.indexOf(this.props.escalation);
+    const byLadder = via >= 0;
+    const stage = byLadder ? 1 : Math.max(0, STAGES.indexOf(this.props.escalation || 'sous asks'));
+    // A new incident after an ack (spec 2026-12-05-kitchen-incident-keys): the script reported a
+    // key the acked incident had not seen; the check leaves `acked`, the ladder starts again.
+    const renew = this.props.escalation === 'new after ack';
+    // Handed by you (s, 2026-12-06): a bad check, or a job's bad checks, go to the sous at once,
+    // as the ladder's `sous` step does: assigned fix-<job>, no question. Offered while a bad
+    // check is not with the sous yet and not acked.
+    const byYou = !byLadder && (!!st.you || this.props.escalation === 'you → sous');
+    const canHand = !byLadder && !byYou && (renew || stage === 0);
+    const escReact = byYou ? [(renew ? '1' : '2') + ' · → sous', C.amber] : renew ? ['1 · on the pass', C.red] : byLadder
+      ? [['1 · → sous', C.amber], ['1 · ◐ in work', C.blue], ['1 · ◌ verify', C.blue]][via]
+      : [['2 · on the pass', C.red], ['2 · → sous', C.amber], ['2 · sous asks', C.red], ['2 · acked', C.dim]][stage];
+    const esc = byLadder
+      ? [{ t: '13:30', what: '→ sous nova (ladder) · assigned fix-server', color: via === 0 ? C.amber : C.dim }]
+      : [{ t: '13:45', what: 'on the pass', color: stage === 0 ? C.red : C.dim }];
+    if (via >= 1) esc.push({ t: '13:41', what: 'cook fix-server at work', color: via === 1 ? C.blue : C.dim });
+    if (via >= 2) {
+      esc.push({ t: '14:20', what: 'cook fix-server done: lock removed, stale-lock cleanup deployed', color: C.text });
+      esc.push({ t: '14:20', what: '◌ verify run · next tick', color: C.blue });
+    }
+    if (!byLadder && stage >= 1) esc.push({ t: '13:52', what: '→ sous nova', color: stage === 1 ? C.amber : C.dim });
+    if (!byLadder && stage >= 2) {
+      esc.push({ t: '13:58', what: 'sous: borg "nightly" exit 2, a lock file left by a killed run. Fix: remove the lock, add stale-lock cleanup', color: C.text });
+      esc.push({ t: '13:58', what: stage === 2 ? 'asks you: #5 · ack / assign the fix' : 'asked #5', color: stage === 2 ? C.red : C.dim });
+    }
+    if (!byLadder && stage >= 3) esc.push({ t: '14:03', what: 'ack · assigned fix-server to sous nova', color: C.green });
+    if (renew) esc.splice(0, esc.length, { t: '14:15', what: 'on the pass #6 · new after ack', color: C.red });
+    if (byYou) {
+      esc.forEach(e => { e.color = C.dim; });
+      esc.push({ t: '14:20', what: '→ sous nova (by you) · assigned fix-server', color: C.amber });
+    }
+
+    // [depth, id, kind, every, last, next, status, react]; depth 1 rows are the checks a job emitted.
+    const list = [
+      [0, 'server', 'check', 'every 15m', '13:45', '14:00', 'FAIL', ''],
+      [1, 'http.smoke', '', '', '', '', 'PASS', ''],
+      [1, 'server.disk', '', '', '', '', 'PASS', ''],
+      [1, 'backups.heartbeat', '', '', '', '', 'FAIL', escReact[0]],
+      [1, 'security.auth_bruteforce', '', '', '', '', 'PASS', ''],
+      [0, 'payments', 'check', 'every 15m', '13:45', '14:00', 'PASS', ''],
+      [1, 'payments.webhook', '', '', '', '', 'PASS', ''],
+      [1, 'orders.stuck', '', '', '', '', 'PASS', ''],
+      [0, 'daily-checkup', 'checkup', '09:00 daily', '09:00', 'tmrw', 'WARN', 'cook ✓ done'],
+      [1, 'ads.spend_pacing', '', '', '', '', 'WARN', '1 → notify'],
+      [1, 'inventory.sync', '', '', '', '', 'PASS', ''],
+      [0, 'storefront', 'check', 'every 1h', '13:40', '14:40', 'PASS', ''],
+      [1, 'storefront.home', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.search', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.product', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.cart', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.checkout', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.account', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.sitemap', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.robots', '', '', '', '', 'PASS', ''],
+      [1, 'storefront.cdn', '', '', '', '', 'PASS', ''],
+      [0, 'shipping', 'check', '0 */2 * * *', '12:00', '14:00', 'PASS', ''],
+      [1, 'shipping.labels', '', '', '', '', 'PASS', ''],
+      [1, 'shipping.tracking', '', '', '', '', 'PASS', ''],
+      [1, 'shipping.rates', '', '', '', '', 'PASS', ''],
+      [0, 'certs', 'check', '0 8 * * *', '08:00', 'tmrw', 'PASS', ''],
+      [0, 'daily-wrap', 'routine', '19:00 Mon–Fri', 'yest', '19:00', 'done', ''],
+      [0, 'ads-weekly', 'routine', 'Mon 10:00', '17 Nov', '—', 'done', '']
+    ];
+    // A WARN is triaged (the `warn` prop): a checkup's cook (ads.spend_pacing, in its digest)
+    // or the tenant's sous (orders.stuck, a plain check) decides ok (this run counts as PASS;
+    // ok holds for this run only) or fail (the ladder starts at 1st FAIL). Nobody decides in
+    // 1h: a pass question with the same two options. The script's WARN stays in the log.
+    const TB = this.props.warn || 'triage · cook';
+    // `cook not hired` (2026-12-05): the checkup's cook was refused a slot (here the tenant's
+    // daily budget is spent), so its WARN goes to the sous at once; the refusal is red in the
+    // triage path, the cook link, the job row and the top bar.
+    const notHired = TB === 'cook not hired';
+    const byCook = ['triage · cook', 'ok', 'fail', 'cook not hired'].includes(TB);
+    const who = byCook ? 'cook' : 'sous';
+    const SUBJ = byCook ? 'ads.spend_pacing' : 'orders.stuck';
+    const outcome = st.dec || (TB === 'ok' || TB === 'fail' ? TB : 'wait');
+    const viaPass = TB === 'on the pass';
+    const decider = viaPass ? 'you (#6)' : notHired ? 'sous' : who;
+    const TR = {
+      wait: ['WARN', 'triage · ' + (viaPass ? 'on the pass' : notHired ? '→ sous' : byCook ? 'cook at work' : '→ sous'), viaPass ? C.red : C.amber],
+      ok: ['PASS', 'WARN → ok · ' + decider, C.dim],
+      fail: ['FAIL', '1 → create_task', C.blue]
+    }[outcome];
+    const setRow = (id, status, react) => { const r = list.find(x => x[1] === id); r[6] = status; r[7] = react; };
+    if (byCook) {
+      setRow('ads.spend_pacing', TR[0], TR[1]);
+      setRow('daily-checkup', TR[0], notHired ? 'cook ◌ not hired' : outcome === 'wait' ? 'cook ● at work' : 'cook ✓ done');
+    } else {
+      setRow('ads.spend_pacing', 'PASS', '');
+      setRow('daily-checkup', 'PASS', 'cook ✓ done');
+      setRow('orders.stuck', TR[0], TR[1]);
+      setRow('payments', TR[0], '');
+    }
+    const reactColor = (r) => r.includes('escalate') ? RX.escalate : r.includes('page') ? RX.page_me : r.includes('notify') ? RX.notify : C.dim;
+    const jobOf = (i) => list.slice(0, i + 1).reverse().find(r => r[0] === 0)[1];
+    // Why a row is held: 'check' (paused itself), 'job', or the tenant / all pause.
+    const held = (depth, id, i) => depth === 1 && pz.checks.includes(id) ? 'check'
+      : pz.jobs.includes(jobOf(i)) ? 'job' : upper ? 'upper' : '';
+    // Fold and filter (2026-12-04). A job whose checks all PASS starts folded (▸ and a count);
+    // one with a non-PASS check starts open (▾). `f` flips the view: all, or problems only
+    // (FAIL, WARN, UNKNOWN; a paused check by its verdict). Space folds or opens a job.
+    // An acked check (its escalation acked, 2026-12-05) keeps its verdict, dimmed, but needs no
+    // look: not in problems, not bad, counted apart in the summary (`✕ 1 acked`, dim).
+    const ACKED = (r) => !!r[7] && r[7].endsWith('acked');
+    const BADV = (v) => v === 'FAIL' || v === 'WARN' || v === 'UNKNOWN';
+    const BADR = (r) => BADV(r[6]) && !ACKED(r);
+    const BAD = BADV;
+    const kids = (j) => list.filter((r, k) => r[0] === 1 && jobOf(k) === j);
+    const leafs = list.filter((r) => r[0] === 1 || (r[2] === 'check' && !kids(r[1]).length));
+    const badJob = (j) => { const r = list.find(x => x[1] === j); return (BAD(r[6]) && !kids(j).length) || kids(j).some(BADR); };
+    const selK = list.findIndex(r => r[1] === sel);
+    const selJob = selK >= 0 && list[selK][0] === 1 ? jobOf(selK) : '';
+    const opened = st.open || {};
+    const isOpen = (j) => j in opened ? opened[j] : (badJob(j) || j === selJob);
+    const view = st.view || this.props.view || 'all';
+    const probOnly = view === 'problems';
+    // The summary: the verdict of every check (a job that emits none counts as one); routines not.
+    const cnt = { FAIL: 0, WARN: 0, UNKNOWN: 0, PASS: 0, ACKED: 0 };
+    leafs.forEach(r => { const k = ACKED(r) && BADV(r[6]) ? 'ACKED' : r[6]; cnt[k] = (cnt[k] || 0) + 1; });
+    const total = leafs.length, bad = cnt.FAIL + cnt.WARN + cnt.UNKNOWN;
+    // The bar as the terminal draws it: 40 cells of █, failures first; a non-zero verdict
+    // gets at least one cell, PASS takes the rest.
+    // An acked check: its own dim red segment after the failures.
+    const W = 40, order = [['FAIL', C.red], ['WARN', C.amber], ['UNKNOWN', C.dim], ['ACKED', '#7a4f55'], ['PASS', C.green]];
+    const cells = order.map(([v]) => cnt[v] ? Math.max(1, Math.round(cnt[v] / total * W)) : 0);
+    cells[4] = Math.max(0, W - cells[0] - cells[1] - cells[2] - cells[3]);
+    const B = { total, jobs: list.filter(r => r[0] === 0).length,
+      segs: order.map(([v, c], k) => ({ c, cells: '█'.repeat(cells[k]) })).filter(g => g.cells),
+      counts: [ { glyph: '✕', n: cnt.FAIL, label: 'fail', color: cnt.FAIL ? C.red : C.dim },
+        { glyph: '▲', n: cnt.WARN, label: 'warn', color: cnt.WARN ? C.amber : C.dim },
+        { glyph: '?', n: cnt.UNKNOWN, label: 'unknown', color: C.dim },
+        { glyph: '✓', n: cnt.PASS, label: 'pass', color: C.green } ]
+        .concat(cnt.ACKED ? [{ glyph: '✕', n: cnt.ACKED, label: 'acked', color: C.dim }] : [])
+        .concat(pz.checks.length ? [{ glyph: '‖', n: pz.checks.length, label: 'paused', color: C.amber }] : []),
+      views: [['all', total], ['problems', bad]].map(([v, n]) => ({ label: v, n,
+        nColor: v === 'problems' && n ? C.red : C.dim,
+        // A segment group in the top bar, beside the mode (2026-12-05).
+        on: view === v, bg: view === v ? '#3a3d54' : 'transparent', color: view === v ? C.cream : C.text,
+        go: () => this.setState({ view: v }) })) };
+    B.broke = notHired;
+    tenants[1].sum = tHeld('nova') ? 'paused' : cnt.PASS + '·' + cnt.WARN + '·' + cnt.FAIL + '·' + cnt.UNKNOWN;
+    const rows0 = list.map(([depth, id, kind, every, last, next, status, react], i) => {
+      const lastChild = depth === 1 && (i + 1 >= list.length || list[i + 1][0] === 0);
+      const on = id === sel;
+      const h = held(depth, id, i);
+      let glyph = ST[status][0], statusColor = ST[status][1], shown = status;
+      let rx = react, rxColor = id === 'backups.heartbeat' ? escReact[1] : id === SUBJ ? TR[2] : reactColor(react);
+      const acked = ACKED(list[i]) && BADV(status);
+      if (acked) statusColor = C.dim; // the verdict stays, dimmed: nobody needs to look
+      if (h === 'check') {
+        // Still run by its job: the verdict shows, dimmed; nothing climbs.
+        glyph = '‖'; shown = 'paused'; statusColor = C.amber; rx = status + ' · silent'; rxColor = C.dim;
+      } else if (h && depth === 0) {
+        glyph = '‖'; shown = 'paused'; statusColor = C.amber; rx = h === 'upper' ? upper : ''; rxColor = C.dim;
+      } else if (h) {
+        statusColor = C.dim; rx = '—'; rxColor = C.dim; // the last verdict, not refreshed
+      }
+      let nx = h && h !== 'check' && depth === 0 ? '—' : next, nxColor = C.dim, lst = last;
+      const q = depth === 0 ? rq[id] : '';
+      if (q === 'requested') { nx = '◌ now'; nxColor = C.cream; }
+      // A run in progress (2026-12-07): the status says `● running`, the reaction column
+      // `in work` and the last verdict, dimmed, until the run ends (found live: nova
+      // partner-applications read FAIL · notify while its new cook worked).
+      const running = () => { glyph = ST.running[0]; statusColor = ST.running[1]; shown = 'running';
+        rx = BADV(status) ? 'in work · ' + ST[status][0] + ' ' + status.toLowerCase() : 'in work'; rxColor = C.amber; };
+      if (q === 'after') { nx = '◌ after'; nxColor = C.cream; running(); }
+      if (q === 'started') { lst = '14:02'; nx = '14:15'; running(); }
+      return { id, kind, kindColor: KIND[kind] || C.dim, every, last: lst, next: nx, nextColor: nxColor, status: shown,
+        guide: depth ? (lastChild ? '  └─ ' : '  ├─ ') : '',
+        idColor: depth ? C.text : C.cream, weight: depth ? 400 : 700,
+        glyph, statusColor, react: rx, reactColor: rxColor,
+        bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent',
+        pick: () => this.setState({ sel: id }),
+        depth, job: jobOf(i), bad: BAD(status) && !acked };
+    });
+    const rows = [];
+    rows0.forEach((r) => {
+      if (r.depth === 0) {
+        if (probOnly && !badJob(r.id)) return;
+        const n = kids(r.id).length, open = isOpen(r.id), nb = kids(r.id).filter(BADR).length;
+        rows.push(Object.assign(r, { caret: n ? (open ? '▾ ' : '▸ ') : '  ',
+          folded: n && !open ? '  ' + n + ' checks' + (nb ? ' · ' + nb + ' bad' : '') : '',
+          foldColor: nb ? C.red : C.dim,
+          fold: n ? () => this.setState({ open: Object.assign({}, opened, { [r.id]: !open }) }) : () => {} }));
+      } else {
+        if (!isOpen(r.job) || probOnly && !r.bad) return;
+        rows.push(Object.assign(r, { caret: '  ', folded: '', foldColor: C.dim, fold: () => {} }));
+      }
+    });
+    // Tree guides follow the rows shown: the last shown check of a job gets └─.
+    rows.forEach((r, k) => { if (r.depth) r.guide = rows[k + 1] && rows[k + 1].depth ? '  ├─ ' : '  └─ '; });
+    rows.forEach(r => Object.assign(r, { indent: '', chip: '', chipStyle: 'display: none' }));
+    B.empty = !rows.length;
+    B.where = 'in nova';
+
+    // The other tenants' jobs for the tree, in the same shape as nova's list; their sums in the
+    // sidebar come from these. A job that emits one check is one row; [] has no checks file.
+    const OTHER = {
+      acme: [[0, 'server', 'check', 'every 15m', '13:45', '14:00', 'PASS', ''], [1, 'http.smoke', '', '', '', '', 'PASS', ''],
+        [1, 'server.disk', '', '', '', '', 'PASS', ''], [1, 'backups.heartbeat', '', '', '', '', 'PASS', ''],
+        [0, 'payments', 'check', 'every 15m', '13:45', '14:00', 'PASS', ''], [1, 'payments.webhook', '', '', '', '', 'PASS', ''],
+        [1, 'orders.stuck', '', '', '', '', 'PASS', ''], [0, 'certs', 'check', '0 8 * * *', '08:00', 'tmrw', 'PASS', '']],
+      market: [[0, 'server', 'check', 'every 15m', '13:45', '14:00', 'PASS', ''], [1, 'http.smoke', '', '', '', '', 'PASS', ''],
+        [1, 'server.disk', '', '', '', '', 'PASS', ''], [1, 'server.load', '', '', '', '', 'PASS', '']],
+      'bot-b': [[0, 'bot', 'check', 'every 5m', '13:55', '14:00', 'PASS', ''], [1, 'bot.webhook', '', '', '', '', 'PASS', ''],
+        [1, 'bot.queue', '', '', '', '', 'PASS', '']],
+      'bot-a': [[0, 'bot', 'check', 'every 5m', '13:55', '14:00', 'UNKNOWN', '1 → notify']],
+      'bot-c': [[0, 'exchange', 'check', 'every 5m', '13:55', '14:00', 'PASS', ''], [1, 'exchange.api', '', '', '', '', 'PASS', ''],
+        [1, 'exchange.balance', '', '', '', '', 'PASS', ''], [1, 'exchange.orders', '', '', '', '', 'PASS', ''],
+        [1, 'exchange.latency', '', '', '', '', 'PASS', '']],
+      harbor: [], beacon: [],
+      orcha: [[0, 'portfolio', 'check', '0 9 * * *', '09:00', 'tmrw', 'PASS', '']]
+    };
+    const ORDER = ['acme', 'nova', 'market', 'bot-b', 'bot-a', 'bot-c', 'harbor', 'beacon', 'orcha'];
+    const leafsOf = (l) => l.filter((r, i) => r[0] === 1 || !(l[i + 1] && l[i + 1][0] === 1));
+    const tCnt = (name) => {
+      if (name === 'nova') return cnt;
+      const c = { FAIL: 0, WARN: 0, UNKNOWN: 0, PASS: 0 };
+      leafsOf(OTHER[name]).forEach(r => { c[r[6]] += 1; });
+      return c;
+    };
+    // Worst first, in the board's order: FAIL, UNKNOWN, WARN, PASS.
+    const worstOf = (c) => c.FAIL ? 'FAIL' : c.UNKNOWN ? 'UNKNOWN' : c.WARN ? 'WARN' : 'PASS';
+    const nOf = (c) => c.FAIL + c.WARN + c.UNKNOWN + c.PASS;
+    const tJobs = (name) => name === 'nova' ? B.jobs : OTHER[name].filter(r => r[0] === 0).length;
+    // The tenant row: caret, chip, name; folded, what it holds; its worst verdict in STATUS,
+    // its bad counts in REACTION. A tenant whose checks all pass starts folded.
+    const tRow = (name) => {
+      // A tenant opens when it has jobs, even with no results yet (r reaches them).
+      const c = tCnt(name), n = nOf(c), nj = tJobs(name), nb = c.FAIL + c.WARN + c.UNKNOWN, key = 'T:' + name;
+      const open = nj > 0 && (key in opened ? opened[key] : nb > 0 || (sel.startsWith(name + '/')) || (name === 'nova' && !sel.includes(':') && !sel.includes('/')));
+      const held = tHeld(name), v = worstOf(c), on = sel === key;
+      const bads = [[c.FAIL, 'fail'], [c.UNKNOWN, 'unknown'], [c.WARN, 'warn']].filter(([k]) => k).map(([k, w]) => k + ' ' + w).join(' · ');
+      return { row: { id: name, kind: '', kindColor: C.dim, every: '', last: '', next: '', nextColor: C.dim,
+        indent: '', caret: nj ? (open ? '▾ ' : '▸ ') : '  ', guide: '', chip: BD[name][0], chipStyle: CHIP + BD[name][1] + '; margin-right: 8px',
+        idColor: C.cream, weight: 700,
+        folded: !nj ? '  no checks' : open ? '' : '  ' + nj + (nj === 1 ? ' job · ' : ' jobs · ')
+          + (!n ? 'no results yet' : n + (n === 1 ? ' check' : ' checks')) + (nb ? ' · ' + nb + ' bad' : ''),
+        foldColor: nb ? C.red : C.dim,
+        fold: nj ? () => this.setState({ open: Object.assign({}, opened, { [key]: !open }) }) : () => {},
+        glyph: held ? '‖' : ST[v][0], statusColor: held ? C.amber : ST[v][1], status: held ? 'paused' : n ? v : '—',
+        react: held ? (pz.all ? 'all paused' : 'tenant paused') : bads, reactColor: held ? C.dim : c.FAIL ? C.red : nb ? C.amber : C.dim,
+        bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent', pick: () => this.setState({ sel: key }) },
+        open, bad: nb > 0 };
+    };
+    // Another tenant's job and check rows: fold and filter as nova's.
+    const otherRows = (name) => {
+      const l = OTHER[name], out = [], held = tHeld(name);
+      const job = (i) => l.slice(0, i + 1).reverse().find(r => r[0] === 0)[1];
+      const kidsO = (j) => l.filter((r, k) => r[0] === 1 && job(k) === j);
+      l.forEach(([depth, id, kind, every, last, next, status, react], i) => {
+        const j = job(i), key = name + '/' + j, on = sel === name + '/' + id;
+        const ks = kidsO(j), nb = ks.filter(c => BAD(c[6])).length, bad = BAD(status) || nb > 0;
+        const open = key in opened ? opened[key] : bad || sel === name + '/' + id && depth === 1 || ks.some(c => sel === name + '/' + c[1]);
+        if (depth === 0 && probOnly && !bad) return;
+        if (depth === 1 && (!open || probOnly && !BAD(status))) return;
+        out.push({ id, kind, kindColor: KIND[kind] || C.dim, every, last, next: held && depth === 0 ? '—' : next, nextColor: C.dim,
+          indent: '  ', guide: depth ? '  ├─ ' : '', chip: '', chipStyle: 'display: none',
+          caret: depth ? '  ' : ks.length ? (open ? '▾ ' : '▸ ') : '  ',
+          folded: depth === 0 && ks.length && !open ? '  ' + ks.length + ' checks' + (nb ? ' · ' + nb + ' bad' : '') : '',
+          foldColor: nb ? C.red : C.dim,
+          fold: depth === 0 && ks.length ? () => this.setState({ open: Object.assign({}, opened, { [key]: !open }) }) : () => {},
+          idColor: depth ? C.text : C.cream, weight: depth ? 400 : 700,
+          glyph: held && depth === 0 ? '‖' : ST[status][0], statusColor: held ? (depth ? C.dim : C.amber) : ST[status][1],
+          status: held && depth === 0 ? 'paused' : status, react, reactColor: reactColor(react),
+          bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent', pick: () => this.setState({ sel: name + '/' + id }),
+          depth, bad: BAD(status) });
+      });
+      out.forEach((r, k) => { if (r.depth) r.guide = out[k + 1] && out[k + 1].depth ? '  ├─ ' : '  └─ '; });
+      return out;
+    };
+    // Rows of the tree: in problems, a tenant with nothing bad is gone.
+    const treeRows = [];
+    if (tree) {
+      ORDER.forEach(name => {
+        const t = tRow(name);
+        if (probOnly && !t.bad) return;
+        treeRows.push(t.row);
+        if (!t.open) return;
+        (name === 'nova' ? rows.map(r => Object.assign({}, r, { indent: '  ' })) : otherRows(name)).forEach(r => treeRows.push(r));
+      });
+      // The bar and its counts over every tenant.
+      const all = { FAIL: 0, WARN: 0, UNKNOWN: 0, PASS: 0 };
+      ORDER.forEach(name => { const c = tCnt(name); Object.keys(all).forEach(k => { all[k] += c[k]; }); });
+      const tot = nOf(all), badAll = all.FAIL + all.WARN + all.UNKNOWN;
+      const cl = order.map(([v]) => all[v] ? Math.max(1, Math.round(all[v] / tot * W)) : 0);
+      cl[3] = Math.max(0, W - cl[0] - cl[1] - cl[2]);
+      B.segs = order.map(([v, c], k) => ({ c, cells: '█'.repeat(cl[k]) })).filter(g => g.cells);
+      B.counts.forEach(c => { const k = { '✕': 'FAIL', '▲': 'WARN', '?': 'UNKNOWN', '✓': 'PASS' }[c.glyph]; if (k) c.n = all[k]; });
+      B.views[0].n = tot; B.views[1].n = badAll; B.views[1].nColor = badAll ? C.red : C.dim;
+      B.total = tot; B.where = 'in any tenant'; B.empty = !treeRows.length;
+      B.alljobs = ORDER.reduce((s, name) => s + tJobs(name), 0);
+      // The selection never stays on a row the tree no longer shows (after f, or a fold):
+      // it moves to its job's row, else its tenant's row, else the first row.
+      if (!treeRows.some(r => r.mark !== 'transparent')) {
+        const tn = sel.startsWith('T:') ? sel.slice(2) : sel.includes('/') ? sel.split('/')[0] : 'nova';
+        // nova's rows keep plain ids; a nova check's job is selJob.
+        const pick = (tn === 'nova' && selJob && treeRows.find(r => !r.chip && r.depth === 0 && r.id === selJob && !r.id.includes('/')))
+          || treeRows.find(r => r.chip && r.id === tn) || treeRows[0];
+        if (pick) {
+          pick.bg = '#2f3247'; pick.mark = C.cream;
+          sel = pick.chip ? 'T:' + pick.id : pick.id;
+        } else sel = '';
+      }
+    }
+    // The tenant's button follows the selection as it ended up.
+    const selT2 = tree ? (sel.startsWith('T:') ? sel.slice(2) : '') : 'nova';
+    const tOn2 = !!selT2 && pz.tenants.includes(selT2);
+    Object.assign(T, { show: !!selT2, label: (tOn2 ? '▶ resume ' : '‖ pause ') + selT2, style: btn(tOn2), go: flip('tenants', selT2),
+      note: tOn2 ? '‖ ' + selT2 + ' paused at 14:02' : '' });
+    const M = { side: !tree,
+      chipStyle: tree ? 'display: none' : CHIP + '#5bc0de',
+      title: tree ? 'all tenants' : 'nova',
+      sub: tree ? ORDER.length + ' tenants · ' + B.alljobs + ' jobs · ' + B.total + ' checks'
+        : '.kitchen/checks.toml · ' + B.jobs + ' jobs · ' + B.total + ' checks · prod: read (daily-checkup)',
+      style: BTN + (tree ? 'background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2' : 'background: #2a2c3d; color: #9195ad'),
+      // Into the tree: the selected row's tenant and job open. Back: a tenant row or another
+      // tenant's row hands the selection to the sidebar's tenant (nova here), its first row.
+      go: () => tree
+        ? this.setState({ mode: 'tenant', sel: sel.includes(':') || sel.includes('/') || !sel ? 'server' : sel })
+        : this.setState({ mode: 'tree', open: Object.assign({}, opened, { 'T:nova': true }, selJob ? { [selJob]: true } : {}) }),
+      pKey: tree ? 'pause / resume tenant (on its row)' : 'pause / resume tenant',
+      tKey: tree ? 'by tenant' : 'tree of all tenants' };
+    // The mode lives in the top bar as a segment group, like the brigade's levels (2026-12-05).
+    M.segs = [['tenant', 'by tenant'], ['tree', 'tree']].map(([v, label]) => {
+      const on = (v === 'tree') === tree;
+      return { label, on, bg: on ? '#3a3d54' : 'transparent', color: on ? C.cream : C.text,
+        pick: () => { if (!on) M.go(); } };
+    });
+
+    const V = { P: C.green, W: C.amber, F: C.red, U: C.dim, N: '#2a2c3d' };
+    const strip = (s) => s.split('').map(ch => ({ c: V[ch] }));
+    const ev = (t, s, msg, color, textColor) => ({ t, s, msg, color, textColor: textColor || C.text });
+    // An acked incident stops the ladder: the step it reached reads `acked`, dim, no `◀ now`.
+    const ladder = (steps, reached, acked) => steps.map(([when, what], i) => ({ when, what, color: RX[what] || C.text,
+      bg: i + 1 === reached && !acked ? '#2f3247' : 'transparent',
+      mark: i + 1 < reached ? 'fired' : i + 1 === reached ? (acked ? 'acked' : '◀ now') : '',
+      markColor: i + 1 === reached && !acked ? C.cream : C.dim }));
+    const LAD = [['1st FAIL', 'create_task'], ['2nd FAIL', 'escalate'], ['3rd or 30m', 'page_me']];
+    const LADR = [['1st FAIL', 'escalate'], ['2nd FAIL', 'escalate'], ['3rd or 30m', 'page_me']];
+    const LADS = [['1st FAIL', 'sous'], ['2nd FAIL', 'escalate'], ['3rd or 30m', 'page_me']];
+
+    const details = {
+      'backups.heartbeat': { title: 'backups.heartbeat', kind: 'check · job server', status: 'FAIL',
+        sub: 'severity p1 · bash scripts/checks/server.sh · run 13:45 · 4.2s',
+        msg: 'borg: last archive 26h ago (limit 25h). Job "nightly" exited 2 at 03:00.',
+        strip: strip(renew ? 'PPPPPPPPPPPPPPPPPPPFFFFF' : byLadder ? 'PPPPPPPPPPPPPPPPPPPPPPPF' : 'PPPPPPPPPPPPPPPPPPPPPPFF'),
+        hasLadder: true, ladder: renew ? ladder(LADR, 1) : byLadder ? ladder(LADS, 1) : ladder(LAD, 2, stage === 3),
+        hasEsc: true, escTitle: byYou || byLadder ? 'with the sous' : renew ? 'escalation #6' : 'escalation #4', esc,
+        bodyTitle: 'log', body: (byYou ? [ev('14:20', '→', 'you → sous nova, assigned fix-server', C.amber)] : []).concat(renew ? [
+          ev('14:15', '↻', 'new after ack: 1733412345.001, 1733412399.120', C.amber, C.amber),
+          ev('14:15', '→', 'escalate → the pass #6, owned by sous nova', C.amber),
+          ev('14:15', 'FAIL', '1st · new incident · last archive 27h ago', C.red),
+          ev('14:00', 'FAIL', 'acked · nothing new', C.dim, C.dim),
+          ev('13:45', 'FAIL', '2nd in a row · last archive 26h ago', C.red)
+        ] : byLadder ? [
+          ...(via >= 2 ? [ev('14:20', '◌', 'verify run requested: cook fix-server done', C.blue)] : []),
+          ...(via >= 1 ? [ev('13:41', '→', 'sous nova hired cook fix-server (NOV-412)', C.blue)] : []),
+          ev('13:30', '→', 'sous → sous nova, assigned fix-server', C.amber),
+          ev('13:30', 'FAIL', '1st · last archive 25h 45m ago', C.red),
+          ev('13:15', 'ok', 'last archive 25h 15m ago', C.green)
+        ] : [
+          ev('13:45', 'FAIL', '2nd in a row · last archive 26h ago', C.red),
+          ev('13:45', '→', 'escalate → the pass #4, owned by sous nova', C.amber),
+          ev('13:31', '→', 'cook backups (⏲ server) reading borg logs', C.blue),
+          ev('13:30', 'FAIL', '1st · last archive 25h 45m ago', C.red),
+          ev('13:30', '→', 'create_task → cook backups hired', C.amber),
+          ev('13:15', 'ok', 'last archive 25h 15m ago', C.green)
+        ]),
+        hasLinks: true, links: byYou ? [ { glyph: '●', color: C.cream, ref: 'sous nova', text: 'assigned fix-server (by you)' } ] : renew ? [
+          { glyph: '●', color: C.red, ref: 'pass #6', text: 'Backup again: 2 new alerts after the ack. Take a look?' }
+        ] : byLadder ? [
+          { glyph: '●', color: C.cream, ref: 'sous nova', text: 'assigned fix-server' },
+          ...(via >= 1 ? [{ glyph: via >= 2 ? '✓' : '●', color: via >= 2 ? C.green : C.blue, ref: 'cook fix-server',
+            text: via >= 2 ? 'done · NOV-412' : 'NOV-412 · removing the lock, adding stale-lock cleanup' }] : [])
+        ] : [
+          { glyph: '●', color: C.blue, ref: 'cook backups', text: 'borg "nightly": exit 2, lock file left over' },
+          { glyph: '●', color: C.red, ref: 'pass #4', text: 'No backup for 26 h. Remove the lock and restart?' }
+        ] },
+      'daily-checkup': { title: 'daily-checkup', kind: 'checkup · skill daily-checkup', status: 'WARN',
+        sub: 'collect.sh all → 9 envelopes · wake = always · prod: read · 09:00 daily',
+        msg: 'Script verdicts: 8 PASS, 1 WARN (ads.spend_pacing). The cook read them and wrote the digest.',
+        strip: strip('PPPPWPPPPPPPWP'), hasLadder: false, ladder: [],
+        bodyTitle: 'cook checkup · thread', body: [
+          ev('09:00', 'kitchen', 'Scheduled run. Envelopes in .kitchen/runs/daily-checkup/1123-0900/. Read-only prod approved.', C.dim),
+          ev('09:01', 'tool', 'Read envs.jsonl · 9 lines', C.line, C.dim),
+          ev('09:03', 'checkup', 'Ads: daily cap $120, 78% spent by 14:00, a faster pace than usual, no overrun.', C.blue),
+          ev('09:05', 'tool', 'Chrome · Partner applications: 3 approved by the standing rule', C.line, C.dim),
+          ev('09:06', 'checkup', 'Digest: all green except the ads pace. 3 partner applications approved.', C.blue),
+          ev('09:06', 'kitchen', 'kitchen done · $0.84', C.dim)
+        ],
+        hasLinks: true, links: [ { glyph: '✓', color: C.green, ref: 'cook checkup', text: 'done 09:06 · $0.84 · open thread ⏎' } ] },
+      'daily-wrap': { title: 'daily-wrap', kind: 'routine · skill daily-wrap', status: 'done',
+        sub: '19:00 Mon–Fri · prompt "Evening wrap for today."',
+        msg: 'Next run 19:00. Yesterday: cook wrap posted the evening wrap, 6 min.',
+        strip: strip('PPPPPNNPPPPP'), hasLadder: false, ladder: [],
+        bodyTitle: 'runs', body: [
+          ev('yest.', 'done', 'cook wrap · 6 min · $0.31', C.green),
+          ev('21 Nov', 'done', 'cook wrap · 5 min · $0.28', C.green),
+          ev('20 Nov', 'done', 'cook wrap · 9 min · $0.40', C.green)
+        ], hasLinks: false, links: [] }
+    };
+    // The checkup reads its WARN with the digest; its message follows the triage.
+    const dc = details['daily-checkup'];
+    dc.status = list.find(r => r[1] === 'daily-checkup')[6];
+    dc.msg = !byCook ? 'Script verdicts: 9 PASS. The cook wrote the digest.'
+      : notHired ? 'Script verdicts: 8 PASS, 1 WARN (ads.spend_pacing). No cook: nova\'s daily budget is spent ($23.03 of $20.00); the sous decides the WARN.'
+      : outcome === 'wait' ? 'Script verdicts: 8 PASS, 1 WARN (ads.spend_pacing). The cook is reading them; it decides the WARN: ok or fail.'
+      : outcome === 'ok' ? 'Script verdicts: 8 PASS, 1 WARN (ads.spend_pacing). The cook triaged the WARN ok and wrote the digest.'
+      : 'Script verdicts: 8 PASS, 1 WARN (ads.spend_pacing). The cook triaged the WARN fail: the ladder started.';
+    dc.strip = strip('PPPPWPPPPPPP' + { wait: 'W', ok: 'P', fail: 'F' }[outcome]);
+
+    // The triaged check's detail: the script's message, then the triage's path.
+    const LADW = [['WARN', 'triage: ok / fail']].concat(LAD);
+    const at = byCook ? ['09:00', '09:06', '10:00'] : ['13:45', '14:02', '14:45'];
+    const tri = [ { t: at[0], what: '▲ WARN from the script', color: C.amber },
+      { t: at[0], what: byCook ? '→ cook checkup (decides with the digest)' : '→ sous nova', color: byCook ? C.blue : C.amber } ];
+    if (notHired) tri.push({ t: at[0], what: '◌ cook not hired: daily budget spent $23.03 of $20.00', color: C.red },
+      { t: at[0], what: '→ sous nova (decides instead)', color: C.amber });
+    if (viaPass) tri.push({ t: at[2], what: outcome === 'wait' ? 'asks you: #6 · ok / fail · nobody decided in 1h' : 'asked #6 · nobody decided in 1h', color: outcome === 'wait' ? C.red : C.dim });
+    if (outcome === 'wait' && !viaPass) tri.push({ t: '', what: '… deciding · on the pass at ' + at[2] + ' if nobody decides', color: C.dim });
+    const okWhy = byCook ? 'pace above usual, under the $120 cap; 3 campaigns ramped today' : '3 orders wait for a bank transfer; normal on Mondays';
+    const failWhy = byCook ? 'campaign "Holiday 2" has no cap; spend passes $120 by 16:00' : 'the payment webhook stopped at 13:10; orders do not move';
+    const tAt = viaPass ? '14:52' : at[1];
+    if (outcome === 'ok') tri.push({ t: tAt, what: '✓ ok · ' + decider + ': ' + okWhy, color: C.green });
+    if (outcome === 'fail') tri.push({ t: tAt, what: '✕ fail · ' + decider + ': ' + failWhy, color: C.red }, { t: tAt, what: '1st FAIL → create_task: cook hired', color: C.blue });
+    const triNote = outcome !== 'wait' ? (outcome === 'ok' ? 'This run counts as PASS. Ok holds for this run only: the next WARN is triaged again.' : '')
+      : (viaPass ? 'Nobody decided in 1h: the question waits on the pass. ' : notHired ? 'The checkup cook was not hired (budget): waits for sous nova. ' : 'Waits for ' + (byCook ? 'cook checkup' : 'sous nova') + '. ')
+        + 'ok: this run counts as PASS · fail: the ladder starts.';
+    details[SUBJ] = { title: SUBJ, kind: 'check · job ' + (byCook ? 'daily-checkup' : 'payments'), status: TR[0],
+      sub: byCook ? 'from job daily-checkup · run 09:00' : 'from job payments · run 13:45 · 2.1s',
+      msg: byCook ? 'Ads: 41% of the $120 daily cap spent by 09:00, above the usual pace.' : '3 orders in "processing" over 2h (WARN from 1, FAIL from 5).',
+      strip: strip('PPPPPPPPPPPP' + { wait: 'W', ok: 'P', fail: 'F' }[outcome]),
+      hasLadder: true, ladder: ladder(LADW, { wait: 1, ok: 0, fail: 2 }[outcome]),
+      hasTri: true, tri, triNote,
+      bodyTitle: 'log', body: [
+        ev(at[0], 'WARN', byCook ? '41% of the cap by 09:00' : '3 orders stuck over 2h', C.amber),
+        ev(byCook ? '21:00' : '13:30', 'ok', 'PASS', C.green),
+        ev(byCook ? '09:00' : '13:15', 'ok', 'PASS', C.green)
+      ],
+      hasLinks: byCook || viaPass, links: byCook
+        ? [ notHired ? { glyph: '◌', color: C.red, ref: 'cook checkup', text: 'not hired: daily budget spent $23.03 of $20.00 · retried every tick' }
+          : { glyph: outcome === 'wait' ? '●' : '✓', color: outcome === 'wait' ? C.blue : C.green, ref: 'cook checkup', text: outcome === 'wait' ? 'reading the envelopes' : 'done 09:06 · $0.84' } ]
+        : [ { glyph: '●', color: outcome === 'wait' ? C.red : C.dim, ref: 'pass #6', text: 'WARN orders.stuck: ok or fail?' } ] };
+
+    const row = list.find(r => r[1] === sel) || list[0];
+    const generic = { title: row[1], kind: row[0] ? 'check' : row[2], status: row[6],
+      sub: row[0] ? 'from job ' + list.slice(0, list.indexOf(row)).reverse().find(r => r[0] === 0)[1] : (row[3] + ' · next ' + row[5]),
+      msg: row[6] === 'PASS' ? 'Green. Nothing to do; kitchen stays silent.' : row[6] === 'paused' ? 'Paused by the author (p). Not run until resumed.' : 'See the log.',
+      msgColor: C.dim, strip: strip('PPPPPPPPPPPPPPPPPPPPPPPP'), hasLadder: row[0] === 1, ladder: ladder(LADS, 0),
+      bodyTitle: 'log', body: [ ev('13:45', 'ok', 'PASS', C.green), ev('13:30', 'ok', 'PASS', C.green), ev('13:15', 'ok', 'PASS', C.green) ],
+      hasLinks: false, links: [] };
+    const d = details[sel] || generic;
+    const D = Object.assign({ msgColor: C.text, hasRun: false, run: '', hasEsc: false, escTitle: '', esc: [], hasTri: false, tri: [], triNote: '' }, d,{ glyph: ST[d.status][0], statusColor: ST[d.status][1] });
+
+    // The selected row's buttons, and what its pause means.
+    const si = list.indexOf(row), isCheck = row[0] === 1, job = jobOf(si), h = held(row[0], row[1], si);
+    const checkOff = isCheck && pz.checks.includes(row[1]), jobOff = pz.jobs.includes(job);
+    const triage = isCheck && row[1] === SUBJ && outcome === 'wait';
+    // Run: a job row runs the job (`↻ run now`); a check row runs its job too, so it says so
+    // (`↻ run job`, 2026-12-06): a check has no run of its own.
+    const runBtn = (label) => rq[job] === 'requested' || rq[job] === 'after'
+      ? { label: '◌ requested', key: 'r', style: BTN + 'background: #2a2c3d; color: #ead9a2; cursor: default', go: () => {} }
+      : { label, key: 'r', style: btn(false), go: () => h
+          ? this.setState({ say: ['nova/' + job + ' is paused: resume it first', C.red] })
+          : this.setState({ rq: Object.assign({}, rq, { [job]: 'requested' }), say: ['run requested: nova/' + job + ' · starts within 10s', C.cream] }) };
+    // → sous (s, 2026-12-06): on a bad check not yet with the sous and not acked, or on a job
+    // with such checks; WARNs waiting for triage take o / x instead.
+    const handable = canHand && (isCheck ? row[1] === 'backups.heartbeat' : job === 'server');
+    const handBtn = handable ? [ { label: '→ sous', key: 's', style: btn(false),
+      go: () => this.setState({ you: true, say: ['nova/' + (isCheck ? 'server/' + row[1] : 'server') + ' → sous nova · assigned fix-server', C.cream] }) } ] : [];
+    D.actions = triage
+      ? [ { label: '✓ ok', key: 'o', style: btn(false), go: () => this.setState({ dec: 'ok' }) },
+          { label: '✕ fail', key: 'x', style: btn(false), go: () => this.setState({ dec: 'fail' }) },
+          runBtn('↻ run job'),
+          { label: checkOff ? '▶ resume check' : '‖ pause check', key: 'p', style: btn(checkOff), go: flip('checks', row[1]) } ]
+      : isCheck
+      ? [ runBtn('↻ run job'), ...handBtn,
+          { label: checkOff ? '▶ resume check' : '‖ pause check', key: 'p', style: btn(checkOff), go: flip('checks', row[1]) },
+          { label: 'ack', key: 'a', style: btn(false), go: () => {} } ]
+      : [ runBtn('↻ run now'), ...handBtn,
+          { label: jobOff ? '▶ resume job' : '‖ pause job', key: 'p', style: btn(jobOff), go: flip('jobs', row[1]) } ];
+    const q = isCheck ? '' : rq[row[1]];
+    if (q === 'requested') D.body = [ ev('14:02', '◌', 'run requested by you · the bus starts it within 10s', C.cream, C.cream) ].concat(D.body);
+    if (q === 'after') D.body = [ ev('14:02', '◌', 'run requested by you · starts after run #212 ends', C.cream, C.cream),
+      ev('13:45', '●', 'run #212 running · 17m', C.amber) ].concat(D.body);
+    if (q === 'started') D.body = [ ev('14:02', '●', 'run #213 · requested by you · running', C.amber) ].concat(D.body);
+    if (q === 'after' || q === 'started') {
+      D.glyph = ST.running[0]; D.statusColor = ST.running[1];
+      // First line of the detail, and the run's own cell (working yellow, as in Herdr) at the end of LAST RUNS.
+      D.hasRun = true;
+      D.run = q === 'after' ? '● run #212 running since 13:45 · script · the last verdict FAIL stays until it ends'
+        : '● run #213 running since 14:02 · script · the last verdict FAIL stays until it ends';
+      D.strip = (D.strip || []).concat([{ c: C.amber }]);
+    }
+    if (h) {
+      D.glyph = '‖'; D.statusColor = C.amber; D.msgColor = C.amber;
+      D.msg = h === 'check'
+        ? 'Paused by you at 14:02. Job ' + job + ' still runs it and its verdict shows here, but it climbs nothing: no notify, no cook, no pass question, no page. On resume its streak goes on where it stopped.'
+        : h === 'job'
+          ? 'Job ' + job + ' paused by you at 14:02: its script does not run; ' + (isCheck ? 'this check keeps its last verdict.' : 'its checks keep their last verdicts.')
+          : (pz.all ? 'All checks' : 'Tenant nova') + ' paused at 14:02: nothing runs. '
+            + (tree && !pz.all ? 'Resume it on the tenant\'s row (P)' : 'Resume with the button above') + '; this job\'s own pause, if any, stays.';
+    }
+    D.stripTitle = 'last runs';
+    // The tree's own selections: a tenant row (its summary; the pause button P), another
+    // tenant's job or check (as nova's, in short).
+    if (tree && sel.startsWith('T:')) {
+      const name = sel.slice(2), c = tCnt(name), n = nOf(c), held = tHeld(name), v = worstOf(c);
+      const l = name === 'nova' ? list : OTHER[name];
+      const lf = name === 'nova' ? leafs : leafsOf(l);
+      const rank = { FAIL: 0, UNKNOWN: 1, WARN: 2, PASS: 3 };
+      const jobIn = (r) => { const i = l.indexOf(r); return l.slice(0, i + 1).reverse().find(x => x[0] === 0)[1]; };
+      const badL = lf.filter(r => BAD(r[6]));
+      Object.assign(D, { title: name, kind: 'tenant', glyph: held ? '‖' : n ? ST[v][0] : '·', statusColor: held ? C.amber : n ? ST[v][1] : C.dim,
+        sub: n ? '.kitchen/checks.toml · ' + tJobs(name) + ' jobs · ' + n + ' checks' : 'no .kitchen/checks.toml: nothing scheduled',
+        // Under the all pause, P would only add the tenant's own pause: point at resume all.
+        msg: pz.all ? 'All checks paused at 14:02: resume them with ▶ resume all above.'
+          : held ? 'Tenant ' + name + ' paused at 14:02: nothing runs. Resume with P.'
+          : !tJobs(name) ? 'No checks yet: a .kitchen/checks.toml in the repo adds them.'
+          : !n ? tJobs(name) + ' job, no results yet: r runs it now.'
+          : badL.length ? badL.length + ' of ' + n + ' checks need a look. Pick one below, or open the tenant (Space).'
+          : 'All ' + n + ' checks pass. Kitchen stays silent.',
+        msgColor: held ? C.amber : badL.length ? C.text : C.dim,
+        stripTitle: 'checks · worst first',
+        strip: lf.slice().sort((a, b) => rank[a[6]] - rank[b[6]]).map(r => ({ c: { PASS: C.green, WARN: C.amber, FAIL: C.red, UNKNOWN: C.dim }[r[6]] })),
+        hasLadder: false, hasEsc: false, hasTri: false, hasLinks: false,
+        bodyTitle: badL.length ? 'needs a look' : 'jobs',
+        body: badL.length ? badL.map(r => ev('13:45', r[6], r[1] + ' · job ' + jobIn(r), ST[r[6]][1]))
+          : l.filter(r => r[0] === 0).map(r => ev(r[4], 'ok', r[1] + ' · ' + r[3], C.green, C.dim)),
+        actions: [{ label: T.label, key: 'P', style: T.style, go: T.go }] });
+    } else if (tree && sel.includes('/')) {
+      const [name, id] = sel.split('/'), l = OTHER[name], r = l.find(x => x[1] === id) || l[0], i = l.indexOf(r);
+      const job = l.slice(0, i + 1).reverse().find(x => x[0] === 0)[1], isC = r[0] === 1, s = r[6];
+      Object.assign(D, { title: id, kind: isC ? 'check · job ' + job : r[2], glyph: ST[s][0], statusColor: ST[s][1],
+        sub: name + (isC ? ' · from job ' + job + ' · run 13:45' : ' · ' + r[3] + ' · next ' + r[5]),
+        msg: s === 'PASS' ? 'Green. Nothing to do; kitchen stays silent.' : 'bot: 502 from the webhook endpoint; the script cannot tell up from down.',
+        msgColor: s === 'PASS' ? C.dim : C.text, strip: strip(s === 'PASS' ? 'PPPPPPPPPPPPPPPPPPPPPPPP' : 'PPPPPPPPPPPPPPPPPPPPPUUU'),
+        hasLadder: isC || !l[i + 1] || l[i + 1][0] === 0, ladder: ladder(LADS, s === 'PASS' ? 0 : 1), hasEsc: false, hasTri: false, hasLinks: false,
+        bodyTitle: 'log', body: [ ev('13:45', s === 'PASS' ? 'ok' : s, s === 'PASS' ? 'PASS' : '502 from /webhook', ST[s][1]), ev('13:40', 'ok', 'PASS', C.green) ],
+        // A bad check here (UNKNOWN) under the default ladder went to the sous by itself: no → sous.
+        actions: isC ? [ { label: '↻ run job', key: 'r', style: btn(false), go: () => {} }, { label: '‖ pause check', key: 'p', style: btn(false), go: () => {} }, { label: 'ack', key: 'a', style: btn(false), go: () => {} } ]
+          : [ { label: '↻ run now', key: 'r', style: btn(false), go: () => {} }, { label: '‖ pause job', key: 'p', style: btn(false), go: () => {} } ] });
+    }
+    return { tenants, rows: tree ? treeRows : rows, D, H, T, F, B, M };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — agent thread</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="display: flex; align-items: center; gap: 28px; padding: 0 20px; height: 52px; flex-shrink: 0; border-bottom: 1px solid #3a3d54; background: #222433">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <nav style="display: flex; align-self: stretch; border-left: 1px solid #3a3d54">
+      <a href="Thread.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2">brigade</a>
+      <a href="Pass.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">the pass <span style="color: #f07272">3</span></a>
+      <a href="History.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">history</a>
+      <a href="Inspector.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">inspector <span style="color: #f07272">1</span></a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; align-items: center; gap: 10px">
+      <span style="color: #9195ad">today</span>
+      <span style="color: #a7cf7f">$156.55</span>
+      <span style="color: #9195ad">of $250</span>
+      <div style="width: 120px; height: 6px; background: #3a3d54; border-radius: 3px">
+        <div style="width: 63%; height: 6px; background: #a7cf7f; border-radius: 3px"></div>
+      </div>
+    </div>
+    <span style="color: #7fbbe3">8 cooks</span>
+    <span style="color: #f07272">● 3 on the pass</span>
+  </div>
+
+  <sc-if value="{{showBrigade}}" hint-placeholder-val="{{true}}">
+    <div style="flex: {{brigadeFlex}}; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; overflow: hidden">
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 120px 170px 150px; column-gap: 16px; align-items: center; height: 26px; flex-shrink: 0; padding: 0 20px; color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">
+        <span>agent · task</span>
+        <span>status</span>
+        <span style="text-align: right">$ own / subtree</span>
+        <span style="text-align: right">tok own / subtree</span>
+      </div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
+        <button type="button" onClick="{{r.pick}}" aria-label="Open the thread of {{r.role}} {{r.name}}" style="display: grid; grid-template-columns: minmax(0, 1fr) 120px 170px 150px; column-gap: 16px; align-items: center; height: 26px; flex-shrink: 0; padding: 0 20px; background: {{r.bg}}; border: 0; border-left: 3px solid {{r.mark}}; color: #dcd8c8; font-family: inherit; font-size: 14px; text-align: left; cursor: pointer">
+          <span style="display: flex; align-items: center; gap: 10px; min-width: 0; height: 26px">
+            <span style="display: flex; flex-shrink: 0; height: 26px; margin-right: -6px">
+              <sc-for list="{{r.guides}}" as="g" hint-placeholder-count="0">
+                <span style="width: 24px; height: 26px; display: flex; flex-direction: column">
+                  <span style="height: 13px; margin-left: 10px; box-sizing: border-box; border-left: 1px solid {{g.top}}; border-bottom: 1px solid {{g.horiz}}"></span>
+                  <span style="height: 13px; margin-left: 10px; border-left: 1px solid {{g.bottom}}"></span>
+                </span>
+              </sc-for>
+            </span>
+            <span style="width: 14px; color: {{r.glyphColor}}">{{r.glyph}}</span>
+            <span style="width: 70px; flex-shrink: 0; display: flex; align-items: center; color: {{r.roleColor}}; font-size: 12px"><sc-if value="{{r.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{r.badgeStyle}}">{{r.badge}}</span></sc-if>{{r.roleLabel}}</span>
+            <span style="flex-shrink: 0; color: {{r.nameColor}}; font-weight: {{r.nameWeight}}">{{r.nameShown}}</span>
+            <span style="flex-shrink: 0; color: #ead9a2; margin-left: -4px">{{r.draftMark}}</span>
+            <span style="flex-shrink: 0; color: #9195ad">{{r.task}}</span>
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
+          </span>
+          <span style="color: {{r.statusColor}}">{{r.status}}</span>
+          <span style="color: #a7cf7f; text-align: right">{{r.cost}}</span>
+          <span style="color: #9195ad; text-align: right">{{r.tok}}</span>
+        </button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <div style="flex: {{threadFlex}}; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #3a3d54; background: #1f2030">
+    <div style="display: flex; align-items: center; gap: 12px; height: 38px; flex-shrink: 0; padding: 0 20px; background: #222433; border-bottom: 1px solid #3a3d54">
+      <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">thread</span>
+      <span style="color: {{T.glyphColor}}">{{T.glyph}}</span>
+      <sc-if value="{{T.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{T.badgeStyle}}">{{T.badge}}</span></sc-if>
+      <span style="color: {{T.roleColor}}; font-size: 12px">{{T.role}}</span>
+      <span style="font-weight: 700; color: {{T.nameColor}}">{{T.name}}</span>
+      <span style="color: #9195ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0">{{T.sub}}</span>
+      <span style="flex-grow: 1"></span>
+      <span style="color: #9195ad; font-size: 12px; white-space: nowrap">{{T.meta}}</span>
+      <!-- Session buttons (2026-12-20): compact for every agent with a pane (chef, sous, cook);
+           restart (/clear, then the role's kitchen skill) for the chef and a sous only. Live
+           only while the agent rests (idle / done): working or waiting they are dim and a press
+           says why. Restart asks y / n in the footer; compact goes at once. -->
+      <sc-for list="{{acts}}" as="b" hint-placeholder-count="2">
+        <button type="button" onClick="{{b.press}}" title="{{b.tip}}" style="height: 26px; padding: 0 10px; background: transparent; border: 1px solid #3a3d54; border-radius: 6px; color: {{b.color}}; font-family: inherit; font-size: 12px; cursor: {{b.cursor}}; flex-shrink: 0; white-space: nowrap">{{b.label}} <span style="color: {{b.keyColor}}">{{b.key}}</span></button>
+      </sc-for>
+      <div role="group" aria-label="Thread size" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden; flex-shrink: 0">
+        <sc-for list="{{sizes}}" as="s" hint-placeholder-count="3">
+          <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 26px; padding: 0 10px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+        </sc-for>
+      </div>
+      <button type="button" style="height: 26px; padding: 0 10px; background: transparent; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 12px; cursor: pointer; flex-shrink: 0">⏎ open in herdr</button>
+    </div>
+
+    <sc-if value="{{showBody}}" hint-placeholder-val="{{true}}">
+      <div style="flex: 1; min-height: 0; display: flex">
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 20px; overflow: hidden">
+          <sc-for list="{{msgs}}" as="m" hint-placeholder-count="8">
+            <!-- A turn keeps its lines and paragraphs; markdown is drawn, not shown raw:
+                 **bold**, `code` in cook blue, # headings, - / 1. items with a hanging indent,
+                 ``` blocks behind a guide bar, never reflowed; a | table | drawn as a grid in
+                 guide lines, as Claude Code draws it: columns as wide as their text, a cell
+                 too long for the room wraps inside its column. A run of tool calls folds to
+                 one line (prop `tools`); a click unfolds it. -->
+            <div onClick="{{m.click}}" style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 52px; column-gap: 14px; align-items: baseline; line-height: 1.5; margin-top: {{m.gapTop}}; cursor: {{m.cursor}}">
+              <span style="color: {{m.whoColor}}; font-size: 12px; text-align: right; white-space: nowrap">{{m.who}}</span>
+              <div style="color: {{m.color}}; font-size: {{m.size}}; background: {{m.bg}}; border-left: {{m.edge}}; padding: {{m.pad}}; min-width: 0">
+                <sc-for list="{{m.lines}}" as="l" hint-placeholder-count="1"><div style="{{l.style}}"><sc-for list="{{l.spans}}" as="s" hint-placeholder-count="1"><span style="{{s.style}}">{{s.t}}</span></sc-for><sc-for list="{{l.rows}}" as="tr" hint-placeholder-count="0"><div style="display: table-row"><sc-for list="{{tr.cells}}" as="td" hint-placeholder-count="0"><span style="{{td.style}}"><sc-for list="{{td.spans}}" as="s" hint-placeholder-count="1"><span style="{{s.style}}">{{s.t}}</span></sc-for></span></sc-for></div></sc-for></div></sc-for>
+              </div>
+              <span style="color: #5d6180; font-size: 11px; text-align: right">{{m.at}}</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{T.working}}" hint-placeholder-val="{{false}}">
+            <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr); column-gap: 14px; line-height: 1.5">
+              <span></span>
+              <span style="color: #e3b566; font-size: 12px">● working · {{T.live}}</span>
+            </div>
+          </sc-if>
+        </div>
+
+        <sc-if value="{{T.waiting}}" hint-placeholder-val="{{false}}">
+          <div style="width: 470px; flex-shrink: 0; border-left: 1px solid #3a3d54; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: hidden">
+            <div style="display: flex; align-items: center; gap: 8px; font-size: 12px">
+              <span style="color: #f07272">● waiting for you</span>
+              <span style="flex-grow: 1"></span>
+              <a href="Pass.dc.html" style="font-size: 12px">on the pass #1 ›</a>
+            </div>
+            <div style="border: 1px solid #f07272; border-radius: 6px; padding: 10px 12px; background: #2a2c3d; font-size: 13px; line-height: 1.45; color: #ead9a2">{{T.question}}</div>
+            <div style="background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; padding: 8px 12px; font-size: 12px; line-height: 1.55; color: #b9b6a8; white-space: pre-line">{{T.screen}}</div>
+            <sc-for list="{{T.opts}}" as="o" hint-placeholder-count="3">
+              <button type="button" style="display: flex; gap: 12px; align-items: center; text-align: left; min-height: 34px; padding: 0 12px; background: #24263a; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 13px; cursor: pointer">
+                <span style="color: #ead9a2">{{o.key}}</span>
+                <span>{{o.label}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+
+      <!-- The input box: a rounded frame that word-wraps and grows upward (up to 8 text rows,
+           then scrolls). Top border: whom you write to. Bottom border: the keys. -->
+      <div style="padding: 6px 20px 10px; flex-shrink: 0">
+        <div style="position: relative; border: 1px solid {{boxBorder}}; border-radius: 10px; padding: 12px 16px 14px; background: #1b1c26">
+          <span style="position: absolute; top: -9px; left: 14px; padding: 0 6px; background: #1f2030; color: #9195ad; font-size: 12px; line-height: 16px; white-space: nowrap">to {{T.role}} {{T.name}}</span>
+          <!-- An image (2026-12-16, was alt+v into the agent's pane): alt+v (or a paste with
+               no text) saves the clipboard's image to <state>/images/img-<time>.png and puts
+               [image: <path>] at the cursor, as in every other box; the agent reads the file.
+               The status line says `image saved: <path>`. Images are kept 7 days. Spec
+               2026-12-12-kitchen-image-paste, "One way for every box". -->
+          <sc-if value="{{typingPlain}}" hint-placeholder-val="{{false}}">
+            <div style="color: #dcd8c8; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; max-height: calc(8 * 1.6em); overflow: hidden">{{T.typed}}<span style="color: #ead9a2">▏</span></div>
+          </sc-if>
+          <!-- A long paste (2026-12-20, input = typing + paste): a paste of more than two
+               lines or 800 characters goes into the box as one token [Pasted text #N +M lines]
+               (cream on a lighter fill), as in Claude Code's own prompt; the text stays beside
+               the box. The cursor steps over the token; Backspace, Delete, ctrl+⌫ and ctrl+del
+               take it whole. A send puts the pasted text back in its place, so the agent (and
+               the thread) gets it all; a draft and a stash keep the tokens with their texts. A
+               one-line box (an answer, an assign) joins the paste's lines with spaces on send.
+               #N counts per box. -->
+          <sc-if value="{{withPaste}}" hint-placeholder-val="{{false}}">
+            <div style="color: #dcd8c8; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; max-height: calc(8 * 1.6em); overflow: hidden">{{T.pasteBefore}}<span style="color: #ead9a2; background: #2c2e40">[Pasted text #1 +15 lines]</span>{{T.pasteAfter}}<span style="color: #ead9a2">▏</span></div>
+          </sc-if>
+          <!-- A draft kept (2026-12-12): esc closes the box and keeps the text for this
+               addressee; the board stays usable (answer the pass, pick a row). While a box is
+               open the mouse stays the terminal's, for selecting text. The box shows the draft
+               dim, without a cursor; i (or a click on the box) continues it. Only a send or an
+               emptied box drops it; a failed send comes back as one. -->
+          <sc-if value="{{drafted}}" hint-placeholder-val="{{false}}">
+            <div style="color: #9195ad; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; max-height: calc(3 * 1.6em); overflow: hidden"><span style="color: #ead9a2">✎ </span>{{T.draft}}</div>
+          </sc-if>
+          <sc-if value="{{blank}}" hint-placeholder-val="{{true}}">
+            <div style="color: #5d6180; font-size: 14px; line-height: 1.6">i write · {{T.placeholder}}</div>
+          </sc-if>
+          <!-- A stash (2026-12-15, input = typing + stash): ctrl+s puts the box's text aside and
+               leaves it empty and open, so another reply goes first; the border starts with
+               ⇣ stashed · N lines. The next send brings the stash back into the box (a message,
+               the chef) or the addressee's draft (an answered question, an assign); ctrl+s on
+               an empty box takes it back, on text swaps them; esc keeps both. As Claude Code's
+               own prompt; spec 2026-11-27-kitchen-input-box-design, "Stash". -->
+          <sc-if value="{{typing}}" hint-placeholder-val="{{false}}">
+            <span style="position: absolute; bottom: -9px; left: 14px; padding: 0 6px; background: #1f2030; color: #7a7e98; font-size: 12px; line-height: 16px; white-space: nowrap"><sc-if value="{{withStash}}" hint-placeholder-val="{{false}}"><span style="color: #ead9a2">⇣</span> stashed · {{T.draftLines}} · </sc-if><span style="color: #ead9a2">⏎</span> send · <span style="color: #ead9a2">alt+v</span> image · <span style="color: #ead9a2">alt+⏎</span> new line · <span style="color: #ead9a2">←→↑↓</span> move · <span style="color: #ead9a2">ctrl+s</span> stash · <span style="color: #ead9a2">esc</span> keep as draft</span>
+          </sc-if>
+          <sc-if value="{{drafted}}" hint-placeholder-val="{{false}}">
+            <span style="position: absolute; bottom: -9px; left: 14px; padding: 0 6px; background: #1f2030; color: #7a7e98; font-size: 12px; line-height: 16px; white-space: nowrap"><span style="color: #ead9a2">✎</span> draft · {{T.draftLines}} · <span style="color: #ead9a2">i</span> continue</span>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{confirmReload}}" hint-placeholder-val="{{false}}">
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; flex-shrink: 0; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; font-size: 12px">
+    <span style="color: #e3b566; font-weight: 700">▲ rebuild and restart kitchen? the bus and this board close and come back; agents keep running · y / n</span>
+  </div>
+  </sc-if>
+  <sc-if value="{{confirmRestart}}" hint-placeholder-val="{{false}}">
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; flex-shrink: 0; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; font-size: 12px">
+    <span style="color: #e3b566; font-weight: 700">▲ restart {{T.role}} {{T.name}}? /clear wipes its context, then {{restartSkill}} starts it anew · y / n</span>
+  </div>
+  </sc-if>
+  <sc-if value="{{hasNote}}" hint-placeholder-val="{{false}}">
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; flex-shrink: 0; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; font-size: 12px">
+    <span style="color: {{footNoteColor}}">{{footNote}}</span>
+  </div>
+  </sc-if>
+  <sc-if value="{{showKeys}}" hint-placeholder-val="{{true}}">
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; flex-shrink: 0; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px">
+    <span><span style="color: #ead9a2">↑↓←→</span> pick agent</span>
+    <span><span style="color: #ead9a2">i</span> write to agent</span>
+    <span><span style="color: #ead9a2">⏎</span> send / open in herdr</span>
+    <span><span style="color: #ead9a2">t</span> thread size</span>
+    <span><span style="color: #ead9a2">PgUp PgDn</span> scroll thread</span>
+    <span><span style="color: #ead9a2">C</span> compact <span style="color: #ead9a2">R</span> restart</span>
+    <span><span style="color: #ead9a2">esc</span> back to brigade</span>
+    <span style="flex-grow: 1"></span>
+    <span><span style="color: #ead9a2">F5</span> reload</span>
+    <span><span style="color: #ead9a2">F1</span> keys</span>
+    <span>space orcha · herdr plugin kitchen v0.3</span>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["security","orcha","geo","acme"],"default":"security"},"size":{"editor":"enum","options":["half","full","hide"],"default":"half"},"tools":{"editor":"enum","options":["folded","lines"],"default":"folded"},"footer":{"editor":"enum","options":["keys","confirm reload","confirm restart","compact sent","busy"],"default":"keys"},"input":{"editor":"enum","options":["typing","typing + image","typing + stash","typing + paste","draft kept","empty"],"default":"typing"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const sel = st.sel || this.props.selected || 'security';
+    const size = st.size || this.props.size || 'half';
+    const input = this.props.input || 'typing';
+    const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', green: '#a7cf7f', dim: '#9195ad', cream: '#ead9a2', violet: '#b4a3f5', teal: '#7fd1c2', text: '#dcd8c8' };
+    const G = { working: ['●', C.amber], waiting: ['●', C.red], idle: ['○', C.green], done: ['✓', C.blue] };
+    const ST = { 'in progress': C.amber, waiting: C.red, done: C.blue, scheduled: C.cream, backlog: C.dim };
+    const RC = { chef: C.violet, sous: C.cream, cook: C.blue, commis: C.teal };
+    // Tenant badges: three-letter codes on the tenant's own color, as on the board.
+    const BD = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'], 'bot-b': ['MSB', '#9ad46a'] };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; flex-shrink: 0; background: ';
+
+    const list = [
+      [0, 'working', 'chef', 'orcha', '', 'Portfolio: the week’s course check', 'in progress', '$1.23 / $156.55', '0.4M / 31.2M'],
+      [1, 'waiting', 'sous', 'acme', '', '1 question on the pass · 3 cooks', 'waiting', '$3.10 / $58.97', '1.1M / 14.6M'],
+      [2, 'waiting', 'cook', 'security', 'ACME-2786', 'Password guessing traces in access.log', 'waiting', '$27.65 / $29.75', '3.9M / 4.3M'],
+      [3, 'working', 'commis', 'log-scan', '', '7 days of access.log', 'in progress', '$2.10', '0.4M'],
+      [2, 'working', 'cook', 'bounty', 'ACME-2771', 'Bounty: report #44, reproduce', 'in progress', '$22.89', '3.1M'],
+      [2, 'done', 'cook', 'ups', 'ACME-2790', 'UPS: rate update · retro ✓', 'done', '$3.23', '0.5M'],
+      [1, 'working', 'sous', 'nova', '', '2 cooks', 'in progress', '$2.40 / $34.93', '0.8M / 6.1M'],
+      [2, 'working', 'cook', 'geo', 'HRB-712', 'GEO: traffic from AI answers', 'in progress', '$31.50', '4.6M'],
+      [2, 'idle', 'cook', 'seo', 'HRB-705', 'SEO article: virtual numbers', 'scheduled', '$1.03', '0.2M'],
+      [1, 'waiting', 'sous', 'market', '', '1 question on the pass · 1 cook', 'waiting', '$0.80 / $43.93', '0.3M / 6.8M'],
+      [2, 'waiting', 'cook', 'amazon', 'MRK-118', 'Amazon: activating listings', 'waiting', '$43.13', '6.5M'],
+      [1, 'working', 'sous', 'bot-b', '', '1 cook', 'in progress', '$1.10 / $6.89', '0.2M / 1.1M'],
+      [2, 'working', 'cook', 'listly', 'MB-3', 'Listly: price import', 'in progress', '$5.79', '0.9M']
+    ];
+    const LINE = '#5d6180';
+    const rows = list.map(([depth, state, role, name, task, title, status, cost, tok], i) => {
+      const nextAt = (lvl) => {
+        for (let j = i + 1; j < list.length; j++) {
+          if (list[j][0] < lvl) return false;
+          if (list[j][0] === lvl) return true;
+        }
+        return false;
+      };
+      const guides = [];
+      for (let k = 1; k < depth; k++) {
+        const cont = nextAt(k) ? LINE : 'transparent';
+        guides.push({ top: cont, bottom: cont, horiz: 'transparent' });
+      }
+      if (depth > 0) guides.push({ top: LINE, bottom: nextAt(depth) ? LINE : 'transparent', horiz: LINE });
+      const on = name === sel;
+      const bd = role === 'sous' ? BD[name] : null;
+      return {
+        guides, glyph: G[state][0], glyphColor: G[state][1], role, roleColor: RC[role],
+        hasBadge: !!bd, badge: bd ? bd[0] : '', badgeStyle: bd ? CHIP + bd[1] : '',
+        // One sous per tenant: its row shows only the tenant's chip, in the role column (2026-12-06).
+        roleLabel: role === 'sous' ? '' : role,
+        nameShown: role === 'sous' ? '' : name,
+        name, nameColor: role === 'chef' || role === 'sous' ? C.cream : C.text, nameWeight: role === 'chef' || role === 'sous' ? 700 : 400,
+        task, title, status, statusColor: ST[status] || C.dim, cost, tok,
+        bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent',
+        // A kept draft to this agent: ✎ after its name, in cream (2026-12-12).
+        draftMark: on && input.startsWith('draft') ? '✎' : '',
+        pick: () => this.setState({ sel: name })
+      };
+    });
+
+    // Thread lines: who said it, what, when. Turns sent by the board are "you"; turns that
+    // came through kitchen from a sous or the chef carry that sender.
+    // An incoming turn (2026-12-15) is a flat block, as the terminal draws it: a bar in the
+    // sender's color down its left edge (`▌` on every line), its background (yours `#2c3050`,
+    // others `#24263a`), a column of padding. The agent's own text has neither.
+    const you = (text, at) => ({ who: 'you', whoColor: C.cream, text, at, color: C.text, size: '14px', bg: '#2c3050', edge: '4px solid ' + C.cream, pad: '4px 10px' });
+    const from = (who, color, text, at) => ({ who, whoColor: color, text, at, color: C.text, size: '14px', bg: '#24263a', edge: '4px solid ' + color, pad: '4px 10px' });
+    const say = (who, color, text, at) => ({ kind: 'out', who, whoColor: color, text, at, color: C.text, size: '14px', bg: 'transparent', edge: '0', pad: '0' });
+    const tool = (text, at) => ({ kind: 'tool', who: 'tool', whoColor: '#5d6180', text, at, color: C.dim, size: '12px', bg: 'transparent', edge: '0', pad: '0' });
+
+    // Markdown the way Claude Code draws it, cut down to what fits a terminal cell grid.
+    const CODE = C.blue;
+    const GRID = '#5d6180';
+    const inline = (s, base) => {
+      const out = [];
+      const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+      let last = 0, mt;
+      while ((mt = re.exec(s))) {
+        if (mt.index > last) out.push({ t: s.slice(last, mt.index), style: base });
+        const tok = mt[0];
+        if (tok[0] === '`') out.push({ t: tok.slice(1, -1), style: base + 'color: ' + CODE + ';' });
+        else out.push({ t: tok.slice(2, -2), style: base + 'font-weight: 700; color: #f3efe0;' });
+        last = mt.index + tok.length;
+      }
+      if (last < s.length) out.push({ t: s.slice(last), style: base });
+      return out;
+    };
+    const md = (text) => {
+      const lines = [];
+      let fence = false, blank = false;
+      for (const raw of text.trim().split('\n')) {
+        if (/^\s*```/.test(raw)) { fence = !fence; continue; }
+        if (fence) {
+          lines.push({ style: 'white-space: pre-wrap; overflow-wrap: anywhere; color: ' + CODE + '; border-left: 2px solid #3a3d54; padding-left: 12px; font-size: 13px', spans: [{ t: raw || ' ', style: '' }] });
+          blank = false;
+          continue;
+        }
+        if (!raw.trim()) {
+          if (lines.length && !blank) lines.push({ style: 'height: 0.6em', spans: [] });
+          blank = true;
+          continue;
+        }
+        blank = false;
+        // A markdown table: its `|` lines become one grid; the `|---|` line only ends the header.
+        if (/^\s*\|/.test(raw)) {
+          const cells = raw.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((x) => x.trim());
+          if (cells.every((x) => /^:?-+:?$/.test(x))) continue;
+          const prev = lines[lines.length - 1];
+          const grid = prev && prev.rows && prev.rows.length ? prev : null;
+          const head = !grid;
+          const cell = (x) => ({ style: 'display: table-cell; border: 1px solid ' + GRID + '; padding: 0 1ch; vertical-align: top' + (head ? '; text-align: center' : ''), spans: inline(x, '') });
+          const row = { cells: cells.map(cell) };
+          if (grid) grid.rows.push(row);
+          else lines.push({ style: 'display: table; border-collapse: collapse; margin: 2px 0', spans: [], rows: [row] });
+          continue;
+        }
+        const h = raw.match(/^#{1,6}\s+(.*)/);
+        if (h) { lines.push({ style: '', spans: inline(h[1], 'font-weight: 700; color: ' + C.cream + ';') }); continue; }
+        const li = raw.match(/^(\s*)([-*]|\d+\.)\s+(.*)/);
+        if (li) {
+          const mark = li[2] === '*' ? '-' : li[2];
+          const ind = mark.length + 1;
+          lines.push({ style: 'padding-left: calc(' + li[1].length + 'ch + ' + ind + 'ch); text-indent: -' + ind + 'ch', spans: [{ t: mark + ' ', style: 'color: ' + C.dim + ';' }, ...inline(li[3], '')] });
+          continue;
+        }
+        lines.push({ style: '', spans: inline(raw, '') });
+      }
+      return lines;
+    };
+
+    const threads = {
+      security: {
+        role: 'cook', name: 'security', tenant: 'acme', state: 'waiting',
+        sub: 'ACME-2786 · Password guessing traces in access.log', meta: '$27.65 · ctx 112k / 200k · 1h 12m',
+        placeholder: 'For example: block it and add the fail2ban jail drupal-auth',
+        draft: 'Yes, block all 3 IPs in the WAF, but only on /user/login, not the whole site: our monitoring comes from a similar subnet.\nAnd add the fail2ban jail drupal-auth; show me the config before the restart.',
+        question: '3 IPs (203.0.113.x) are guessing passwords on /user/login: 1 240 attempts in 2 hours, no successful logins. Block them in the Cloudflare WAF?',
+        screen: '› drupal watchdog: 0 successful logins\n› fail2ban: jail drupal-auth is not set up\n● waiting for an answer: block in the WAF?',
+        opts: [{ key: '1', label: 'Yes, block the 3 IPs in the WAF' }, { key: '2', label: 'Only a rate limit on /user/login' }, { key: '3', label: 'No, watch for a day' }],
+        msgs: [
+          from('sous acme', C.cream, 'Brief ACME-2786: find password-guessing traces in 7 days of access.log. If confirmed, propose a block. Do not touch the prod config without asking.', '11:48'),
+          say('security', C.blue, 'On it. First 7 days of logs and fail2ban.', '11:49'),
+          tool('Bash · grep -c "POST /user/login" access.log.2026-11-20 → 1 263', '11:51'),
+          tool('Task · commis log-scan: 7 days of access.log', '11:52'),
+          say('security', C.blue, '3 IPs (203.0.113.x) make 1 240 attempts in 2 hours. The fail2ban jail drupal-auth is not set up.', '12:20'),
+          you('check whether they logged in successfully in 30 days', '12:31'),
+          you('and look at /user/password too', '12:32'),
+          tool('Bash · drush watchdog:show --type=user --count=500 → 0 rows', '12:33'),
+          say('security', C.blue, 'No successful logins from these IPs in 30 days. I propose blocking them in the WAF; waiting for a decision.', '12:54')
+        ]
+      },
+      orcha: {
+        role: 'chef', name: 'orcha', tenant: '', state: 'idle',
+        sub: 'kitchen home · C:\\Users\\you\\kitchen-home', meta: '$1.23 · ctx 41k / 200k',
+        placeholder: 'For example: give nova task HRB-720 and tell me about the budget',
+        draft: 'let’s add jobs for the inspector. collect everything in acme that runs on a schedule (cron, systemd timers, drush queue) and sort it per tenant: what goes into checks, what into routines.\nshow the list first, enable nothing.',
+        msgs: [
+          you('start the sous for acme and market', '09:02'),
+          tool('Bash · kitchen start-sous --tenant acme', '09:02'),
+          tool('Bash · kitchen start-sous --tenant market', '09:03'),
+          say('chef', C.violet, 'The acme and market sous are up. Both asked about trusting the folder; I said yes, as you allowed.', '09:04'),
+          you('give acme ACME-2786, it’s urgent', '11:47'),
+          tool('Bash · kitchen assign --tenant acme --task ACME-2786', '11:47'),
+          say('chef', C.violet, 'ACME-2786 is with acme. The sous hired cook security. 3 questions on the pass: acme/security (WAF), market/amazon (UPC), nova (webhook).', '11:49'),
+          you('how is the budget?', '13:05'),
+          say('chef', C.violet, 'Today $156.55 of $250 (63%). The most: market/amazon, $43.13, with 168k context: a retro soon.', '13:05')
+        ]
+      },
+      geo: {
+        role: 'cook', name: 'geo', tenant: 'nova', state: 'working',
+        sub: 'HRB-712 · GEO: traffic from AI answers', meta: '$31.50 · ctx 141k / 200k · 2h 37m',
+        placeholder: 'For example: add a comparison with last month to the report',
+        live: 'WebFetch · perplexity.ai/search?q=virtual+phone+numbers',
+        msgs: [
+          from('sous nova', C.cream, 'Brief HRB-712: estimate October’s traffic from AI answers (ChatGPT, Perplexity, Gemini) and what to improve in llms.txt.', '10:31'),
+          say('geo', C.blue, 'Starting with GA4: sources with referrer chat.openai.com, perplexity.ai, gemini.google.com.', '10:33'),
+          tool('Bash · ga4 report --dim source --from 2026-10-01 --to 2026-10-31', '10:36'),
+          say('geo', C.blue, 'October: 1 840 sessions from AI answers (+64% on September), 71% Perplexity.', '11:12'),
+          tool('Read · public/llms.txt', '11:40'),
+          say('geo', C.blue, 'Checking which pages Perplexity cites for our queries.', '12:58')
+        ]
+      },
+      acme: {
+        role: 'sous', name: 'acme', tenant: '', state: 'idle',
+        sub: '1 cook', meta: '$3.10 · ctx 88k / 200k',
+        placeholder: 'For example: assign jobs-night-scope and hire a cook',
+        msgs: [
+          you('give me a prompt to fix the kitchen bug where the bus hires different cooks for the same work and takes every slot\n1. I cancelled their work. you can close them\n2. so can’t you do it yourself?', '12:29'),
+          tool("PowerShell · kitchen status 2>&1 | Select-Object -First 8; herdr pane list 2>&1", '12:29'),
+          tool('PowerShell · kitchen stop --help 2>&1 | Select-Object -First 12', '12:29'),
+          tool('PowerShell · foreach ($a in 7,8,9) { kitchen stop $a 2>&1 }; kitchen status 2>&1', '12:29'),
+          tool('PowerShell · kitchen spawn --tenant acme --task jobs-nick-scope --name scope --prompt-file .kitchen/briefs/jobs-nick', '12:29'),
+          say('acme', C.cream, [
+            'Three cooks `sites-smoke` (#7–#9) I stopped with `kitchen stop`. Slots are free (0/3), the pass is empty.',
+            '',
+            '**2. I can’t assign it myself.** `kitchen spawn` refused: «task jobs-night-scope is not assigned; the human must run `kitchen assign` first». Getting around it with `--force` I won’t: kitchen keeps that flag for the human. Options:',
+            '- press `A` on the acme row on the board and give `jobs-nick-scope`, or run `kitchen assign` in your terminal;',
+            '- switch the tenant to mode `auto`: `kitchen autonomy`. Then there is no assignment to ask for.',
+            '',
+            'Right after the assignment I’ll hire cook `scope`, the brief is ready.',
+            '',
+            '**1. A prompt for the kitchen bug.** Run it in a session in `C:\\projects\\herdr-kitchen`:',
+            '',
+            '```',
+            'Bug: the inspector bus hires several cooks for ONE bad job run and fills every cook slot.',
+            '',
+            'Observed (tenant acme, 2026-12-01):',
+            '- Job `sites-smoke` (check job, ladder = { 1 = "create_task" }) ran at 08:32 Kyiv,',
+            '  run id sites-smoke-1201-0832. Its script wrote 5 FAIL envelopes, one per site.',
+            '- The bus hired 3 cooks for that same run: #7, #8 (briefs at 08:32:45) and #9.',
+            '```'
+          ].join('\n'), '12:30'),
+          you('what checks does the project have? propose what to add and how often', '12:41'),
+          tool('PowerShell · kitchen jobs list 2>&1', '12:41'),
+          say('acme', C.cream, [
+            'acme has two checks now. I propose:',
+            '',
+            '| # | Check | What it looks at | How often | Ladder |',
+            '|---|---|---|---|---|',
+            '| 1 | **prod-procs** | `php-fpm`, `nginx`, `varnish` are alive; the queue `drush queue` does not grow; heartbeat files are fresh | every 15 min | sous → escalate → page_me |',
+            '| 2 | **ssl-expiry** | every site’s certificate lives longer than 14 days | daily, 08:00 | create_task |',
+            '| 3 | **deploy-drift** | prod is on the same commit as `origin/master` | daily | notify |',
+            '',
+            'Start with 1: it catches downtime on real orders.'
+          ].join('\n'), '12:43')
+        ]
+      }
+    };
+    const fallback = (r) => ({
+      role: r.role, name: r.name, tenant: '', state: 'idle', sub: r.title, meta: r.cost, placeholder: 'A message to the agent',
+      msgs: [tool('the thread appears once the agent has a Claude session', '')]
+    });
+    const raw = threads[sel] || fallback(rows.find((r) => r.name === sel) || rows[0]);
+    // A cook shows its tenant's badge; a sous its own; the chef none.
+    const tb = raw.tenant ? BD[raw.tenant] : BD[raw.name];
+    const T = {
+      ...raw,
+      glyph: G[raw.state][0], glyphColor: G[raw.state][1], roleColor: RC[raw.role],
+      nameColor: raw.role === 'chef' || raw.role === 'sous' ? C.cream : C.text,
+      hasBadge: !!tb, badge: tb ? tb[0] : '', badgeStyle: tb ? CHIP + tb[1] : '',
+      waiting: raw.state === 'waiting', working: raw.state === 'working',
+      question: raw.question || '', screen: raw.screen || '', opts: raw.opts || [], live: raw.live || ''
+    };
+    const draft = raw.draft || 'a short message to the agent';
+    const n = draft.split('\n').length;
+    const footer = this.props.footer || 'keys';
+    // Compact for any agent with a pane; restart for the chef and a sous only. Both only while
+    // the agent rests: /clear in the middle of a turn would lose the work.
+    const canRestart = raw.role === 'chef' || raw.role === 'sous';
+    const rests = !T.waiting && !T.working;
+    const acts = [['⇲ compact', 'C', true, 'sends /compact: Claude summarises the context and goes on'],
+      ['↻ restart', 'R', canRestart, '/clear, then the kitchen skill: a fresh context (asks y / n)']]
+      .filter((a) => a[2]).map(([label, key, , tip]) => ({
+        label, key, tip: rests ? tip : 'the agent ' + (T.waiting ? 'waits on a dialog' : 'is at work') + ': try once it rests',
+        color: rests ? '#dcd8c8' : '#5d6078', keyColor: rests ? '#ead9a2' : '#5d6078',
+        cursor: rests ? 'pointer' : 'not-allowed', press: () => {}
+      }));
+    const footNote = footer === 'compact sent' ? '/compact sent to ' + T.name + ': Claude summarises its context; ctx drops once it ends'
+      : footer === 'busy' ? T.name + ' is ' + (T.waiting ? 'waiting on a dialog: answer it first' : 'at work: compact and restart wait until it rests') : '';
+    const sizes = [['hide', 'hide'], ['half', 'half'], ['full', 'full']].map(([v, label]) => ({
+      label, on: v === size, bg: v === size ? '#3a3d54' : 'transparent', color: v === size ? C.cream : C.text,
+      pick: () => this.setState({ size: v })
+    }));
+    // A run of two or more tool calls folds to `▸ 4 calls · PowerShell ×4 · last: …`; a click
+    // unfolds it (and folds it back). Tool calls belong to the agent's turn: a gap opens only
+    // where the speaker changes.
+    const fold = this.props.tools !== 'lines';
+    const open = st.open || {};
+    const toggle = (k) => () => this.setState({ open: { ...open, [k]: !open[k] } });
+    const flat = [];
+    const src = raw.msgs;
+    for (let i = 0; i < src.length; i++) {
+      if (src[i].kind !== 'tool') { flat.push({ ...src[i], lines: md(src[i].text) }); continue; }
+      let j = i;
+      while (j + 1 < src.length && src[j + 1].kind === 'tool') j++;
+      const run = src.slice(i, j + 1);
+      const key = sel + ':' + i;
+      if (fold && run.length > 1 && !open[key]) {
+        const names = {};
+        run.forEach((t) => { const n = t.text.split(' · ')[0]; names[n] = (names[n] || 0) + 1; });
+        const counts = Object.entries(names).map(([n, c]) => c > 1 ? n + ' ×' + c : n).join(' · ');
+        const last = run[run.length - 1].text.split(' · ').slice(1).join(' · ');
+        flat.push({ ...run[0], at: run[run.length - 1].at, click: toggle(key), cursor: 'pointer', lines: [{
+          style: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis',
+          spans: [{ t: '▸ ' + run.length + ' calls · ' + counts, style: 'color: ' + C.dim + ';' }, { t: last ? '  · last: ' + last : '', style: 'color: #5d6180;' }]
+        }] });
+      } else {
+        run.forEach((t, k) => flat.push({ ...t, click: run.length > 1 && fold ? toggle(key) : undefined, cursor: run.length > 1 && fold ? 'pointer' : 'default',
+          lines: [{ style: '', spans: [{ t: (run.length > 1 && fold && k === 0 ? '▾ ' : '') + t.text, style: '' }] }] }));
+      }
+      i = j;
+    }
+    const speaker = (m) => m.kind === 'tool' || m.kind === 'out' ? '(agent)' : m.who;
+    const msgs = flat.map((m, i) => ({
+      ...m, click: m.click || (() => {}), cursor: m.cursor || 'default',
+      // A gap where the speaker changes, and between two incoming turns in a row (two of
+      // your messages would read as one block).
+      gapTop: i > 0 && (speaker(flat[i - 1]) !== speaker(m) || (!m.kind && !flat[i - 1].kind)) ? '10px' : '0'
+    }));
+    return {
+      rows, T: { ...T, draft, typed: input.endsWith('+ stash') ? 'yes, roll back the migration first' : input.endsWith('+ image') ? '[image: C:\\Users\\you\\kitchen-home\\.state\\images\\img-20261216-171203-418.png] ' + draft : draft, pasteBefore: 'look at the migration log, ', pasteAfter: ' why does it fail on stage?', draftLines: n === 1 ? '1 line' : n + ' lines' }, msgs, sizes,
+      typing: input.startsWith('typing'), drafted: input.startsWith('draft'), blank: input === 'empty',
+      withStash: input.endsWith('+ stash'), withPaste: input.endsWith('+ paste'),
+      typingPlain: input.startsWith('typing') && !input.endsWith('+ paste'),
+      boxBorder: input.startsWith('typing') ? '#ead9a2' : '#3a3d54',
+      confirmReload: footer === 'confirm reload', confirmRestart: footer === 'confirm restart' && canRestart,
+      restartSkill: raw.role === 'chef' ? '/kitchen-chef' : '/kitchen-sous',
+      hasNote: !!footNote, footNote, footNoteColor: footer === 'busy' ? '#f07272' : '#9195ad',
+      showKeys: footer === 'keys' || (footer === 'confirm restart' && !canRestart), acts,
+      showBrigade: size !== 'full', showBody: size !== 'hide',
+      brigadeFlex: size === 'hide' ? '1' : '0 0 400px', threadFlex: size === 'hide' ? '0 0 38px' : '1'
+    };
+  }
+}
+</script>
+</body>
+</html>

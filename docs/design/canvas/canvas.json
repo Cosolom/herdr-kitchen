@@ -1,0 +1,32 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-20T10:00:00Z"},
+  "title": "Kitchen — Herdr plugin",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 1440, "h": 900, "title": "Brigade — main view", "is_interactive": true},
+    "Pass.dc.html": {"x": 1520, "y": 0, "w": 1440, "h": 900, "title": "The pass — question queue", "is_interactive": true},
+    "Legend.dc.html": {"x": 3040, "y": 0, "w": 1000, "h": 900, "title": "Legend — roles, glyphs, budget"},
+    "History.dc.html": {"x": 0, "y": 1020, "w": 1440, "h": 900, "title": "History — tasks and sessions", "is_interactive": true},
+    "Inspector.dc.html": {"x": 1520, "y": 1020, "w": 1440, "h": 900, "title": "Inspector — checks and reactions", "is_interactive": true},
+    "Thread.dc.html": {"x": 0, "y": 2300, "w": 1440, "h": 900, "title": "Thread — a cook waiting for you", "is_interactive": true},
+    "ThreadChef.dc.html": {"x": 1520, "y": 2300, "w": 1440, "h": 900, "title": "Thread — talking to the chef", "is_interactive": true},
+    "Subtasks.dc.html": {"x": 3040, "y": 2300, "w": 1440, "h": 900, "title": "Thread — a cook's subtasks", "is_interactive": true},
+    "ThreadText.dc.html": {"x": 0, "y": 3320, "w": 1440, "h": 900, "title": "Thread — the text as written: markdown, folded tool calls", "is_interactive": true},
+    "Tenants.dc.html": {"x": 0, "y": 4740, "w": 1440, "h": 900, "title": "Tenants in a strip — short, acme picked", "is_interactive": true},
+    "TenantsFull.dc.html": {"x": 1520, "y": 4740, "w": 1440, "h": 900, "title": "Tenants in a strip — full, nova picked", "is_interactive": true},
+    "Settings.dc.html": {"x": 3040, "y": 4740, "w": 1440, "h": 900, "title": "Board settings — tenant style and order", "is_interactive": true},
+    "Cards.dc.html": {"x": 0, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant A · outline", "is_interactive": true},
+    "CardsB.dc.html": {"x": 1520, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant B · detailed", "is_interactive": true},
+    "CardsC.dc.html": {"x": 3040, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant C · state-colored", "is_interactive": true}
+  },
+  "order": ["Main.dc.html", "Pass.dc.html", "Legend.dc.html", "History.dc.html", "Inspector.dc.html", "Thread.dc.html", "ThreadChef.dc.html", "Subtasks.dc.html", "ThreadText.dc.html", "Tenants.dc.html", "TenantsFull.dc.html", "Settings.dc.html","Cards.dc.html", "CardsB.dc.html", "CardsC.dc.html"],
+  "notes": {
+    "title": {"x": 0, "y": -320, "text": "Kitchen — Herdr plugin (draft v0.1)", "kind": "title1", "maxW": 4040},
+    "thread": {"x": 0, "y": 2040, "text": "Pick an agent, talk to it below", "kind": "title1", "maxW": 4480},
+    "strip": {"x": 0, "y": 4480, "text": "Tenants in a strip — pick one, see its tree", "kind": "title1", "maxW": 4480},
+    "cards": {"x": 0, "y": 5900, "text": "Brigade as nested cards — back for a trial", "kind": "title1", "maxW": 4480}
+  },
+  "designSystems": []
+}

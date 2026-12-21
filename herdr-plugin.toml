@@ -1,0 +1,112 @@
+# herdr-plugin.toml — Kitchen: multi-tenant agent orchestration for Herdr.
+#
+# Windows note: Herdr cannot spawn a manifest's relative command on Windows, so
+# every Windows entry runs scripts\run-kitchen.ps1 through powershell, which
+# locates the plugin root (HERDR_PLUGIN_ROOT) and runs the binary by absolute path.
+
+id = "herdr-kitchen"
+name = "kitchen"
+version = "0.3.0"
+description = "Run many projects in parallel: a sous per workspace hires cooks per task; their questions queue on one pass."
+min_herdr_version = "0.9.4"
+platforms = ["windows", "linux", "macos"]
+
+# Download the release binary for this version, or build from source on any miss.
+[[build]]
+platforms = ["linux", "macos"]
+command = ["/bin/sh", "scripts/fetch-or-build.sh"]
+
+[[build]]
+platforms = ["windows"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/fetch-or-build.ps1"]
+
+# Ensure the `orcha` workspace and the bus pane exist whenever the server starts.
+[[startup]]
+platforms = ["windows"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+  '''& (Join-Path ($env:HERDR_PLUGIN_ROOT.TrimStart([char]92,[char]63)) 'scripts\run-kitchen.ps1') ensure''']
+
+[[startup]]
+platforms = ["linux", "macos"]
+command = ["sh", "-c", '"$HERDR_PLUGIN_ROOT/scripts/run-kitchen.sh" ensure']
+
+# Start a sous in the current workspace (the workspace label names the tenant).
+[[actions]]
+id = "start-sous-windows"
+platforms = ["windows"]
+title = "Kitchen: start sous here"
+contexts = ["workspace"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+  '''& (Join-Path ($env:HERDR_PLUGIN_ROOT.TrimStart([char]92,[char]63)) 'scripts\run-kitchen.ps1') start-sous''']
+
+[[actions]]
+id = "start-sous"
+platforms = ["linux", "macos"]
+title = "Kitchen: start sous here"
+contexts = ["workspace"]
+command = ["sh", "-c", '"$HERDR_PLUGIN_ROOT/scripts/run-kitchen.sh" start-sous']
+
+# Open the chef: one tab in `orcha` to talk to about every tenant.
+[[actions]]
+id = "start-chef-windows"
+platforms = ["windows"]
+title = "Kitchen: start chef"
+contexts = ["workspace"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+  '''& (Join-Path ($env:HERDR_PLUGIN_ROOT.TrimStart([char]92,[char]63)) 'scripts\run-kitchen.ps1') start-chef''']
+
+[[actions]]
+id = "start-chef"
+platforms = ["linux", "macos"]
+title = "Kitchen: start chef"
+contexts = ["workspace"]
+command = ["sh", "-c", '"$HERDR_PLUGIN_ROOT/scripts/run-kitchen.sh" start-chef']
+
+# The board (brigade, the pass, history): focus it, or open it in `orcha`.
+[[actions]]
+id = "open-board-windows"
+platforms = ["windows"]
+title = "Kitchen: open board"
+contexts = ["workspace"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+  '''& (Join-Path ($env:HERDR_PLUGIN_ROOT.TrimStart([char]92,[char]63)) 'scripts\run-kitchen.ps1') open-board''']
+
+[[actions]]
+id = "open-board"
+platforms = ["linux", "macos"]
+title = "Kitchen: open board"
+contexts = ["workspace"]
+command = ["sh", "-c", '"$HERDR_PLUGIN_ROOT/scripts/run-kitchen.sh" open-board']
+
+# Re-run ensure on demand (for example after the bus pane was closed).
+[[actions]]
+id = "ensure-windows"
+platforms = ["windows"]
+title = "Kitchen: ensure bus"
+contexts = ["workspace"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+  '''& (Join-Path ($env:HERDR_PLUGIN_ROOT.TrimStart([char]92,[char]63)) 'scripts\run-kitchen.ps1') ensure''']
+
+[[actions]]
+id = "ensure"
+platforms = ["linux", "macos"]
+title = "Kitchen: ensure bus"
+contexts = ["workspace"]
+command = ["sh", "-c", '"$HERDR_PLUGIN_ROOT/scripts/run-kitchen.sh" ensure']
+
+# Rebuild kitchen aside, then swap the exe and restart the bus and the board; the agents keep
+# their panes. The result shows as a notification and in target/reload.log.
+[[actions]]
+id = "reload-windows"
+platforms = ["windows"]
+title = "Kitchen: rebuild & restart"
+contexts = ["workspace"]
+command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+  '''& (Join-Path ($env:HERDR_PLUGIN_ROOT.TrimStart([char]92,[char]63)) 'scripts\reload.ps1'); exit $LASTEXITCODE''']
+
+[[actions]]
+id = "reload-unix"
+platforms = ["linux", "macos"]
+title = "Kitchen: rebuild & restart"
+contexts = ["workspace"]
+command = ["sh", "-c", 'sh "$HERDR_PLUGIN_ROOT/scripts/reload.sh"']

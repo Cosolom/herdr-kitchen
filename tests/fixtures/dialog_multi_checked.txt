@@ -1,0 +1,14 @@
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Bugs
+
+  Which to file?
+  ❯ 1. [✔] alpha
+           first
+    2. [ ] beta
+           second
+    3. [✔] gamma
+           third
+    4. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel

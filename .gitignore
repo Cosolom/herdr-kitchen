@@ -1,0 +1,4 @@
+.superpowers/
+/target
+*.sqlite*
+/.claude/worktrees/

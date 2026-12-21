@@ -1,0 +1,57 @@
+# Step templates every tenant sees. A sous picks one when it hires a cook (`spawn --steps`);
+# the cook keeps the steps (`kitchen steps`); `required` steps gate `kitchen done`; a `split`
+# step is the work itself and the cook splits it into its own steps. Appended to
+# kitchen.toml by the setup.
+
+[defaults.step_templates.bugfix]
+when = "a bug in code that goes to production"
+steps = [
+  "reproduce: a red test",
+  { title = "fix", split = true },
+  "green test",
+  { title = "deploy", required = true },
+  { title = "check the deploy", required = true },
+  { title = "check monitoring and alerts", required = true },
+  { title = "log time if you track it", required = true },
+  { title = "close the task", required = true },
+]
+
+[defaults.step_templates.feature]
+when = "new functionality or an improvement in code"
+steps = [
+  "understand the task",
+  { title = "implement", split = true },
+  "tests",
+  { title = "PR and review", required = true },
+  { title = "deploy", required = true },
+  { title = "check the deploy", required = true },
+  { title = "check monitoring and alerts", required = true },
+  { title = "log time if you track it", required = true },
+  { title = "close the task", required = true },
+]
+
+[defaults.step_templates.config]
+when = "no code: settings, admin panels, services, content"
+steps = [
+  { title = "make the changes", split = true },
+  { title = "check the result", required = true },
+  { title = "log time if you track it", required = true },
+  { title = "close the task", required = true },
+]
+
+[defaults.step_templates.research]
+when = "research, comparing options, answering a question"
+steps = [
+  { title = "gather the facts", split = true },
+  "conclusions",
+  { title = "report in the task", required = true },
+  { title = "log time if you track it", required = true },
+]
+
+[defaults.step_templates.umbrella]
+when = "an umbrella: the work is split into subtasks in the tracker"
+steps = [
+  "plan the subtasks in the tracker",
+  { title = "all subtasks closed", required = true },
+  { title = "close the umbrella", required = true },
+]

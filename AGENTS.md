@@ -1,0 +1,595 @@
+# herdr-kitchen — agent entry point (development)
+
+> **Asked to install or set up kitchen for a user?** Follow [`SETUP.md`](SETUP.md). The rest of
+> this file is for developing kitchen.
+
+Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
+- A **chef** sits in the `orcha` workspace.
+- One **sous** runs per tenant workspace and hires **cooks**: one Claude Code session per task.
+- Every question an agent waits on lands on one queue, **the pass**, routed by a deterministic
+  **bus** (Rust) over the Herdr socket API and a SQLite ledger.
+
+## Read first
+
+1. [`docs/history/2026-11-origin-and-decisions.md`](docs/history/2026-11-origin-and-decisions.md):
+   why kitchen exists, the author's requirements, every decision, current status, next steps.
+2. [`docs/superpowers/specs/2026-11-20-kitchen-design.md`](docs/superpowers/specs/2026-11-20-kitchen-design.md):
+   the design (the binding spec). §8 has the phases; §11 lists the calls Claude made.
+3. [`docs/design/`](docs/design/README.md): the approved visual design for the TUI.
+4. [`README.md`](README.md): install, config, commands.
+5. Plans: `docs/superpowers/plans/`. Acceptance logs: `docs/acceptance/`.
+
+## Status
+
+- **Phase 1 (bus, ledger, CLI, skills, chef/sous/cook flow):** done, on `main`.
+- **Phase 2 (TUI, commis, `plan` autonomy, releases):** done, on `main`
+  (plan `docs/superpowers/plans/2026-11-21-kitchen-phase2.md`). Then the board became one
+  cockpit (agent thread, chef as the top row, mouse, badges) and agents resume like Herdr
+  agents: plan `docs/superpowers/plans/2026-11-22-kitchen-thread.md`, binding addendum
+  `docs/superpowers/specs/2026-11-22-kitchen-board-and-resume.md`. Still open: live checks in
+  the author's session, release (push, tag, relink: author's OK), a working day on
+  acme/nova/market.
+- **Phase 3 (history, inspector, scheduled checks, chef drift, budgets):** the inspector
+  (scheduled checks, checkups, routines, the inspector tab) is on `main` (spec
+  `docs/superpowers/specs/2026-11-23-kitchen-inspector-design.md`, plan
+  `docs/superpowers/plans/2026-11-23-kitchen-inspector.md`). Run live in `kitchen-lab` on
+  2026-11-23: notify → escalate → page_me → ack → recovered with script checks; that run found
+  the WSL-bash bug (fixed). Not yet run live: checkups and routines (scheduled cooks), chef
+  jobs, a real tenant's `checks.toml` (nova). Chef drift and budgets are next.
+- **Cook subtasks** (progress of an umbrella task from its tracker subtasks, via a tenant
+  `subtasks_cmd`): spec `docs/superpowers/specs/2026-11-26-kitchen-subtasks-design.md`, plan
+  `docs/superpowers/plans/2026-11-26-kitchen-subtasks.md`. Run live in `kitchen-lab` on
+  2026-11-26 with a stub script. acme has the first real script
+  (`C:\projects\acme-docs\scripts\kitchen-subtasks.sh`, YouTrack, wired in the live
+  `kitchen.toml`). Not yet: seen live on a real acme cook; nova (ClickUp).
+- **Adopting a thread** (an existing Claude session becomes a cook: chef `assign --session
+  --name`, sous `spawn --resume`; ledger v5): spec
+  `docs/superpowers/specs/2026-11-26-kitchen-adopt-design.md`, plan
+  `docs/superpowers/plans/2026-11-26-kitchen-adopt.md`. Run live in `kitchen-lab` on
+  2026-11-26 (`docs/acceptance/2026-11-26-adopt-lab.md`). Not yet: a real sous hiring one, a
+  real umbrella thread.
+- **The input box** (every text input but the filter: a rounded box that word-wraps, grows to 8
+  rows, has a cursor, Alt+Enter new line, bracketed paste; `ratatui-textarea`): spec
+  `docs/superpowers/specs/2026-11-27-kitchen-input-box-design.md`, plan
+  `docs/superpowers/plans/2026-11-27-kitchen-input-box.md`. Run in `kitchen-lab` on 2026-11-28
+  (`docs/acceptance/2026-11-28-input-box-lab.md`): a 3-line message reached Claude whole;
+  Shift+Enter and Ctrl+J arrive through Herdr as Enter. Not yet: a real paste, a real Shift+Enter
+  from the author's terminal, the live install (reload is the author's call).
+  Since 2026-12-15 a paste on Windows (keys, no `Event::Paste`) is read as one: a burst of
+  text keys with a line break inside goes into the box whole (`tui::burst`). Found live: a
+  pasted letter sent its first line to the sous. Lab test `lab_paste_into_the_board`. Not yet
+  seen live (reload is the author's call).
+  Since 2026-12-20 (canvas `Thread` prop `input = typing + paste`; spec: the input box design,
+  "A long paste as a token") a paste of 3+ lines or over 800 characters goes into a box as
+  `[Pasted text #N +M lines]`, as in Claude Code's prompt; Backspace / Delete take it whole,
+  the cursor steps over it, a send puts the text back. Ctrl+Del / Ctrl+Backspace delete a word
+  (the crate had only Alt). Not yet seen live (no ledger migration; reload is the author's call).
+- **Compact and restart an agent** (2026-12-20, canvas `Thread` prop `footer`): the thread
+  title's `⇲ compact C` (chef, sous, cook) types `/compact`; `↻ restart R` (chef and sous
+  only, asks y / n) types `/clear`, waits for the pane to rest, then `/kitchen-chef` or
+  `/kitchen-sous` (`commands::agent::compact` / `restart`). Both only while the agent rests
+  (dim buttons, a status line says why). Lab test `lab_clear_reports_a_new_session`: Herdr
+  reports the new session after `/clear` and the session's name is kept. No ledger
+  migration. Not yet seen live (reload is the author's call).
+- **Agent settings** (every launched agent gets `--settings` with `agent_settings`, default
+  `outputStyle = "Concise"`, only for keys the user and project leave unset): spec
+  `docs/superpowers/specs/2026-11-30-kitchen-agent-settings-design.md`, plan
+  `docs/superpowers/plans/2026-11-30-kitchen-agent-settings.md`. Run in `kitchen-lab` on
+  2026-11-30 (`docs/acceptance/2026-11-30-agent-settings-lab.md`). Known gap: Herdr's own
+  restore after a Herdr restart resumes agents without kitchen's flags. Since 2026-12-02 cooks
+  also start with `promptSuggestionEnabled = false` (a sous took a cook's greyed suggestion for
+  typed text); not yet seen live.
+- **Handing a task to a cook on the topic** (`kitchen spawn --to <cook>`: a done cook gets it at
+  once, a busy one right after its `done`; ledger v6 `handoffs`): spec
+  `docs/superpowers/specs/2026-11-30-kitchen-handoff-design.md`, plan
+  `docs/superpowers/plans/2026-11-30-kitchen-handoff.md`. Not yet run live.
+- **Escalation status and the sous's report** (`kitchen jobs report`: the sous brings its
+  finding on a handed check back; a pass question whose ack / assign `fix-<job>` options kitchen
+  carries out; the inspector shows the escalation's path and is redrawn per the canvas; ledger
+  v7): spec `docs/superpowers/specs/2026-11-30-kitchen-escalation-status-design.md`, plan
+  `docs/superpowers/plans/2026-11-30-kitchen-escalation-status.md`. Run in `kitchen-lab` on
+  2026-11-30 (`docs/acceptance/2026-11-30-escalation-status-lab.md`). Not yet: the live install
+  (reload migrates the live ledger to v7: author's call), a real acme sous.
+- **Agent tab names** (every tenant agent's Herdr tab is `<name>@<tenant>`: `sous@acme`,
+  `security@nova`; `kitchen ensure` renames live agents' older tabs): spec
+  `docs/superpowers/specs/2026-11-30-kitchen-agent-names-design.md`, plan
+  `docs/superpowers/plans/2026-11-30-kitchen-agent-names.md`. Run in `kitchen-lab` on 2026-11-30
+  (`docs/acceptance/2026-11-30-agent-names-lab.md`). Not yet: the live install.
+- **Pausing checks** (all, a tenant, a job, a check; inspector buttons, `p` / `P`,
+  `kitchen jobs pause --all | T | T/JOB | T/JOB/CHECK`; ledger v8 `holds`): spec
+  `docs/superpowers/specs/2026-12-01-kitchen-pause-design.md`, plan
+  `docs/superpowers/plans/2026-12-01-kitchen-pause.md`. Not yet: run live (reload migrates the
+  live ledger to v8: author's call).
+- **One reaction per job run** (2026-12-01): `create_task`, `run_runbook` and `escalate` fire
+  once per bad run of a job, not per check; scheduled cooks leave the last free slot to the
+  sous (unless `max_cooks = 1`). Not yet run live.
+- **A job keeps one tab** (2026-12-02): the next run's cook closes the done scheduled cooks of
+  the job's earlier runs (event `cook_replaced`); found live: three idle `sentry-sweep` cooks in
+  acme. Not yet run live.
+- **The sous hears of finished cooks** (2026-12-02): once a hand-hired cook has run `kitchen
+  done` and its pane is idle, the bus prompts the sous ("Cooks finished their tasks in T: ...",
+  one prompt per tenant) to read the summary, check, update the tracker, keep or close the cook;
+  ledger v9 `tasks.reported_at` (the upgrade reports each live cook's last finished task once).
+  Found live: done cooks hung for hours, nobody told the sous. Not yet run live (reload migrates
+  the live ledger to v9: author's call).
+- **Verification run after a fix** (2026-12-02): a job's fix cook (`create_task`, or a
+  checkup's cook on a bad run) ending `done` makes the bus run the job's command at once,
+  marked `verify` (`verify run #N` in the inspector's log). PASS recovers; still bad: no new
+  cook, a pass question "fix did not hold". `kitchen jobs verify <job>` (sous, own tenant) or
+  `T/JOB` (human, chef). Ledger v10 (`jobs.verify_requested`, `check_runs.verify`); spec: the
+  inspector design §8. Not yet run live (reload migrates the live ledger to v10: author's call).
+- **Run now shows until the bus takes it** (2026-12-02, canvas `Inspector` prop `run`): NEXT
+  `◌ now` / `◌ after`, the button `[◌ requested r]`, a log line and the status line say when
+  it starts (tick 10 s, `bus::TICK`); a paused job, tenant or all refuses `run` and `verify`
+  (red) instead of the bus dropping the request. Found live: "run now" gave no sign. Not yet
+  seen live.
+- **A WARN is triaged** (2026-12-02, canvas `Inspector` prop `warn`): a WARN waits for ok
+  (the run counts as PASS) or fail (the ladder starts).
+  - Who decides: the checkup's cook (brief), else the sous (prompt); after 1 h, the human on
+    the pass.
+  - The command: `kitchen jobs triage J/C ok|fail --why`.
+  - On the board: `o` / `x` (asks why), a TRIAGE section, the ladder's WARN step.
+  - No more WARN notification. Ledger v11 `check_state.triage`.
+  - Spec `docs/superpowers/specs/2026-12-02-kitchen-warn-triage-design.md`.
+  - Found live: `acme/sentry-sweep` WARN on stage noise for three runs, the verdict buried in
+    the cook's thread.
+  - Not yet run live (reload migrates the live ledger to v11: author's call).
+- **The brigade table as in the canvas `Main`** (2026-12-02): caret, glyph and role step in
+  with the depth; chip, name, task id and title flow in one column; status, $ and tokens on
+  the right (numbers right-aligned); `▸` on a folded node, and tenants without a sous start
+  folded; the inspector row's glyph and status follow its worst check (`✕ fail`, `▲ warn`,
+  `◆ ok`) and read `14 ok · 1 warn · 0 fail · next 14:00`; the chef row is named after the
+  home; chips are padded; scheduled cooks' titles are `scheduled <kind>` (no `⏲`: drawn two
+  columns wide, it shifted rows). Not yet seen live (reload is the author's call).
+- **A tenant row is its chip** (2026-12-06, canvas `Main`, `Thread`, `Subtasks`, `Cards`):
+  one sous per tenant, so the brigade table's tenant row shows only the tenant's chip (`ACM`)
+  in the role column, then its summary, and a tenant card's title is its chip alone; no
+  `sous` tag, no repeated tenant name. Not yet seen live
+  (reload is the author's call).
+- **No role word in the brigade table** (2026-12-07, canvas `Main`): a row's name is in its
+  role's color (chef violet, cook blue, commis teal, inspector amber; the inspector row is
+  named `inspector`), no `cook` / `chef` tag; a tenant's chip is followed by its summary.
+  Not yet seen live (reload is the author's call).
+- **The task column and column toggles** (2026-12-08, canvas `Main`): the brigade table's
+  task id sits in a `TASK` column (in the state color while the agent works or waits); no
+  `STATUS` column (the glyph says it); the table view's top bar has `task ctx $ tok`
+  segments that hide or show those columns (`Toggles::cols` in `.state/tui.toml`; they replace
+  the card style segments there). Not yet seen live (reload is the author's call).
+  Since 2026-12-15 (canvas `Settings`, `Main`) the columns are shown or hidden in the board
+  settings (`,`: `[x] progress [x] ctx …`, `←→` pick, space flips, ⏎ saves), no longer in
+  the top bar. Not yet seen live (no ledger migration; reload is the author's call).
+- **Brigade focus** (2026-12-13, canvas `Main` prop `view`): the eye finds what needs the
+  author. Spec `docs/superpowers/specs/2026-12-13-kitchen-brigade-focus-design.md`, plan
+  `docs/superpowers/plans/2026-12-13-kitchen-brigade-focus.md`.
+  - The card view was removed here (`v`, `c`, the `Cards*` artboards); back since
+    2026-12-14 for a trial (below).
+  - A row that needs the author (own question on the pass not handed to the sous, a blocked
+    pane; a check question marks the inspector row) has a red bar and a faint red wash
+    (`theme::QUESTION_BG`); calm rows are dim; the chef and tenant rows read a red `● N`.
+  - A folded tenant reads its summary (`1 waiting · 2 working · 1 done · 3 idle · ✕ 1 fail ·
+    ▲ 1 warn`), progress summed, the largest context (`Model::summary`).
+  - Focus (`F`, the top bar's `all │ needs you`, `Toggles::focus`): only what needs the author,
+    its ancestors and every tenant.
+  - One level as folders: the first row is the level (`▴`), ⏎ or a double click goes up; the
+    header line reads the path (`orcha › acme`).
+  - `n` / `N` jump to the next / previous row that needs the author.
+
+  No ledger migration. Not yet seen live (reload is the author's call).
+- **Tenants in a strip, board settings, cards back** (2026-12-14, canvas `Tenants`,
+  `TenantsFull`, `Settings`, `Cards*`): spec
+  `docs/superpowers/specs/2026-12-14-kitchen-tenant-strip-design.md`.
+  - A third level mode `tenants` (`l` cycles; the levels segments): the chef and every shown
+    tenant in one line, `│` between them, a rolled-up dot each (red needs you or waits, amber
+    works, blue an unread finish, green `○` a cook rests unaccepted, dim `✓` all accepted or
+    none); below only the picked one's tree; `[` / `]` or a click picks (`strip_pick`).
+  - Settings (`,`): the strip's style short / full (the title on the chip; new `kitchen.toml`
+    tenant field `title`, default the id) and the tenants' order in the brigade
+    (`tenant_style`, `tenant_order` in `tui.toml`).
+  - The card view is back for a trial (`v`, `c`, the view and card style segments); focus
+    filters the table only.
+  - Since 2026-12-15 (canvas `Tenants` prop `mark`): only the picked item's chip is filled,
+    with a `▀` bar in its color under it; the others are dimmed colored text. Found live: the
+    picked tenant was hard to tell.
+  - Since 2026-12-15 (later): the bar is `━` under the chip only (`▀` touched the fill and ran
+    under the dot: a two-row block); the canvas draws the strip in terminal cells (square,
+    one row). Found live: the board looked worse than the canvas.
+
+  No ledger migration. Not yet seen live (reload is the author's call; `title` goes into the
+  live `kitchen.toml` only after the reload: the release refuses unknown fields).
+- **The board after a Herdr restart** (2026-12-10): a running board holds `.state/board.lock`;
+  `ensure` and `open-board` take the recorded board pane as alive only with that lock (or
+  within 60 s of opening it), else close it (unless an agent's) and open a new board. Found
+  live: Herdr restored the board's tab as a bare pwsh with the same pane id, and the startup
+  `ensure` saw "board already open". Not yet seen live (reload is the author's call).
+- **The board as a Herdr agent** (2026-12-10): the board reports itself on its pane as agent
+  `kitchen` (`blocked` while questions wait on the pass, else `idle`; on start, on a change,
+  each minute), with `resume_argv = ["kitchen", "tui"]` when `kitchen` on `PATH` is its exe, so
+  Herdr restarts it after a clean restart; its terminal title `N on the pass` is the sidebar's
+  text. `ensure` closes the dead tab of a bus that once ran (Herdr restores it as a bare shell).
+  Spec `docs/superpowers/specs/2026-12-10-kitchen-board-agent-design.md`. Run in `kitchen-lab`
+  on 2026-12-10 (spike + dev build: `kitchen blocked`, title `2 on the pass` → `1 on the
+  pass`). Not yet seen live (reload is the author's call).
+  Since 2026-12-11 it reports all agents rolled up: pass or a blocked pane `blocked`, else any
+  working `working`, else any unread finish `done`, else `idle`; title `2 on the pass · 3
+  working · 1 done`. Not yet seen live.
+- **One finding, one question** (2026-12-10): a sous report whose note matches an open report
+  question of another check of the job joins it (`sous nova on security-audit (a, b): ...`);
+  `kitchen jobs report <job>` reports all the job's bad checks at once; an ack acks them all;
+  the question closes (recovered, check gone, new incident) only once no bad check stands on
+  it. The hand prompts and the sous skill say to report a shared cause once. Found live: nova's
+  sous reported four `security-audit` checks with one note, four alike questions. Not yet
+  seen live (no ledger migration; reload is the author's call; tenants need
+  `install-skills`).
+- **Tenant groups** (2026-12-09, canvas `Main` prop `groups`): a tenant's `group` (the old
+  display tag) gets a segment in the brigade tab's top bar; a click or `g` then `1`…`9` hides
+  the group's tenants from the brigade only (pass, history, inspector, totals keep them), `g0`
+  shows all; kept in `.state/tui.toml` (`hidden_groups`). Spec
+  `docs/superpowers/specs/2026-12-09-kitchen-groups-design.md`, plan
+  `docs/superpowers/plans/2026-12-09-kitchen-groups.md`. Not yet seen live (no ledger
+  migration; reload is the author's call; the live `kitchen.toml` already has three groups).
+- **The sous declines an assignment** (2026-12-07): `kitchen decline --task ID --why` (sous
+  only) removes the task's open assignments (event `assign_declined`); a check's `fix-<job>`
+  goes to the author as the sous's report on the job's handed check (the inspector reads
+  `sous asks`, options ack / run now), any other task to the chef. No ledger migration. Found
+  live: nova's sous left `fix-sentry-sweep` (a kitchen bug) unhired, the inspector read
+  `→ sous` for hours. Not yet run live (tenants need `install-skills` for the sous skill).
+- **The sous proposes a cook** (2026-12-09): a task the author gives a sous in chat is done
+  by the sous if it takes minutes; otherwise `kitchen propose --task --title --why` puts a
+  `proposal` question on the pass (hire a cook → a `human` assignment / do it yourself / not
+  needed / text), carried out by kitchen. No ledger migration (the proposal sits in the
+  question's `raw`). Spec `docs/superpowers/specs/2026-12-09-kitchen-propose-design.md`.
+  Found live: acme's sous could not staff a task given in chat. Not yet run live (tenants
+  need `install-skills`; reload is the author's call).
+  Since 2026-12-11 a proposal may carry an existing thread (`--session --short [--ref]`,
+  the sous's own tenant only): "hire" assigns it as `assign --session`. Found live: acme's
+  sous could not bring back a cook. Not yet run live.
+- **Cook names, task steps, questions through the dialog** (2026-12-10, canvas `Main`,
+  `Subtasks`): a cook is named `<task number> <short>` (`spawn --ref --short`; the name follows
+  the task on `--to`; `kitchen rename`); step templates in `kitchen.toml` (`step_templates`,
+  none shipped), picked at hire (`--steps`), kept by the cook (`kitchen steps`), required ones
+  gate `kitchen done` (exit 5); one `PROGRESS` column (tracker subtasks, else steps) replaces
+  `TASK`; a `steps` tab beside the thread; the subtasks script gets the ref; sous and chef
+  skills ask only through `AskUserQuestion`. Ledger v15. Spec
+  `docs/superpowers/specs/2026-12-10-kitchen-names-and-steps-design.md`. Lab run
+  `docs/acceptance/2026-12-10-names-steps-lab.md`. Live since 2026-12-10:
+  - ledger v15;
+  - skills installed;
+  - templates in the live `kitchen.toml`;
+  - hand-hired cooks renamed.
+
+  Not yet seen: a real sous and cook using them (history §8 item 0).
+  Since 2026-12-16 (canvas `Subtasks` `bounty`, `listly`; spec §5.2a) a template step may be
+  `split = true`, the work itself: `steps start|done` refuse it until the cook runs `kitchen
+  steps split N "a" "b" …` (at least two); its own steps take its place under a `▾ <title> 1 of
+  3` line, and the progress counts them. Ledger v19 (`steps.split`, `steps.grp`). Found live:
+  ACME-3794 sat at `[~] 1 make the changes`, 0/4, for an hour of work. Not yet seen live
+  (reload migrates the live ledger to v19: author's call; tenants need `install-skills`; `split`
+  goes into the live templates).
+- **Drafts in the input box** (2026-12-12, canvas `Thread` prop `input = draft kept`): Esc
+  keeps a box's text as a draft for its addressee, `i` (or the same box) brings it back; a
+  failed send comes back as one; the thread box shows it dim behind `✎`, the agent's row `✎`.
+  Spec: the input box design, "Drafts". Found live: a question on the pass while writing to an
+  agent, and Esc lost the text. Not yet seen live (no ledger migration; reload is the
+  author's call).
+  Since 2026-12-20 drafts, stashes and the open box's text outlive a reload
+  (`.state/drafts.json`, `tui::drafts`). Not yet seen live (reload is the author's call).
+  Since 2026-12-15 Ctrl+S stashes a box's text (`⇣ stashed` on its border) so another reply
+  goes first; the next send brings it back (spec: the input box design, "Stash"; canvas
+  `Thread` prop `input = typing + stash`). Not yet seen live: whether Ctrl+S reaches the board through Herdr.
+- **An image in the input box, incoming turns on a background** (2026-12-12, canvas `Thread`
+  prop `input = typing + image`): Ctrl+V / Alt+V / an empty paste in a message box sends
+  `alt+v` to the agent's pane (`ctrl+v` through Herdr does nothing), Claude Code attaches the
+  clipboard's image as `[Image #N]`, the box counts it (`▣ 1 image in the agent's prompt`); ⏎
+  sends the text after it or the image alone. Incoming turns are drawn on the canvas's
+  background (`you` `#2a2c3d`, others `#24263a`). Since 2026-12-15 an incoming turn has a `▌`
+  in the sender's color down its left edge, yours on `#2c3050`, and two in a row an empty line
+  between them. Found live: the author's words hard to tell from the agent's. Spec
+  `docs/superpowers/specs/2026-12-12-kitchen-image-paste-design.md`, plan
+  `docs/superpowers/plans/2026-12-12-kitchen-image-paste.md`, lab test `lab_image_paste`
+  (`docs/acceptance/2026-12-12-image-paste-lab.md`). Not yet seen live: whether the author's
+  terminal delivers Ctrl+V with an image-only clipboard to the board (no ledger migration;
+  reload is the author's call).
+  Since 2026-12-15 the answer box (`i` on the pass), the assign box (`A`) and a plan comment
+  take an image too: the board saves it to `<state>/images/` and the text carries `[image:
+  <path>]` (spec above, "An image in an answer…"; canvas `Pass` prop `image`; lab test
+  `lab_image_path_in_a_dialog_answer`). Not yet seen live.
+  Since 2026-12-16 every box (the message and chef boxes too) does the same: no more `alt+v`
+  into the agent's pane (live it read "no image in the clipboard"), every border names `alt+v
+  image` (Ctrl+V the terminal keeps for its own paste); saved images kept 7 days, pruned on
+  each save and by the bus hourly (spec above, "One way for every box"). Not yet seen live.
+- **The session is named as its tab** (2026-12-12): every launch passes Claude `--name
+  <name>@<tenant>`; a resting agent whose session is named otherwise (renamed cook, handoff,
+  started before) gets `/rename` from the bus. Spec: the names design §4. Lab test
+  `lab_rename_a_resting_session`. Found live: cooks had no name in Claude's prompt box,
+  `/resume` and the terminal title. Not yet seen live (no ledger migration; reload is the
+  author's call; the first bus tick after the reload renames every live resting agent).
+- **Context in the brigade** (2026-12-07, canvas `Main`): a `CTX` column, `▰▱▱▱▱▱ 112k` per
+  agent; the bar spans half the 1M window, amber from 15 % of it, red from 25 %
+  (`theme::ctx_*`); the cards' `ctx` bar the same (was 200k, the retro threshold). Not yet
+  seen live (reload is the author's call).
+- **A run in progress shows** (2026-12-07, canvas `Inspector` prop `run = started`): a job row
+  whose run is at its script or cook reads `● running` and `in work · ✕ fail` (the last bad
+  verdict) in blue; the detail opens with `● run #N running since HH:MM · cook #C at work · the
+  last verdict FAIL stays until it ends`, and LAST RUNS ends with the run's blue cell. Found
+  live: nova `partner-applications` read `FAIL · notify` while its new cook worked. Not yet seen
+  live (reload is the author's call).
+- **A check question shows its run** (2026-12-07, canvas `Pass` prop `run`): an escalation or
+  a sous report on the pass shows its job's newest run since it was asked (requested, running,
+  or its verdict with the check's message) under its text, a glyph on its queue row, and the
+  run-now option reads `◌ requested` / `● running`. Found live: "run the check now" on acme
+  `emergency-channel` FAILed again (new alerts) and the pass gave no sign. Not yet seen live
+  (no ledger migration; reload is the author's call).
+- **A multi-question dialog's next tab** (2026-12-07): an answer that leaves the pane blocked
+  on another dialog (AskUserQuestion's next tab) arrived; the next tab's question goes on the
+  pass instead of the answered one coming back (`bus::next_question`); the parser reads the
+  tab bar. Found live: acme estates. Not yet seen live (reload is the author's call).
+- **Claude Code 2.1.339's dialog** (2026-12-08): the parser reads its `Ask · Title` header,
+  the tab bar `Ask  a ✔   b   Submit`, the question behind `│` wrapped over lines, and the
+  Submit step (a pass question `Submit answers?` with the answers). Found live: a nova question
+  on the pass with its last line as the title and the header in the body; acme ups's answered
+  tab revived while the pane showed Submit. Screens taken in `kitchen-lab`. Not yet seen live
+  (reload is the author's call).
+- **A lower-case dialog footer** (2026-12-10): a later Claude Code writes `enter to select ·
+  esc to cancel`; the parser matches the footer in any case. Found live: acme crowdsec's
+  `Ask · Prod SSH` on the pass with its last line as the title, the header in the body and
+  each description glued to its option. Not yet seen live (reload is the author's call).
+- **Several answers to one question** (2026-12-15, canvas `Pass` prop `multi`): a multiSelect
+  `AskUserQuestion` (`[ ]` rows, `space to toggle`, an unnumbered `Submit` / `Next` row) is a
+  `multi` question (`☑` on the pass; stored as `dialog` with `raw = "multi-select"`, no
+  ledger migration). On the board 1-9 or a click toggles on the board only, `i` adds a text,
+  ⏎ sends; `kitchen answer Q --option N --option M [--text …]` toggles what differs on the
+  screen (300 ms between keys), types the text, goes down to Submit and presses Enter only
+  there. Found live: market's cook asked which old bugs to file; a click toggled the first row
+  and the question came back 10 s later. Lab tests `lab_multi_select_answer`,
+  `lab_multi_select_tab_answer`. Not yet seen live (reload is the author's call; tenants need
+  `install-skills` for the sous skill).
+- **A typed answer reaches the dialog** (2026-12-10): `kitchen answer --text` (the pass's `i`)
+  waits 500 ms between the text and Enter: Claude Code took an Enter right behind a long text
+  for part of a paste and put a new line in the field, so the answer never left. The parser
+  reads a dialog whose text field holds such a draft (footer `enter to submit`): the draft is
+  the free-text option, shown as `✎ typed, not sent: …`; an option is answered with `up`
+  then its digit, a text clears the draft (`ctrl+u`) and types in place. Found live: nova
+  secaudit's answer stuck as option 3, a click typed `3` into it. Lab test
+  `lab_text_answer_and_a_draft_in_the_field`. Not yet seen live (reload is the author's call).
+- **Tables in the thread** (2026-12-10, canvas `ThreadText`, sous acme's last turn): a markdown
+  table is drawn as Claude Code draws it, a grid in guide lines with a rule under every row,
+  columns as wide as their text, the header centered; too wide, the widest column gives way
+  and its cells wrap; with no room for a column each, the lines are cut (as before). Found
+  live: sous beacon's table of checks raw on the board. Not yet seen live (reload is the
+  author's call).
+- **Quotes and copying in the thread** (2026-12-15): a `> quote` is drawn as Claude Code
+  draws it, italic behind a guide bar (was raw `>`); a double click on a turn copies its text
+  as written to the clipboard (`Act::Copy`, `clipboard::set_text`; the board holds the mouse,
+  so the terminal could not select it). Found live: harbor's sous's letter draft. Not yet
+  seen live (no ledger migration; reload is the author's call).
+  Since 2026-12-17 `y` (any tab) hands the mouse to the terminal, so Herdr selects and copies
+  any text on the board (the pass's question too); the status line reads `select: …`, `y` /
+  Esc brings clicks back. Found live: a pass question could not be copied. Not yet seen live.
+- **A message typed while the agent works shows in the thread** (2026-12-20): Claude Code
+  logs it as an `attachment` of type `queued_command` (`commandMode = "prompt"`), never as a
+  user turn; the thread reads it as an incoming turn (`task-notification` ones stay hidden).
+  Found live: market MRK-570's thread lacked the author's message typed in the pane. Not yet seen
+  live (no ledger migration; reload is the author's call).
+- **The board draws only on a change** (2026-12-17): a key, the mouse, a resize, a new model
+  or a worker's answer redraws, no longer every 100 ms; a turn's markdown is rendered once per
+  text and width (`markdown::render_cached`), and only the rows on screen are built. A
+  500-turn thread: 65 ms a frame → 3.5 ms (`bench_thread_draw`, ignored). Found live: the
+  board used ~10 % of a core idle. The model's reload (~9 ms a second on the live ledger) is
+  left as it is. Not yet seen live (reload is the author's call).
+- **A failed tick does not end the bus** (2026-12-21): an error of the bus's tick (the ledger
+  held past the 5 s busy timeout by another process: `database is locked`) is logged (`tick:
+  …`) and the next tick tries again; it used to end the bus. Found live: the bus died at
+  12:00, four agents blocked in Herdr, none on the pass. Test
+  `a_locked_ledger_does_not_stop_the_bus`. Not yet seen live (reload is the author's call).
+- **A raw question is read again** (2026-12-21): Herdr may report a pane blocked before Claude
+  Code has drawn its dialog, so the screen read then is no dialog and the pass says "not a
+  dialog". While the pane stays blocked the bus reads the screen each tick and, once it shows
+  a dialog, the same question gets its text and options (`Ledger::requestion`, event
+  `question_reread`; age, owner and snooze kept). Found live: market MRK-585's `Ask · Upload`
+  on the pass as `⏵⏵ bypass permissions on …`. Test
+  `a_raw_question_becomes_the_dialog_drawn_after_it`. Not yet seen live (no ledger migration;
+  reload is the author's call).
+- **A pane at rest brings the bus's tick forward** (2026-12-17): a managed pane's status
+  turning idle or done moves the next tick to within `bus::SETTLE` (1 s), so a finished
+  cook's report to the sous, a queued message and a handoff go out within about a second,
+  not within up to 10 s. Not yet seen live (reload is the author's call).
+  Since 2026-12-17 (later) `kitchen jobs run` / `verify` (the board's run now, a pass
+  option) touch `.state/bus.wake`; the bus looks for it every 250 ms and ticks at once, so a
+  requested run starts within a second. The texts still say "within 10s" (the bound without a
+  bus to wake). Not yet seen live.
+- **A thread opens from its transcript's tail** (2026-12-17): the first read of an agent's
+  thread parses a window at the file's end (4 MB, growing fourfold until it holds the 500
+  lines kept), not the whole transcript (they reach 150 MB). A 157 MB transcript: 636 ms →
+  139 ms. Not yet seen live (reload is the author's call).
+- **The board keeps its screen** (2026-12-08): log lines of code the board runs (answering a
+  question runs `bus::next_question`) go to `.state/board.log` (`src/logline.rs`), not over
+  the TUI. Found live: `pass: agent #63 moved on …` left debris in the pass. The brigade
+  table's $ column is green, as in the canvas `Main` (was white). Not yet seen live (reload
+  is the author's call).
+- **State colors as in Herdr** (2026-12-08, canvas `Legend`, `Main`, `Cards`, `Thread`,
+  `Subtasks`, `History`, `Inspector`, `Pass`): working (and a run in progress, a task `in
+  progress`) amber, waiting red, done blue, idle green; a `scheduled` task cream
+  (`theme::WORKING`, `DONE`, `IDLE`, `QUEUED`). Found live: kitchen's blue meant working,
+  Herdr's means done. Not yet seen live (reload is the author's call).
+- **Unread finishes** (2026-12-15, canvas `Main`, `Legend`): an agent with a finished turn the
+  author has not seen reads a blue `●` (`Disp::Unread`, over `○` / `✓`, under working, waiting,
+  failed), its row not dim, a folded tenant `N unread`, the strip's blue from the same. Herdr's
+  sidebar keeps its `done` badge per client, out of the API's reach (the API read `idle` for a
+  pane the sidebar showed `done`), so the board keeps its own record (`tui::seen`,
+  `.state/seen.json`): per pane the newest `completion_seq` (snapshot `agents`) seen. A pane met
+  first counts as seen; the pane focused in Herdr (`focused_pane_id`) is seen; a thread shown on
+  the board while the board has Herdr's focus is seen, and the board focuses the agent's pane
+  for 150 ms and back so the sidebar takes it too. Found live: acme ACME-3770 blue in Herdr,
+  `○` on the board. No ledger migration. Not yet seen live: whether the 150 ms flick clears
+  Herdr's sidebar badge (reload is the author's call).
+- **A message to an agent in a dialog waits** (2026-12-15, canvas `Main`): Herdr refuses a
+  prompt to a blocked pane (`agent_blocked`), so the board's message (`i`) and the sous's
+  notice of an assignment (`A`, `kitchen assign`) go to a queue (`Ctx::prompt_or_queue`,
+  ledger v18 `outbox`) when the pane is blocked, Herdr refuses it as blocked, or an earlier
+  one still waits; the bus sends them oldest first once the pane leaves the dialog
+  (`bus::deliver_queued`; a closed agent's are dropped), logged as the sender's prompt; the
+  agent's row reads `✉ N`. Found live: acme's sous waited on the pass, `A` said nothing and
+  the note was lost. Also: a paste on Ctrl+Ins / Shift+Ins keeps its line breaks (Windows
+  Terminal lets the key into the paste's burst, `tui::burst`); a burst with Enter read as
+  keys logs its other key codes to `board.log`. Not yet seen live (reload migrates the live
+  ledger to v18: author's call).
+- **Finished commis leave the brigade** (2026-12-11): only live commis are drawn under their
+  cook; a finished one's tokens stay in the cook's tree tokens. Found live: five `✓
+  general-purpose` rows under acme ACME-3666. Not yet seen live (reload is the author's call).
+- **A done cook at work again** (2026-12-11): a cook whose task is `done` but whose pane
+  Herdr reports `working` (resumed, or given more in chat) shows working, `blocked` or a
+  waiting question shows waiting; `✓` only while the pane rests (`tui::model::disp_of`).
+  Found live: acme `stock-flip`, resumed, read `✓` while it and its subagents worked.
+  Not yet seen live (reload is the author's call).
+- **The sous accepts a done task** (2026-12-11, canvas `Legend`): a cook's `kitchen done` is
+  its word; the board shows `✓` only once the sous runs `kitchen accept --task ID` (checked,
+  tracker updated, nothing left open; refused while the cook works), else the cook rests `○`.
+  Work on the cook's pane after acceptance lifts it (bus, event `acceptance_lifted`); a second
+  `kitchen done` hands the task in again (the sous hears of it anew). Scheduled cooks need no
+  acceptance. `kitchen status` reads `[task done, not accepted]`. Ledger v16
+  `tasks.accepted_at` (live done cooks show `○` until accepted). Found live: acme ACME-3656
+  said done after 3 min, then worked for hours in chat, `✓`. Not yet seen live (reload
+  migrates the live ledger to v16: author's call; tenants need `install-skills`).
+  Since 2026-12-13 what holds acceptance on the human (a UI check, a decision) goes to the
+  pass through `AskUserQuestion` (the "Cooks finished" prompt and the sous skill). Found
+  live: market's sous held MRK-529 for a button check it asked for in its chat only. Not yet
+  seen live (tenants need `install-skills`).
+- **A link or text instead of a task id** (2026-12-12): `kitchen assign` (the board's `A`,
+  the chef) records a link, a phrase or a bare number with no `task_prefix` as task
+  `intake-N`; the sous finds out what it is, makes a tracker task and hires with `--ref
+  <NEW-ID>` (`spawn` refuses `intake-*` without one). A bare number with the tenant's new
+  `task_prefix = "ACME"` becomes `ACME-123`. Spec
+  `docs/superpowers/specs/2026-12-12-kitchen-intake-design.md`. Found live: a Slack URL
+  became nova's task id and cook name. Not yet seen live (no ledger migration; reload is the
+  author's call; tenants need `install-skills`; `task_prefix` goes into the live
+  `kitchen.toml` only after the reload: the release refuses unknown fields).
+- **Model and effort in the brigade** (2026-12-12, canvas `Main`): a `MODEL` column, `opus 5.5
+  xhigh`, from the newest assistant turn of the agent's transcript (`message.model`, `effort`;
+  a live commis's from `<session>/subagents/agent-<id>.jsonl`), sampled by the bus; xhigh and
+  max amber; the model alone under 100 columns; `—` before the first turn; the top bar's
+  `model` segment hides it. Ledger v17 `agents.model`, `agents.effort`. Not yet seen live
+  (reload migrates the live ledger to v17: author's call).
+- **Subtasks in the cards** (2026-12-02, canvas `Cards`): a cook's line inside the tenant card
+  carries its subtask bar (`├ ● seo HRB-705 ▰▰▰▰▱▱ 7/12 $18.40`), a cook card in one-level mode
+  a `subtasks ▰▰▰▰▱▱ 7/12` line. The canvas now follows the board (chef line, sous subtitle,
+  three-letter badges). Not yet seen live.
+- **The thread's text as written** (2026-12-01, canvas `ThreadText`): a turn keeps its lines
+  and its markdown is drawn (`src/tui/markdown.rs`); runs of tool calls fold to one line, a
+  click unfolds one, `f` all. Not yet seen live (reload is the author's call).
+- **Inspector fold, filter and summary** (2026-12-04, canvas `Inspector` prop `view`): a job
+  whose checks all pass starts folded (`▸ web  9 checks`, `Space` opens); a bar of verdicts
+  and counts under the tenant line; `f` / `[all] [problems]` shows only what needs a look.
+  Spec: the inspector design §11. Not yet seen live (reload is the author's call).
+- **Inspector tree of all tenants** (2026-12-04, canvas `Inspector` prop `mode`): `t` / the top
+  bar's `by tenant | tree` shows every tenant's jobs and checks in one tree (no sidebar); tenants fold, `f` problems works
+  across them, `P` and the tenant's pause button only on a tenant row, whose detail is its
+  summary. Rows are keyed by tenant / job / check and the selection by key (two tenants may both
+  have a job `server`). Spec `docs/superpowers/specs/2026-12-04-kitchen-inspector-tree-design.md`,
+  plan `docs/superpowers/plans/2026-12-04-kitchen-inspector-tree.md`. Not yet seen live (no
+  ledger migration; reload is the author's call).
+- **Worktrees** (2026-12-05): a tenant's code repos in `repos`; a cook makes a worktree with
+  `kitchen wt add <repo>` (`R/.claude/worktrees/<task>`, branch `kitchen/<task>`), `spawn
+  --worktree` for `root`; both recorded with their owner (ledger v13 `worktrees`); the brief
+  carries the rule; `done` and the sous's "Cooks finished" prompt list them; `kitchen wt
+  list|gc|rm` (gc removes only owned, merged, clean, unused ones). Found live: 30+ worktrees in
+  five places, none ever removed. Spec `docs/superpowers/specs/2026-12-05-kitchen-worktrees-design.md`,
+  plan `docs/superpowers/plans/2026-12-05-kitchen-worktrees.md` (deviations and open review
+  items: the spec's "Changes after implementation"). Live `kitchen.toml` has `repos` for acme
+  and market and the weekly chef job `worktrees` (Mon 10:00); the reload that migrates the live
+  ledger to v13 is the author's. Seven acme-shop site repos have no `origin/HEAD` (their
+  worktrees stay `unknown` until `git remote set-head origin -a`).
+- **The ladder's `sous` step** (2026-12-05, canvas `Inspector` prop `escalation`): `ladder = {
+  1 = "sous", 2 = "escalate" }` hands a job's bad checks to the sous without the author, with a
+  `fix-<job>` assignment (the source the tenant's autonomy needs); the inspector reads `→ sous`,
+  `◐ in work` (a live `fix-<job>` cook), `◌ verify`; a `fix-<job>` cook's `done` runs the check
+  at once (ledger v12 `tasks.fix_checked_at`); its brief says `done` only once the fix is live.
+  Found live: acme `sentry-sweep` triaged fail (SHOP-4F2), `notify` only, nobody took it. Spec
+  `docs/superpowers/specs/2026-12-05-kitchen-sous-reaction-design.md`, plan
+  `docs/superpowers/plans/2026-12-05-kitchen-sous-reaction.md`. Not yet run live (reload
+  migrates the live ledger to v12: author's call; acme's `checks.toml` needs the new ladder).
+- **An acked check needs no look** (2026-12-05, canvas `Inspector` prop `escalation = acked`):
+  its verdict stays, dimmed; it leaves `problems`, the tab's count and the folds; the summary
+  counts it apart (`✕ 1 acked`, a dim red segment in the bar); the ladder's step reads `acked`
+  instead of `◀ now`. Found live: acme `emergency-channel` acked, still counted as a problem.
+  Not yet seen live (no ledger migration; reload is the author's call).
+- **An ack holds until something new** (2026-12-05, canvas `Inspector` prop `escalation = new
+  after ack`): a check script may name what is wrong as `keys`; a key the incident has not
+  seen lifts the ack and starts a new incident (a new pass question, no "recovered"; the log
+  reads `↻ new after ack: …`). A sous report question has its own key; a check joining an
+  open escalation rewrites its text. Ledger v14 (`check_state.keys`,
+  `check_results.new_keys`). Spec `docs/superpowers/specs/2026-12-05-kitchen-incident-keys-design.md`,
+  plan `docs/superpowers/plans/2026-12-05-kitchen-incident-keys.md`. Found live: acme
+  `emergency-channel` acked, a new Slack alert would have reached nobody. acme's
+  `slack_alerts.py emergency` sends `keys` (the open alerts' `ts`). Not yet run live (reload
+  migrates the live ledger to v14: author's call).
+- **A FAIL always has a next step** (2026-12-06, canvas `Inspector` prop `escalation = you →
+  sous`): the default ladder is `{1 = "sous", 2 = "escalate", 3 = "page_me"}` (was `notify`
+  first); `kitchen jobs hand T/JOB[/CHECK]` and the inspector's `s` / `[→ sous]` hand failing
+  checks to the sous at once (`fix-<job>`, as the `sous` step); a check row has `[↻ run job
+  r]`; detail buttons wrap. Spec: the inspector design §8. Found live: nova's checkup FAILed,
+  `notify` only, no button but ack. Not yet seen live (no ledger migration; reload is the
+  author's call; tenants need `install-skills` for the sous skill).
+- **The language of the pass** (2026-12-03): `language = "ru" | "en"` in `[defaults]` or a
+  tenant. Kitchen's pass texts and options in it (`src/lang.rs`); the cook's brief names it;
+  `kitchen status` opens with `language: Russian`, which the sous and chef skills follow. Unset:
+  as before. Spec `docs/superpowers/specs/2026-12-03-kitchen-language-design.md`. Not yet seen
+  live (no ledger migration; tenants need `install-skills` for the sous skill).
+- **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
+  `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
+  `docs/superpowers/specs/2026-11-26-kitchen-reload-design.md`, plan
+  `docs/superpowers/plans/2026-11-26-kitchen-reload.md`. Run in `kitchen-lab` on 2026-11-26
+  (`docs/acceptance/2026-11-26-reload-lab.md`). Not yet: the action invoked, the first reload of
+  the live install (author's call).
+
+## Where things live
+
+| Path | What |
+|---|---|
+| this repo | development. `target\release\kitchen.exe` is what the linked plugin runs. |
+| the **live kitchen home** (the `home` in the plugin config below; the author's local notes name it) | runtime, not code: `kitchen.toml`, `portfolio.md`, `cook-lean.json`, `START.md`, `.state\ledger.sqlite`. The chef runs there. |
+| `%APPDATA%\herdr\plugins\config\herdr-kitchen\config.toml` | points the plugin at the home. |
+
+## Rules for working here
+
+- **Branches:**
+  - by default, work directly in the current checkout on `main`;
+  - use a branch or a git worktree (`.claude\worktrees\<branch>` in this repo, ignored by git) only when the author
+    asks for one. Merge it back with `--ff-only` or `--no-ff` after a green suite;
+  - do not push `main` without the author's OK.
+- **UI changes start in the design:** update the Claude Design canvas (`docs/design/README.md`
+  has the link; publish through the Artifact tool, then copy the files back into
+  `docs/design/canvas/`), show the author, then build.
+- **TDD:** write a failing test first (`FakeHerdr` + in-memory ledger), watch it fail, then fix.
+  Run `cargo test` and `cargo clippy --all-targets`.
+- **Live Herdr:** use only the isolated session `kitchen-lab`
+  (`herdr --session kitchen-lab server`). Run lab tests serially:
+  `HERDR_SESSION=kitchen-lab cargo test --test lab -- --ignored --test-threads=1`.
+  - **Never** create, close or prompt anything in the author's live/default Herdr session from
+    tests.
+  - **Start the lab server only from a lab environment:**
+    - `KITCHEN_HOME` set to a throwaway home;
+    - the inherited `HERDR_SOCKET_PATH`, `HERDR_PANE_ID`, `HERDR_TAB_ID` and
+      `HERDR_WORKSPACE_ID` removed.
+
+    The reason: starting any Herdr server runs the plugin's startup hook (`kitchen ensure`
+    with the linked exe). Without that env it opens a lab bus on the live ledger, which
+    cancels live cooks' tasks.
+  - `herdr plugin link/unlink` affects every session: ask first.
+- **Rebuilding the installed exe:** `scripts\reload.ps1` (or the action "Kitchen: rebuild &
+  restart"). It builds aside, swaps `target\release\kitchen.exe` and restarts the bus and the
+  board; the agents keep their panes. Running it against the live session is the author's call:
+  the new exe migrates the live ledger. In the lab pass `-InstallDir <scratch>`.
+- **Never run a dev or worktree build against the live home** (`KITCHEN_HOME` = the plugin config's `home`),
+  not even `status`.
+  - Every command opens the live ledger and migrates its schema, after which the installed
+    release refuses it. That happened on 2026-11-26 (v3 → v4).
+  - Check a live `kitchen.toml` with the release exe or in a throwaway `KITCHEN_HOME`.
+- **Language:** code comments and docs in English; talk to the author in Russian.
+- **No subagents** unless the author allows them.
+- **Codex second opinion / review** (the author asks to run something through Codex): use the
+  `/codex-review` skill (`~/.claude/skills/codex-review`).
+  - It runs `codex exec` (xhigh, read-only, `-o result.md`, stdin closed) in the background;
+    Claude verifies every finding before reporting.
+  - **Resume:** `codex exec resume <session-id> - < file` (no `-s` on resume).
+  - **Cut-off answer:** if it stops before the final answer, resume and ask for the findings now.
+- **Isolation is a feature.** Nothing may carry one tenant's data into another tenant's agent.

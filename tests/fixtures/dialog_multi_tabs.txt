@@ -1,0 +1,12 @@
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Bugs   Size   Submit
+
+  Какие баги заводить?
+    1. [✔] alpha
+           Заводим баг alpha
+    2. [ ] beta
+           Заводим баг beta
+    3. [ ] Type something else
+  ❯    Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

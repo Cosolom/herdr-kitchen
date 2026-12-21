@@ -1,0 +1,18 @@
+● example-estates.com уже зарегистрирован (GoDaddy, с 2025-10-29, припаркован).
+
+  Searched for 1 pattern, ran 1 shell command
+
+────────────────────────────────────────────────────────────────────────────────
+←  ☒ example-estates  ☒ GoDaddy  ☐ Workspace  ☐ Покупка .es  ✔ Submit  →
+
+«Clients Google Workspace» для info@estates-mail.es — какой тенант?
+
+❯ 1. clientco.com (Recommended)
+     Тенант сотрудников Clients; без API — через admin.google.com в профиле Work
+  2. acme-shop_com
+     Через API (add-workspace-domain), но это зонтик SHOP
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

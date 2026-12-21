@@ -1,0 +1,49 @@
+# kitchen.toml: the kitchen home's config. SETUP.md fills this template in from the user's
+# answers; every value here is the default the setup offers. Paths are absolute (TOML does
+# not expand `~`). The step templates come from templates/step-templates.<lang>.toml,
+# appended after this file.
+
+[defaults]
+# The chef and every sous: the strongest model, effort medium.
+agent_cmd = ["claude", "--model", "<chef-model>", "--effort", "medium"]
+# Cooks: the next model tier, effort medium (a sous's `spawn --model` wins).
+cook_cmd = ["claude", "--model", "<cook-model>", "--effort", "medium"]
+autonomy = "command"             # command | plan | auto
+language = "en"                  # en | ru: the language of the pass and of agents' texts
+retro_ctx_threshold_k = 200      # a cook writes a retro when its context peaked above this
+# agent_settings = { outputStyle = "Concise" }   # the default; {} turns it off
+# notify = [...]                 # event kinds that raise a Herdr notification
+# card_style = "a"               # the board's card style: a | b | c
+
+# One [[tenant]] per project. Each runs a sous in its own Herdr workspace.
+[[tenant]]
+id = "acme"
+workspace = "acme"               # Herdr workspace label: unique, not "orcha"
+root = "/home/you/projects/acme-docs"
+priority = 1                     # lower = earlier on the pass
+max_cooks = 2
+daily_budget_usd = 50            # stops new hires once today's measured cost reaches it
+group = "Work"                   # optional: a segment on the board that hides the group
+tracker_skill = "youtrack"       # optional: the tenant's tracker skill, used by the sous
+task_prefix = "ACME"             # optional: `kitchen assign 123` means ACME-123
+repos = ["/home/you/projects/acme-shop", "/home/you/projects/acme-shop/sites/*"]  # optional
+# title = "Acme"                 # the full name on the board's tenant strip (default: the id)
+# badge = "ACM"                  # up to three letters (default: from the id)
+# color = "#7aa2f7"              # badge color (default: a palette color)
+# about = "Acme · YouTrack"      # one line under the name on the board's cards
+# autonomy = "plan"              # over defaults.autonomy
+# language = "en"                # over defaults.language
+# cook_cmd = [...]               # over defaults.cook_cmd
+# agent_settings = {}            # over defaults.agent_settings, key by key
+# retro_ctx_threshold_k = 300
+# checks = ".kitchen/checks.toml"  # the inspector's jobs (this path is the default)
+# subtasks_cmd = ["bash", "scripts/kitchen-subtasks.sh"]  # a cook task's tracker subtasks
+# subtasks_every = "5m"
+
+[[tenant]]
+id = "lab"
+workspace = "lab"
+root = "/home/you/projects/lab"
+priority = 2
+max_cooks = 2
+daily_budget_usd = 50

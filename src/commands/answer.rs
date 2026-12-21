@@ -1,0 +1,483 @@
+//! `kitchen answer` / `kitchen open`: deliver a human answer to a waiting agent.
+
+use super::{Ctx, exit};
+use crate::herdr::AgentStatus;
+use crate::ledger::QKind;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reply {
+    Option(u8),
+    Text(String),
+    /// A multiSelect dialog: the options to check (others unchecked) and the text for its
+    /// free-text row, then Submit.
+    Many { options: Vec<u8>, text: Option<String> },
+}
+
+/// Pause after each key in a multiSelect dialog: Claude Code drops a digit that arrives
+/// right behind another (seen in the lab: of `1 3 4` sent at once only `1` toggled).
+const KEY_GAP_MS: u64 = if cfg!(test) { 0 } else { 300 };
+
+/// Seconds to wait for the pane to leave `blocked` after the keys were sent.
+pub const DELIVERY_TIMEOUT_MS: u64 = 10_000;
+
+/// Exit code when the answer was sent but the agent is still waiting.
+pub const UNDELIVERED: i32 = 2;
+
+/// Pause between a typed answer and its Enter. Claude Code takes an Enter that arrives
+/// right behind a long text for part of a paste and inserts a new line (seen in the lab
+/// with a 90-character Russian answer; 500 ms submits it).
+const PASTE_SETTLE_MS: u64 = if cfg!(test) { 0 } else { 500 };
+
+/// The dialog's free-text field is focused with a draft in it (an earlier answer's Enter
+/// became a new line). An unreadable screen counts as no draft.
+fn field_has_draft(ctx: &Ctx, pane: &str) -> bool {
+    ctx.api
+        .read_visible(pane, crate::bus::CAPTURE_LINES)
+        .is_ok_and(|s| matches!(crate::dialog::parse(&s), crate::dialog::Parsed::Dialog(d) if d.editing))
+}
+
+/// Tenant isolation: an agent pane may only act on its own tenant's questions.
+/// The human (no kitchen pane) and the chef may act on any.
+pub(crate) fn load_question(ctx: &Ctx, qid: i64) -> anyhow::Result<crate::ledger::Question> {
+    let q = ctx.ledger.question(qid)?.ok_or_else(|| anyhow::anyhow!("no question #{qid}"))?;
+    if let Some(caller) = ctx.caller()?
+        && caller.role != crate::ledger::Role::Chef
+        && caller.tenant.as_deref() != Some(q.tenant.as_str())
+    {
+        anyhow::bail!("question #{qid} belongs to tenant {}; not yours to answer", q.tenant);
+    }
+    Ok(q)
+}
+
+pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
+    let q = load_question(ctx, qid)?;
+    if !q.status.is_open() {
+        anyhow::bail!("question already closed: #{qid}");
+    }
+    if matches!(reply, Reply::Many { .. }) && q.kind != QKind::Multi {
+        anyhow::bail!("question #{qid} takes one answer: --option N or --text");
+    }
+    if q.kind == QKind::Check {
+        return crate::inspector::answer::answer_check(ctx, &q, &reply);
+    }
+    if q.kind == QKind::Proposal {
+        return super::propose::answer(ctx, &q, &reply);
+    }
+    if q.kind == QKind::Raw {
+        anyhow::bail!("question #{qid} is a raw screen; answer it in Herdr: `kitchen open {qid}`");
+    }
+    let agent = ctx
+        .ledger
+        .agent(q.agent_id)?
+        .ok_or_else(|| anyhow::anyhow!("agent #{} of question #{qid} is gone", q.agent_id))?;
+    // A multi question takes one option or a text alone as a choice of one.
+    let reply = match (q.kind, reply) {
+        (QKind::Multi, Reply::Option(n)) => Reply::Many { options: vec![n], text: None },
+        (QKind::Multi, Reply::Text(t)) => Reply::Many { options: vec![], text: Some(t) },
+        (_, r) => r,
+    };
+    let desc = match &reply {
+        Reply::Many { options, text } => {
+            if options.is_empty() && text.is_none() {
+                anyhow::bail!("check at least one option or give a text");
+            }
+            if let Some(n) = options.iter().find(|&&n| n == 0 || n as usize > q.options.len()) {
+                anyhow::bail!("option {n} out of range 1..={}", q.options.len());
+            }
+            if text.is_some() && q.type_option.is_none() {
+                anyhow::bail!("question #{qid} has no free-text option");
+            }
+            let mut parts = vec![];
+            if !options.is_empty() {
+                let nums: Vec<String> = options.iter().map(u8::to_string).collect();
+                let labels: Vec<&str> = options.iter().map(|&n| q.options[n as usize - 1].as_str()).collect();
+                parts.push(format!("options {}: {}", nums.join(", "), labels.join("; ")));
+            }
+            if let Some(t) = text {
+                parts.push(format!("text: {t}"));
+            }
+            parts.join("; ")
+        }
+        Reply::Option(n) => {
+            let i = *n as usize;
+            if i == 0 || i > q.options.len() {
+                anyhow::bail!("option {n} out of range 1..={}", q.options.len());
+            }
+            format!("option {n}: {}", q.options[i - 1])
+        }
+        Reply::Text(t) => {
+            if q.type_option.is_none() {
+                anyhow::bail!("question #{qid} has no free-text option; answer with --option N");
+            }
+            format!("text: {t}")
+        }
+    };
+    // Claim the question first so a second answer is refused before any key is sent.
+    ctx.ledger.mark_answered(qid, &desc)?;
+    let pane = &agent.pane_id;
+    let editing = q.kind == QKind::Dialog && field_has_draft(ctx, pane);
+    let sent = match &reply {
+        Reply::Many { options, text } => submit_multi(ctx, pane, &q, options, text.as_deref()),
+        // Digits type into a focused text field: leave it first.
+        Reply::Option(n) if editing => {
+            ctx.api.send_keys(pane, &["up"]).and_then(|_| ctx.api.send_keys(pane, &[&n.to_string()]))
+        }
+        Reply::Option(n) => ctx.api.send_keys(pane, &[&n.to_string()]),
+        Reply::Text(t) => {
+            let into_field = if editing {
+                // The field is focused with a draft: clear it and type in place.
+                (0..3).try_for_each(|_| ctx.api.send_keys(pane, &["ctrl+u"]))
+            } else {
+                ctx.api.send_keys(pane, &[&q.type_option.unwrap_or_default().to_string()])
+            };
+            into_field.and_then(|_| ctx.api.send_text(pane, t)).and_then(|_| {
+                // Enter right behind a long text is taken for part of a paste: a new line.
+                std::thread::sleep(std::time::Duration::from_millis(PASTE_SETTLE_MS));
+                ctx.api.send_keys(pane, &["enter"])
+            })
+        }
+    };
+    if let Err(e) = sent {
+        ctx.ledger.mark_delivery_failed(qid)?;
+        return Err(exit(UNDELIVERED, format!("could not send the answer: {e:#}")));
+    }
+    let until = [AgentStatus::Idle, AgentStatus::Working, AgentStatus::Done];
+    match ctx.api.wait_status(pane, &until, DELIVERY_TIMEOUT_MS) {
+        Ok(_) => Ok(format!("answered #{qid} ({desc})")),
+        Err(e) => {
+            // A multi-question dialog stays blocked on its next tab: the answer arrived.
+            let answered = ctx.ledger.question(qid)?.unwrap_or(q);
+            if let Ok(Some(next)) = crate::bus::next_question(ctx.api, ctx.ledger, &agent, &answered) {
+                return Ok(format!("answered #{qid} ({desc}); {} asks next: #{next}", agent.name));
+            }
+            ctx.ledger.mark_delivery_failed(qid)?;
+            Err(exit(
+                UNDELIVERED,
+                format!("answer sent but {} still waits ({e:#}); #{qid} stays on the pass", agent.name),
+            ))
+        }
+    }
+}
+
+/// Answer a multiSelect dialog from what its screen shows: toggle the rows whose check
+/// differs (a digit toggles its row, the cursor stays), type the text (the cursor jumps to
+/// the free-text row and checks it), go down to Submit and press Enter only on it (Enter
+/// on a row would toggle it).
+fn submit_multi(ctx: &Ctx, pane: &str, q: &crate::ledger::Question, options: &[u8], text: Option<&str>) -> anyhow::Result<()> {
+    use crate::dialog::{Parsed, parse};
+    let gap = || std::thread::sleep(std::time::Duration::from_millis(KEY_GAP_MS));
+    let on_screen = || -> anyhow::Result<crate::dialog::Dialog> {
+        match parse(&ctx.api.read_visible(pane, crate::bus::CAPTURE_LINES)?) {
+            Parsed::Dialog(d) if d.multi && d.options == q.options => Ok(d),
+            _ => anyhow::bail!("the dialog is no longer on screen"),
+        }
+    };
+    let d = on_screen()?;
+    if text.is_some() && d.typed.is_some() {
+        anyhow::bail!("text is already typed in the dialog; answer it in Herdr");
+    }
+    // The free-text row is checked by typing into it; without a text it is unchecked.
+    let free = q.type_option.filter(|_| text.is_none());
+    for n in (1..=q.options.len() as u8).chain(free) {
+        if options.contains(&n) != d.checked.contains(&n) {
+            ctx.api.send_keys(pane, &[&n.to_string()])?;
+            gap();
+        }
+    }
+    let mut cursor = d.cursor.unwrap_or(1);
+    if let Some(t) = text {
+        ctx.api.send_text(pane, t)?;
+        std::thread::sleep(std::time::Duration::from_millis(PASTE_SETTLE_MS));
+        cursor = q.type_option.unwrap_or(cursor);
+    }
+    let submit = d.submit_row.unwrap_or(q.options.len() as u8 + 2);
+    for _ in cursor..submit {
+        ctx.api.send_keys(pane, &["down"])?;
+        gap();
+    }
+    let d = on_screen()?;
+    if d.cursor != d.submit_row {
+        anyhow::bail!("could not reach Submit (cursor on row {:?})", d.cursor);
+    }
+    ctx.api.send_keys(pane, &["enter"])
+}
+
+pub fn open(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
+    let q = load_question(ctx, qid)?;
+    let agent = ctx
+        .ledger
+        .agent(q.agent_id)?
+        .ok_or_else(|| anyhow::anyhow!("agent #{} is gone", q.agent_id))?;
+    ctx.api.focus_pane(&agent.pane_id)?;
+    Ok(format!("focused {} ({})", agent.name, agent.pane_id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::testkit::{Kit, exit_code};
+    use crate::ledger::{NewQuestion, Role};
+
+    fn ask(k: &Kit, agent_id: i64, kind: QKind, type_option: Option<u8>) -> i64 {
+        k.ledger
+            .open_question(NewQuestion {
+                tenant: "t".into(),
+                agent_id,
+                kind,
+                text: "Pick".into(),
+                options: vec!["red".into(), "blue".into()],
+                type_option,
+                raw: None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn answer_option_sends_digit() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, Some(3));
+        answer(&k.ctx(None), q, Reply::Option(2)).unwrap();
+        assert!(k.api.calls().contains(&"send_keys p1 2".to_string()), "{:#?}", k.api.calls());
+        assert!(k.ledger.open_questions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn answer_text_uses_type_option() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, Some(3));
+        answer(&k.ctx(None), q, Reply::Text("green please".into())).unwrap();
+        let calls: Vec<String> =
+            k.api.calls().into_iter().filter(|c| c.starts_with("send_")).collect();
+        assert_eq!(calls, vec!["send_keys p1 3", "send_text p1 green please", "send_keys p1 enter"]);
+    }
+
+    /// A draft sits in the dialog's text field: a digit would type into it. An option first
+    /// leaves the field (`up`); a text clears the draft and types in place.
+    #[test]
+    fn a_dialog_with_a_draft_is_answered_out_of_its_field() {
+        let editing = include_str!("../../tests/fixtures/dialog_editing.txt");
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        k.api.screens.borrow_mut().insert("p1".into(), editing.into());
+        let q = ask(&k, a, QKind::Dialog, Some(3));
+        answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
+        let sent = |k: &Kit| -> Vec<String> { k.api.calls().into_iter().filter(|c| c.starts_with("send_")).collect() };
+        assert_eq!(sent(&k), vec!["send_keys p1 up", "send_keys p1 1"]);
+
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        k.api.screens.borrow_mut().insert("p1".into(), editing.into());
+        let q = ask(&k, a, QKind::Dialog, Some(3));
+        answer(&k.ctx(None), q, Reply::Text("green".into())).unwrap();
+        assert_eq!(
+            sent(&k),
+            vec!["send_keys p1 ctrl+u", "send_keys p1 ctrl+u", "send_keys p1 ctrl+u", "send_text p1 green", "send_keys p1 enter"]
+        );
+    }
+
+    #[test]
+    fn answer_refuses_closed_question() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, Some(3));
+        answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
+        let before = k.api.count("send_keys");
+        let e = answer(&k.ctx(None), q, Reply::Option(2)).unwrap_err().to_string();
+        assert!(e.contains("question already closed"), "{e}");
+        assert_eq!(k.api.count("send_keys"), before);
+    }
+
+    #[test]
+    fn answer_rejects_out_of_range_option_and_text_without_free_text() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, None);
+        assert!(answer(&k.ctx(None), q, Reply::Option(5)).is_err());
+        assert!(answer(&k.ctx(None), q, Reply::Text("x".into())).is_err());
+        assert_eq!(k.api.count("send_"), 0);
+        assert_eq!(k.ledger.open_questions().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn raw_question_must_be_opened() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Raw, None);
+        let e = answer(&k.ctx(None), q, Reply::Option(1)).unwrap_err().to_string();
+        assert!(e.contains("kitchen open"), "{e}");
+        open(&k.ctx(None), q).unwrap();
+        assert!(k.api.calls().contains(&"focus_pane p1".to_string()));
+    }
+
+    #[test]
+    fn a_tenant_pane_cannot_answer_another_tenants_question() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, None);
+        // A sous of another tenant calls from its pane.
+        k.ledger
+            .register_agent(crate::ledger::NewAgent {
+                tenant: Some("other".into()),
+                role: Some(Role::Sous),
+                pane_id: "po".into(),
+                name: "sous-other".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let e = answer(&k.ctx(Some("po")), q, Reply::Option(1)).unwrap_err().to_string();
+        assert!(e.contains("belongs to tenant t"), "{e}");
+        assert!(open(&k.ctx(Some("po")), q).is_err());
+        assert_eq!(k.api.count("send_keys") + k.api.count("focus_pane"), 0);
+        // The sous of the same tenant and the human (no kitchen pane) may.
+        k.agent(Role::Sous, "ps");
+        open(&k.ctx(Some("ps")), q).unwrap();
+        answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
+    }
+
+    /// A multi-question dialog stays blocked after an answer: it moves to its next tab. The
+    /// answer arrived; the next tab's question goes on the pass instead of the old one.
+    #[test]
+    fn a_tabbed_dialog_moving_on_puts_its_next_question_on_the_pass() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = k
+            .ledger
+            .open_question(crate::bus::new_question(
+                "t".into(),
+                a,
+                &crate::dialog::parse(include_str!("../../tests/fixtures/dialog_tabs_1.txt")),
+            ))
+            .unwrap();
+        k.api.screens.borrow_mut().insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_3.txt").into());
+        *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
+        let out = answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
+        assert!(out.contains("asks next"), "{out}");
+        let open = k.ledger.open_questions().unwrap();
+        assert_eq!(open.len(), 1);
+        assert_ne!(open[0].id, q);
+        assert!(open[0].text.starts_with("«Clients Google Workspace»"), "{}", open[0].text);
+        let old = k.ledger.question(q).unwrap().unwrap();
+        assert!(!old.status.is_open(), "the answered tab stays off the pass");
+        assert!(old.answer.unwrap().starts_with("option 1: Наш"));
+    }
+
+    /// The same dialog still on screen: the answer did not arrive.
+    #[test]
+    fn the_same_dialog_still_on_screen_stays_undelivered() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let tab1 = include_str!("../../tests/fixtures/dialog_tabs_1.txt");
+        let q = k.ledger.open_question(crate::bus::new_question("t".into(), a, &crate::dialog::parse(tab1))).unwrap();
+        k.api.screens.borrow_mut().insert("p1".into(), tab1.into());
+        *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
+        let e = answer(&k.ctx(None), q, Reply::Option(1)).unwrap_err();
+        assert_eq!(exit_code(&e), Some(2));
+        assert_eq!(k.ledger.open_questions().unwrap()[0].id, q);
+    }
+
+    const MULTI: &str = include_str!("../../tests/fixtures/dialog_multi.txt");
+    const MULTI_CHECKED: &str = include_str!("../../tests/fixtures/dialog_multi_checked.txt");
+    const MULTI_SUBMIT: &str = include_str!("../../tests/fixtures/dialog_multi_submit.txt");
+
+    /// A multiSelect dialog on the pane `p1` as a `multi` question; the first `down` puts
+    /// the cursor on Submit (the fake knows no cursor).
+    fn multi(k: &Kit, screen: &str) -> i64 {
+        let a = k.agent(Role::Cook, "p1");
+        k.api.screens.borrow_mut().insert("p1".into(), screen.into());
+        k.api.after_keys.borrow_mut().insert(("p1".into(), "down".into()), MULTI_SUBMIT.into());
+        let q = k.ledger.open_question(crate::bus::new_question("t".into(), a, &crate::dialog::parse(screen))).unwrap();
+        assert_eq!(k.ledger.question(q).unwrap().unwrap().kind, QKind::Multi);
+        q
+    }
+
+    fn sent(k: &Kit) -> Vec<String> {
+        k.api.calls().into_iter().filter(|c| c.starts_with("send_")).collect()
+    }
+
+    /// Digits toggle rows and leave the cursor (row 1) in place; then down to Submit, Enter.
+    #[test]
+    fn a_multi_answer_checks_its_options_then_submits() {
+        let k = Kit::new();
+        let q = multi(&k, MULTI);
+        let out = answer(&k.ctx(None), q, Reply::Many { options: vec![1, 3], text: None }).unwrap();
+        assert!(out.contains("options 1, 3: alpha — first; gamma — third"), "{out}");
+        let downs = vec!["send_keys p1 down"; 4];
+        let want: Vec<&str> = ["send_keys p1 1", "send_keys p1 3"].into_iter().chain(downs).chain(["send_keys p1 enter"]).collect();
+        assert_eq!(sent(&k), want);
+        assert!(k.ledger.open_questions().unwrap().is_empty());
+    }
+
+    /// Rows already checked in the pane are left alone or unchecked: the screen decides.
+    #[test]
+    fn a_multi_answer_toggles_only_what_differs_on_screen() {
+        let k = Kit::new();
+        let q = multi(&k, MULTI_CHECKED);
+        answer(&k.ctx(None), q, Reply::Many { options: vec![3], text: None }).unwrap();
+        let s = sent(&k);
+        assert_eq!(s[0], "send_keys p1 1", "{s:?}");
+        assert_eq!(s[1], "send_keys p1 down", "{s:?}");
+        assert_eq!(s.last().unwrap(), "send_keys p1 enter");
+    }
+
+    /// Typed text jumps into the free-text row (cursor on it): one row above Submit.
+    #[test]
+    fn a_multi_answer_with_text_types_it_then_submits() {
+        let k = Kit::new();
+        let q = multi(&k, MULTI);
+        let out = answer(&k.ctx(None), q, Reply::Many { options: vec![2], text: Some("delta".into()) }).unwrap();
+        assert!(out.contains("text: delta"), "{out}");
+        assert_eq!(sent(&k), vec!["send_keys p1 2", "send_text p1 delta", "send_keys p1 down", "send_keys p1 enter"]);
+    }
+
+    /// One option or a text alone (the CLI's `--option N`, the box's text) works too.
+    #[test]
+    fn a_single_option_or_text_answers_a_multi_question() {
+        let k = Kit::new();
+        let q = multi(&k, MULTI);
+        answer(&k.ctx(None), q, Reply::Option(2)).unwrap();
+        assert_eq!(sent(&k)[0], "send_keys p1 2");
+        let k = Kit::new();
+        let q = multi(&k, MULTI);
+        answer(&k.ctx(None), q, Reply::Text("x".into())).unwrap();
+        assert_eq!(sent(&k)[0], "send_text p1 x");
+    }
+
+    /// Never Enter off Submit: Enter on a row toggles it. The question goes back on the pass.
+    #[test]
+    fn a_multi_answer_that_cannot_reach_submit_presses_no_enter() {
+        let k = Kit::new();
+        let q = multi(&k, MULTI);
+        k.api.after_keys.borrow_mut().clear();
+        let e = answer(&k.ctx(None), q, Reply::Many { options: vec![1], text: None }).unwrap_err();
+        assert_eq!(exit_code(&e), Some(2));
+        assert!(!sent(&k).contains(&"send_keys p1 enter".to_string()), "{:?}", sent(&k));
+        assert_eq!(k.ledger.open_questions().unwrap()[0].id, q);
+    }
+
+    #[test]
+    fn a_multi_answer_needs_a_choice_in_range() {
+        let k = Kit::new();
+        let q = multi(&k, MULTI);
+        assert!(answer(&k.ctx(None), q, Reply::Many { options: vec![], text: None }).is_err());
+        assert!(answer(&k.ctx(None), q, Reply::Many { options: vec![4], text: None }).is_err());
+        assert_eq!(k.api.count("send_"), 0);
+        // Several options on a single-select dialog are refused.
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, Some(3));
+        assert!(answer(&k.ctx(None), q, Reply::Many { options: vec![1, 2], text: None }).is_err());
+    }
+
+    #[test]
+    fn undelivered_answer_is_flagged_and_exits_2() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let q = ask(&k, a, QKind::Dialog, None);
+        *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
+        let e = answer(&k.ctx(None), q, Reply::Option(1)).unwrap_err();
+        assert_eq!(exit_code(&e), Some(2));
+        assert_eq!(k.ledger.open_questions().unwrap().len(), 1, "stays on the pass");
+    }
+}

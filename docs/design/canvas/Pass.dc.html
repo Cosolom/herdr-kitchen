@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — the pass</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="display: flex; align-items: center; gap: 28px; padding: 0 20px; height: 52px; border-bottom: 1px solid #3a3d54; background: #222433">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <nav style="display: flex; align-self: stretch; border-left: 1px solid #3a3d54">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">brigade</a>
+      <a href="Pass.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2">the pass <span style="color: #f07272">3</span></a>
+      <a href="History.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">history</a>
+      <a href="Inspector.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">inspector <span style="color: #f07272">1</span></a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <span style="color: #9195ad">order: tenant priority → age</span>
+    <span style="color: #f07272">● 3 on the pass</span>
+  </div>
+
+  <div style="display: flex; flex: 1; min-height: 0">
+
+    <div style="width: 440px; flex-shrink: 0; border-right: 1px solid #3a3d54; background: #1f2030; display: flex; flex-direction: column; gap: 10px; padding: 16px">
+      <sc-for list="{{queue}}" as="q" hint-placeholder-count="3">
+        <div style="border: 1px solid {{q.border}}; background: {{q.bg}}; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; gap: 8px; align-items: center; font-size: 12px">
+            <span style="color: #9195ad">{{q.n}}</span>
+            <span style="color: #f07272">●</span>
+            <span style="{{q.badgeStyle}}">{{q.badge}}</span>
+            <span style="color: #ead9a2">{{q.tenant}}</span>
+            <span style="color: #9195ad">›</span>
+            <span style="color: #7fbbe3">{{q.who}}</span>
+            <span style="color: #9195ad">{{q.task}}</span>
+            <span style="flex-grow: 1"></span>
+            <span style="color: #9195ad">{{q.age}}</span>
+            <sc-if value="{{q.hasRun}}" hint-placeholder-val="{{false}}"><span style="color: {{q.runColor}}">{{q.runGlyph}}</span></sc-if>
+          </div>
+          <div style="line-height: 1.45; font-size: 13px">{{q.text}}</div>
+        </div>
+      </sc-for>
+      <div style="flex-grow: 1"></div>
+      <div style="color: #9195ad; font-size: 12px; line-height: 1.6">While a tenant’s queue is not empty, its sous is red in Herdr.<br>The answer goes to the cook through herdr agent prompt.</div>
+    </div>
+
+    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 24px 32px">
+      <div style="display: flex; gap: 10px; align-items: center; font-size: 13px">
+        <span style="color: #b4a3f5">chef orcha</span>
+        <span style="color: #9195ad">›</span>
+        <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; background: #f2a65a">ACM</span>
+        <span style="color: #ead9a2">sous acme</span>
+        <sc-if value="{{P.cook}}" hint-placeholder-val="{{true}}">
+          <span style="color: #9195ad">›</span>
+          <span style="color: #7fbbe3">cook security</span>
+          <span style="color: #9195ad">ACME-2786 · Password guessing traces in access.log</span>
+        </sc-if>
+      </div>
+      <div style="display: flex; gap: 18px; font-size: 12px; color: #9195ad">
+        <sc-for list="{{P.meta}}" as="m" hint-placeholder-count="3"><span>{{m}}</span></sc-for>
+      </div>
+
+      <div style="border: 1px solid #f07272; border-radius: 6px; padding: 18px 20px; background: #2a2c3d; font-size: 16px; line-height: 1.5; color: #ead9a2">{{P.text}}</div>
+
+      <sc-if value="{{P.hasRun}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 4px; border-left: 3px solid {{P.runColor}}; padding: 4px 0 4px 14px; font-size: 13px; line-height: 1.5">
+          <span style="color: {{P.runColor}}">{{P.runHead}}</span>
+          <sc-if value="{{P.hasRunMsg}}" hint-placeholder-val="{{false}}"><span style="color: #9195ad">{{P.runMsg}}</span></sc-if>
+        </div>
+      </sc-if>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">{{P.termTitle}}</span>
+        <div style="background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; padding: 12px 14px; font-size: 13px; line-height: 1.6; color: #b9b6a8; white-space: pre-line">{{P.term}}</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{opts}}" as="o" hint-placeholder-count="3">
+          <button type="button" style="display: flex; gap: 12px; align-items: center; text-align: left; min-height: 44px; padding: 0 16px; background: {{o.bg}}; border: 1px solid {{o.border}}; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 14px; cursor: pointer">
+            <span style="color: #ead9a2">{{o.key}}</span>
+            <span style="color: {{o.boxColor}}">{{o.box}}</span>
+            <span>{{o.label}}</span>
+            <span style="color: #9195ad; font-size: 12px">{{o.hint}}</span>
+          </button>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <label for="answer" style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">{{P.answerTitle}}</label>
+        <input id="answer" type="text" value="{{P.answer}}" placeholder="{{P.placeholder}}" style="height: 44px; box-sizing: border-box; padding: 0 14px; background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 14px">
+        <!-- An image (2026-12-15, prop image; alt+v named since 2026-12-16, every box alike):
+             alt+v / ctrl+v / an empty paste in the answer
+             box (and the assign box A, a plan comment) saves the clipboard's image to
+             <state>/images/img-<time>.png (a copied image file is taken as it is) and puts
+             [image: <path>] at the cursor; the agent reads the file. The status line says
+             `image saved: <path>`. One way for every kind: a kitchen question has no pane, and
+             a dialog field's own alt+v needs the field focused. -->
+        <span style="color: #7a7e98; font-size: 12px"><span style="color: #ead9a2">alt+v</span> image · saved to a file, the text carries its path<sc-if value="{{P.hasImage}}" hint-placeholder-val="{{false}}"> · <span style="color: #7fbbe3">image saved: {{P.imagePath}}</span></sc-if></span>
+      </div>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap">
+        <button type="button" style="height: 44px; padding: 0 18px; background: #ead9a2; color: #1b1c26; border: 0; border-radius: 6px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">{{P.send}}</button>
+        <button type="button" style="height: 44px; padding: 0 18px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">Open in herdr</button>
+        <button type="button" style="height: 44px; padding: 0 18px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">Let sous decide</button>
+        <button type="button" style="height: 44px; padding: 0 18px; background: transparent; color: #9195ad; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">Snooze 30m</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px">
+    <sc-for list="{{keys}}" as="k" hint-placeholder-count="3"><span><span style="color: #ead9a2">{{k.key}}</span> {{k.what}}</span></sc-for>
+    <span><span style="color: #ead9a2">o</span> open in herdr</span>
+    <span><span style="color: #ead9a2">s</span> let sous decide</span>
+    <span><span style="color: #ead9a2">z</span> snooze</span>
+    <span><span style="color: #ead9a2">n</span> next on the pass</span>
+    <span><span style="color: #ead9a2">mouse</span> lights what a click picks</span>
+    <span style="flex-grow: 1"></span>
+    <span>1 of 3</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"hover":{"editor":"enum","options":["option 2","card 2","none"],"default":"option 2"},"run":{"editor":"enum","options":["none","requested","running","fail"],"default":"none"},"multi":{"editor":"enum","options":["none","checked","checked + text"],"default":"none"},"image":{"editor":"enum","options":["none","pasted"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const B = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'] };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; flex-shrink: 0; background: ';
+    const queueRaw = [
+      { n: '1', tenant: 'acme', who: 'security', task: 'ACME-2786', age: '6m', bg: '#2f3247', border: '#f07272',
+        text: '3 IPs are guessing passwords on /user/login. Block in the Cloudflare WAF?' },
+      { n: '2', tenant: 'market', who: 'amazon', task: 'MRK-118', age: '22m', bg: '#24263a', border: '#3a3d54',
+        text: '4 SKUs have no UPC. Buy GS1 codes ($30) or ask for an exemption?' },
+      { n: '3', tenant: 'nova', who: 'sous', task: 'inspector', age: '31m', bg: '#24263a', border: '#3a3d54',
+        text: 'payments.webhook FAILed twice in a row. Restart the queue or escalate to Stripe?' }
+    ];
+    // Under the mouse, lit a step below the selection: the card or option a click picks.
+    // A click on a card selects it; a click on an option answers at once.
+    const hover = this.props.hover || 'option 2';
+    // A check question (an escalation or a sous report) shows the job's run since it was
+    // asked: requested (the bus takes it within 10 s), running, or its verdict. A PASS
+    // closes the question as recovered, so only a bad verdict stays on the pass.
+    const RUN = this.props.run || 'none';
+    const check = RUN !== 'none';
+    if (check) queueRaw[0] = { n: '1', tenant: 'acme', who: 'sous', task: 'emergency-channel', age: '2m', bg: '#2f3247', border: '#f07272',
+      text: 'Sous on emergency-channel: the 11:24Z alert is closed, but there are 3 new ones, not ours. A human needs to answer in the threads.' };
+    const R = {
+      requested: { glyph: '◌', color: '#ead9a2', head: '◌ run requested by you 14:12 · the bus starts it within 10s · a PASS closes this', msg: '' },
+      running: { glyph: '●', color: '#e3b566', head: '● run #972 running since 14:12 · a PASS closes this', msg: '' },
+      fail: { glyph: '✕', color: '#f07272', head: '✕ run #972 FAIL 14:12 · the question stays: ack it, or fix and run again',
+        msg: '3 unacknowledged alert(s) in #acme-emergency-alert, last 2.0h: 12:09Z hold_released customer@example.com; 12:06Z CrowdSec banned an address staff used this week; 12:00Z CrowdSec banned …' }
+    }[RUN];
+    const HOVER = { bg: '#34374f', border: '#9195ad' };
+    const queue = queueRaw.map((q) => ({
+      ...q,
+      ...(hover === 'card 2' && q.n === '2' ? HOVER : {}),
+      hasRun: check && q.n === '1', runGlyph: R ? R.glyph : '', runColor: R ? R.color : '',
+      badge: B[q.tenant][0],
+      badgeStyle: CHIP + B[q.tenant][1]
+    }));
+    const optsRaw = check ? [
+      { key: '1', label: 'Accept: leave it, keep watching', hint: '', bg: '#24263a', border: '#3a3d54' },
+      { key: '2', label: 'Run the check now: a PASS closes the question', hint: RUN === 'requested' ? '◌ requested' : RUN === 'running' ? '● running' : '', bg: '#24263a', border: '#3a3d54' }
+    ] : null;
+    const P = check ? {
+      cook: false,
+      meta: ['asked 2m ago', '$2.44 / $10.90', 'ctx 105k'],
+      text: 'Sous acme on emergency-channel: the 11:24Z alert Checkout script watch is closed (deploy ACME-3239). Rerun at 12:09Z: that alert is gone, but there are 3 new ones, not ours: 2× CrowdSec banned staff addresses of the order center and hold_released for customer@example.com. A human needs to look and answer in the threads.',
+      hasRun: true, runColor: R.color, runHead: R.head, hasRunMsg: !!R.msg, runMsg: R.msg,
+      termTitle: 'sous terminal · last lines',
+      term: '✻ Brewed for 26s · done 14:10\n❯'
+    } : {
+      cook: true,
+      meta: ['asked 6m ago', 'cook paused · commis log-scan still working', '$27.65 / $29.75', 'ctx 112k'],
+      text: '3 IPs (203.0.113.x) are guessing passwords on /user/login: 1 240 attempts in 2 hours, no successful logins. Block them in the Cloudflare WAF?',
+      hasRun: false, runColor: '', runHead: '', hasRunMsg: false, runMsg: '',
+      termTitle: 'cook terminal · last lines',
+      term: '› grep -c "POST /user/login" access.log.2026-11-20 → 1 263\n› top IPs: 203.0.113.4 (512) · 203.0.113.17 (431) · 203.0.113.33 (297)\n› drupal watchdog: 0 successful logins from these IPs\n› fail2ban: jail drupal-auth is not set up on this host\n● waiting for an answer: block in the WAF?'
+    };
+    const opts = optsRaw || [
+      { key: '1', label: 'Yes, block the 3 IPs in the WAF', hint: 'recommended by cook', bg: '#2f3247', border: '#ead9a2' },
+      { key: '2', label: 'Only a rate limit on /user/login', hint: '', bg: '#24263a', border: '#3a3d54',
+        ...(hover === 'option 2' ? { ...HOVER, hint: '◂ mouse · a click answers' } : {}) },
+      { key: '3', label: 'No, only watch for a day', hint: '', bg: '#24263a', border: '#3a3d54' }
+    ];
+    // A multiSelect AskUserQuestion (`space to toggle` in the pane): options are checkboxes.
+    // 1-9 or a click toggles on the board only, nothing goes to the pane; ⏎ sends the checked
+    // ones (and the typed text, `i`) at once: kitchen toggles them in the dialog, then Submit.
+    const MULTI = this.props.multi || 'none';
+    let keys = [
+      { key: '1–3', what: 'pick option' }, { key: 'i', what: 'type answer' }, { key: '⏎', what: 'send' }
+    ];
+    P.answerTitle = 'your own answer';
+    P.answer = '';
+    P.placeholder = 'For example: block it and add the fail2ban jail drupal-auth';
+    P.send = 'Send to cook';
+    let outOpts = opts.map((o) => ({ ...o, box: '', boxColor: '#9195ad' }));
+    if (MULTI !== 'none') {
+      const typed = MULTI === 'checked + text';
+      queue[0] = { ...queue[0], tenant: 'market', who: 'uploads', task: 'MRK-443', age: '3m',
+        badge: B.market[0], badgeStyle: CHIP + B.market[1], hasRun: false,
+        text: '☑ The schema cache reset is merged and deployed (nodejs #1021). Which ones go to the backlog?' };
+      Object.assign(P, {
+        cook: true,
+        meta: ['asked 3m ago', 'several answers · check them, then ⏎', '$4.10 / $4.10', 'ctx 88k'],
+        text: 'Old bugs · The schema cache reset is merged and deployed (nodejs #1021). The cook found old problems outside MRK-443. Which ones go to the backlog?',
+        termTitle: 'cook terminal · last lines',
+        term: '❯ 1. [ ] PATCH /uploads without a file = 500\n  2. [ ] mask/overlay delete the file early\n  3. [ ] Flaky test MRK-536\n  4. [ ] Type something else\n     Submit\n↑/↓ to navigate · space to toggle · esc to cancel',
+        answerTitle: 'your own answer · goes with the checked ones',
+        answer: typed ? 'and a separate audit of every PATCH without a file' : '',
+        placeholder: 'i: the text goes into «Type something else» with the checked ones',
+        send: typed ? 'Send 2 checked + text' : 'Send 2 checked'
+      });
+      const on = [true, true, false];
+      const labels = [
+        ['PATCH /uploads without a file = 500', 'PATCH /uploads/:id without a file fails with 500'],
+        ['mask/overlay delete the file early', 'delete the old file before the record is updated'],
+        ['Flaky test MRK-536', 'a comment in MRK-536, not a new task']
+      ];
+      outOpts = labels.map(([l, d], i) => ({
+        key: String(i + 1), box: on[i] ? '[x]' : '[ ]', boxColor: on[i] ? '#a7cf7f' : '#9195ad',
+        label: l, hint: d,
+        bg: on[i] ? '#2f3247' : '#24263a', border: on[i] ? '#a7cf7f' : '#3a3d54',
+        ...(hover === 'option 2' && i === 2 ? { ...HOVER, hint: '◂ mouse · a click toggles' } : {})
+      }));
+      keys = [
+        { key: '1–3', what: 'toggle' }, { key: 'i', what: 'add text' }, { key: '⏎', what: 'send checked' }
+      ];
+    }
+    if (this.props.image === 'pasted') {
+      const path = 'C:\\Users\\you\\kitchen-home\\.state\\images\\img-20261215-191402-118.png';
+      Object.assign(P, { hasImage: true, imagePath: path, answer: `[image: ${path}] ${P.answer || 'here is what the WAF shows now'}` });
+    } else {
+      Object.assign(P, { hasImage: false, imagePath: '' });
+    }
+    return { queue, opts: outOpts, P, keys };
+  }
+}
+</script>
+</body>
+</html>

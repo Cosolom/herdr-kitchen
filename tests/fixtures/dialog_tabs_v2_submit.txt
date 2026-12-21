@@ -1,0 +1,19 @@
+  ⎿  · Ваше сообщение обрезано: текст вопроса после `question \` не передан. Что
+     делаем? (Ввести текст вручную / Тестовый вопрос / Отменить)
+
+❯ Call AskUserQuestion once with TWO questions. Q1: question "Срочные заказы
+  с UPS 2nd Day уходят Ground через правило 169, это длинный текст который
+  должен перенестись на вторую строку в узком окне. Что делаем?", header "Пункт
+  5", options "Оставить"/"Править". Q2: question "Кто логинится в CRM?",
+  header "CRM вход", options "Я"/"Ты". Use descriptions.
+
+────────────────────────────────────────────────────────────────────────────────
+  Ask  Пункт 5 ✔   CRM вход ✔   Submit
+
+  Пункт 5:   Оставить
+  CRM вход:  Ты
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel
