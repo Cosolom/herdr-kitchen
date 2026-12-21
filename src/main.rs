@@ -78,6 +78,23 @@ enum Cmd {
         #[arg(long)]
         cook: Option<String>,
     },
+    /// An agent asks the human on the pass, then ends its turn: the answer comes as a message
+    /// "Answer to #N". `--withdraw N` takes a question back.
+    Ask {
+        /// The question (one line; `--why` adds a second).
+        #[arg(required_unless_present = "withdraw")]
+        text: Option<String>,
+        /// An answer to pick (repeat); a free text is always allowed.
+        #[arg(long = "option")]
+        options: Vec<String>,
+        /// Several options may be picked.
+        #[arg(long)]
+        multi: bool,
+        #[arg(long)]
+        why: Option<String>,
+        #[arg(long, conflicts_with_all = ["text", "options", "multi", "why"])]
+        withdraw: Option<i64>,
+    },
     /// Sous only: ask the human on the pass whether to hire a cook for a task (hire, do it
     /// yourself, not needed). "Hire" assigns the task as the human.
     Propose {
@@ -550,6 +567,10 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         Cmd::Rename { r#ref, short, cook } => {
             commands::rename::rename(&c, r#ref.as_deref(), &short, cook.as_deref())
         }
+        Cmd::Ask { text, options, multi, why, withdraw } => match withdraw {
+            Some(id) => commands::ask::withdraw(&c, id),
+            None => commands::ask::ask(&c, text.as_deref().unwrap_or_default(), &options, multi, why.as_deref()),
+        },
         Cmd::Propose { task, title, why, session, short, r#ref } => {
             commands::propose::propose_with(&c, &commands::propose::Proposal { task, title, why, session, short, r#ref })
         }
