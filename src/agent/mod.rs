@@ -79,6 +79,12 @@ pub fn kind(name: &str) -> &'static dyn AgentKind {
     }
 }
 
+/// The command a kind runs when the config names none: its adapter's, else the binary of an
+/// agent kitchen knows by name (`codex` before its adapter exists), else none.
+pub fn default_cmd(name: &str) -> Option<Vec<String>> {
+    kind(name).default_cmd().or_else(|| ["codex"].contains(&name).then(|| vec![name.to_string()]))
+}
+
 /// The adapter of an agent row.
 pub fn of(a: &crate::ledger::Agent) -> &'static dyn AgentKind {
     kind(&a.kind)

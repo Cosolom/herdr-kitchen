@@ -291,6 +291,10 @@ pub(crate) mod testkit {
                     language: None,
                     repos: vec![],
                     step_templates: Default::default(),
+                    agent: None,
+                    model: None,
+                    effort: None,
+                    cook: None,
                 }],
                 claude_dir: None,
             };

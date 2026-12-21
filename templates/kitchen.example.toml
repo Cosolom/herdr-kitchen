@@ -14,6 +14,13 @@ retro_ctx_threshold_k = 200      # a cook writes a retro when its context peaked
 # agent_settings = { outputStyle = "Concise" }   # the default; {} turns it off
 # notify = [...]                 # event kinds that raise a Herdr notification
 # card_style = "a"               # the board's card style: a | b | c
+# agent = "claude"               # the agent of the chef, the sous and the cooks: claude | codex
+#                                # | any CLI (with a command); a command of another agent is skipped
+# model = "..."                  # optional: the agent's model
+# effort = "medium"              # optional: its reasoning effort
+# [defaults.cook]                # optional: the cooks' own agent, cmd, model, effort
+# agent = "codex"
+# model = "..."
 
 # One [[tenant]] per project. Each runs a sous in its own Herdr workspace.
 [[tenant]]
@@ -34,6 +41,7 @@ repos = ["/home/you/projects/acme-shop", "/home/you/projects/acme-shop/sites/*"]
 # autonomy = "plan"              # over defaults.autonomy
 # language = "en"                # over defaults.language
 # cook_cmd = [...]               # over defaults.cook_cmd
+# agent = "codex"                # this tenant's sous and cooks; [tenant.cook] for the cooks alone
 # agent_settings = {}            # over defaults.agent_settings, key by key
 # retro_ctx_threshold_k = 300
 # checks = ".kitchen/checks.toml"  # the inspector's jobs (this path is the default)

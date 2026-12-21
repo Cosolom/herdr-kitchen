@@ -1925,6 +1925,10 @@ mod tests {
             language: None,
             repos: vec![],
             step_templates: Default::default(),
+            agent: None,
+            model: None,
+            effort: None,
+            cook: None,
         }
     }
 

@@ -113,6 +113,32 @@ pub struct Defaults {
     pub language: Option<crate::lang::Lang>,
     /// Step templates every tenant sees (a tenant's own of the same name win).
     pub step_templates: std::collections::BTreeMap<String, StepTemplate>,
+    /// The agent the chef, the sous and the cooks run (`claude` when unset), its model and
+    /// reasoning effort.
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The cooks' own agent, command, model and effort.
+    pub cook: Option<RoleCfg>,
+}
+
+/// A role's agent settings (`[defaults.cook]`, `[tenant.cook]`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleCfg {
+    pub agent: Option<String>,
+    pub cmd: Option<Vec<String>>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// The agent a role runs, its command, model and effort, resolved together (`Config::resolve`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    pub kind: String,
+    pub cmd: Vec<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Default for Defaults {
@@ -132,6 +158,10 @@ impl Default for Defaults {
             )]),
             language: None,
             step_templates: Default::default(),
+            agent: None,
+            model: None,
+            effort: None,
+            cook: None,
         }
     }
 }
@@ -216,6 +246,17 @@ pub struct Tenant {
     /// The tenant's own step templates; one named like a default replaces it.
     #[serde(default)]
     pub step_templates: std::collections::BTreeMap<String, StepTemplate>,
+    /// The agent of this tenant's sous (and cooks, unless `[tenant.cook]` names another), its
+    /// model and effort; unset: the defaults'.
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// This tenant's cooks' agent, command, model and effort.
+    #[serde(default)]
+    pub cook: Option<RoleCfg>,
 }
 
 /// The shortest allowed `subtasks_every`.
@@ -283,7 +324,86 @@ pub struct Config {
     pub claude_dir: Option<PathBuf>,
 }
 
+/// One level of the resolution chain: what it names.
+struct Level<'a> {
+    agent: Option<&'a str>,
+    cmd: Option<&'a [String]>,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+}
+
 impl Config {
+    /// The agent, command, model and effort `role` runs with in `tenant` (`None`: the chef).
+    /// Levels, most specific first: `[tenant.cook]`, the tenant, `[defaults.cook]`, the defaults
+    /// (a sous: the tenant, the defaults; the chef: the defaults). The first level naming an
+    /// `agent` fixes the kind (else `claude`). A level's command, model and effort belong to the
+    /// agent named at that level or at the nearest less specific one (else `claude`), and count
+    /// only for that kind: `[defaults] agent_cmd = ["claude"]` never launches a codex sous.
+    pub fn resolve(&self, role: crate::ledger::Role, tenant: Option<&Tenant>) -> anyhow::Result<Resolved> {
+        use crate::ledger::Role;
+        let d = &self.defaults;
+        let cook = role == Role::Cook;
+        fn table(r: Option<&RoleCfg>) -> Option<Level<'_>> {
+            r.map(|r| Level {
+                agent: r.agent.as_deref(),
+                cmd: r.cmd.as_deref(),
+                model: r.model.as_deref(),
+                effort: r.effort.as_deref(),
+            })
+        }
+        let mut levels: Vec<Level> = Vec::new();
+        if role != Role::Chef {
+            if let Some(t) = tenant {
+                if cook {
+                    levels.extend(table(t.cook.as_ref()));
+                }
+                levels.push(Level {
+                    agent: t.agent.as_deref(),
+                    cmd: if cook { t.cook_cmd.as_deref() } else { None },
+                    model: t.model.as_deref(),
+                    effort: t.effort.as_deref(),
+                });
+            }
+            if cook {
+                levels.extend(table(d.cook.as_ref()));
+            }
+        }
+        levels.push(Level {
+            agent: d.agent.as_deref(),
+            cmd: None,
+            model: d.model.as_deref(),
+            effort: d.effort.as_deref(),
+        });
+        // The defaults' commands: `cook_cmd` (a cook) before `agent_cmd`, both at the defaults.
+        let mut cmds: Vec<(usize, &[String])> = Vec::new();
+        for (i, l) in levels.iter().enumerate() {
+            cmds.extend(l.cmd.map(|c| (i, c)));
+        }
+        let last = levels.len() - 1;
+        if cook {
+            cmds.extend(d.cook_cmd.as_deref().map(|c| (last, c)));
+        }
+        cmds.push((last, &d.agent_cmd));
+        // The agent a level's settings belong to.
+        let owner = |i: usize| levels[i..].iter().find_map(|l| l.agent).unwrap_or("claude");
+        let kind = owner(0).to_string();
+        let mine = |i: &usize| owner(*i) == kind;
+        let cmd = match cmds.iter().find(|(i, _)| mine(i)) {
+            Some((_, c)) => c.to_vec(),
+            None => crate::agent::default_cmd(&kind).ok_or_else(|| {
+                let who = match tenant {
+                    Some(t) if role != Role::Chef => format!("{} of {}", role.as_str(), t.id),
+                    _ => "the chef".to_string(),
+                };
+                anyhow::anyhow!("{who} runs agent {kind:?}, which has no default command: set its cmd")
+            })?,
+        };
+        let ours: Vec<&Level> = (0..levels.len()).filter(|i| mine(i)).map(|i| &levels[i]).collect();
+        let model = ours.iter().find_map(|l| l.model).map(str::to_string);
+        let effort = ours.iter().find_map(|l| l.effort).map(str::to_string);
+        Ok(Resolved { kind: kind.clone(), cmd, model, effort })
+    }
+
     /// The step templates `tenant` sees: the defaults, its own replacing those of a name.
     pub fn templates(&self, tenant: &str) -> std::collections::BTreeMap<String, StepTemplate> {
         let mut out = self.defaults.step_templates.clone();
@@ -512,6 +632,88 @@ root = "C:/tmp/example"
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), text);
         load(dir.path()).unwrap()
+    }
+
+    const T: &str = "[[tenant]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"/tmp/a\"\n";
+
+    fn resolved(cfg: &Config, role: crate::ledger::Role) -> Resolved {
+        cfg.resolve(role, (role != crate::ledger::Role::Chef).then(|| &cfg.tenants[0])).unwrap()
+    }
+
+    fn words(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn resolve_without_agent_keys_is_today() {
+        use crate::ledger::Role;
+        for text in [
+            T.to_string(),
+            format!("[defaults]\nagent_cmd = [\"claude\", \"--x\"]\ncook_cmd = [\"lean-claude\"]\n\n{T}"),
+            format!("[defaults]\ncook_cmd = [\"lean-claude\"]\n\n{T}cook_cmd = [\"claude\", \"--lean\"]\n"),
+        ] {
+            let cfg = loaded(&text);
+            let t = &cfg.tenants[0];
+            let cook = resolved(&cfg, Role::Cook);
+            assert_eq!((cook.kind.as_str(), cook.cmd.as_slice()), ("claude", t.cook_cmd(&cfg.defaults)), "{text}");
+            for role in [Role::Sous, Role::Chef] {
+                let r = resolved(&cfg, role);
+                assert_eq!((r.kind.as_str(), &r.cmd), ("claude", &cfg.defaults.agent_cmd), "{text}");
+                assert_eq!((r.model, r.effort), (None, None));
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_skips_a_command_of_another_kind() {
+        let cfg = loaded(&format!("[defaults]\nagent_cmd = [\"claude\", \"--x\"]\n\n{T}agent = \"codex\"\n"));
+        for role in [crate::ledger::Role::Sous, crate::ledger::Role::Cook] {
+            let r = resolved(&cfg, role);
+            assert_eq!((r.kind.as_str(), r.cmd), ("codex", words(&["codex"])));
+        }
+        assert_eq!(resolved(&cfg, crate::ledger::Role::Chef).cmd, words(&["claude", "--x"]));
+    }
+
+    #[test]
+    fn resolve_takes_a_command_named_beside_the_agent() {
+        let cfg = loaded(&format!("{T}agent = \"codex\"\n[tenant.cook]\ncmd = [\"my-codex\", \"-p\", \"lean\"]\n"));
+        let r = resolved(&cfg, crate::ledger::Role::Cook);
+        assert_eq!((r.kind.as_str(), r.cmd), ("codex", words(&["my-codex", "-p", "lean"])));
+    }
+
+    #[test]
+    fn resolve_mixed_kitchen() {
+        use crate::ledger::Role;
+        let text = format!(
+            "[defaults.cook]\nagent = \"codex\"\nmodel = \"gpt-6.2-astra\"\n\n{T}\n[[tenant]]\nid = \"b\"\nworkspace = \"b\"\nroot = \"/tmp/b\"\n[tenant.cook]\nagent = \"claude\"\n"
+        );
+        let cfg = loaded(&text);
+        for role in [Role::Chef, Role::Sous] {
+            assert_eq!(resolved(&cfg, role).kind, "claude");
+        }
+        let cook = resolved(&cfg, Role::Cook);
+        assert_eq!((cook.kind.as_str(), cook.model.as_deref()), ("codex", Some("gpt-6.2-astra")));
+        assert_eq!(cook.cmd, words(&["codex"]));
+        let b = cfg.resolve(Role::Cook, Some(&cfg.tenants[1])).unwrap();
+        assert_eq!((b.kind.as_str(), b.model, b.cmd), ("claude", None, words(&["claude"])));
+    }
+
+    #[test]
+    fn resolve_plain_without_cmd_is_an_error() {
+        let cfg = loaded(&format!("{T}agent = \"opencode\"\n"));
+        let err = cfg.resolve(crate::ledger::Role::Sous, Some(&cfg.tenants[0])).unwrap_err();
+        assert!(format!("{err:#}").contains("opencode"), "{err:#}");
+        let cfg = loaded(&format!("{T}agent = \"opencode\"\n[tenant.cook]\ncmd = [\"opencode\", \"run\"]\n"));
+        let r = resolved(&cfg, crate::ledger::Role::Cook);
+        assert_eq!((r.kind.as_str(), r.cmd), ("opencode", words(&["opencode", "run"])));
+    }
+
+    #[test]
+    fn unknown_key_in_a_role_table_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "[defaults.cook]\nagnet = \"codex\"\n");
+        let err = load(dir.path()).unwrap_err();
+        assert!(format!("{err:#}").contains("agnet"), "{err:#}");
     }
 
     #[test]
