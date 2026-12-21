@@ -57,8 +57,21 @@ pub trait UsageReader: Send {
 /// An agent's question dialogs on its screen.
 pub trait DialogOps: Sync {
     fn parse(&self, screen: &str) -> crate::dialog::Parsed;
-    /// Whether `screen` still shows the dialog `q` was read from.
-    fn still(&self, screen: &str, q: &crate::dialog::Dialog) -> bool;
+    /// Whether `screen` still shows the dialog the question `q` was read from: the same
+    /// title and options (the body may gain a draft typed into the dialog's field).
+    fn still(&self, screen: &str, q: &crate::ledger::Question) -> bool {
+        let crate::dialog::Parsed::Dialog(d) = self.parse(screen) else { return false };
+        q.text.lines().next().unwrap_or_default() == d.title && d.options == q.options
+    }
+}
+
+/// How a blocked screen of this agent reads as a question: its kind's dialog parser, else
+/// the screen as it is (a raw question).
+pub fn parse_screen(kind_name: &str, screen: &str) -> crate::dialog::Parsed {
+    match kind(kind_name).dialog() {
+        Some(d) => d.parse(screen),
+        None => crate::dialog::Parsed::Raw(crate::dialog::raw_tail(screen)),
+    }
 }
 
 pub trait AgentKind: Sync {

@@ -1,6 +1,7 @@
 //! Acting on one agent from the board or the CLI: `kitchen message`, `kitchen nudge-retro`.
 
 use super::Ctx;
+use crate::agent::PaneCommand;
 use crate::ledger::{Agent, Role};
 
 /// A live agent, with the tenant guard: a tenant's agent may act only within its tenant.
@@ -56,7 +57,7 @@ pub(crate) fn launch_line(ctx: &Ctx, a: &Agent, resume: Option<&str>, first: Opt
     )
 }
 
-/// `Some(true)` when the agent's pane is there but Claude is not running in it (it exited,
+/// `Some(true)` when the agent's pane is there but the agent is not running in it (it exited,
 /// or Herdr restored the pane without resuming it); `None` when the pane is gone.
 pub(crate) fn asleep(ctx: &Ctx, a: &Agent) -> anyhow::Result<Option<bool>> {
     Ok(ctx.api.snapshot()?.pane(&a.pane_id).map(|p| p.agent.is_none()))
@@ -167,7 +168,7 @@ fn resting(ctx: &Ctx, id: i64) -> anyhow::Result<Agent> {
         anyhow::bail!("{}'s pane is gone", a.name);
     };
     if p.agent.is_none() {
-        anyhow::bail!("Claude is not running in {}'s pane; write to it to wake it first", a.name);
+        anyhow::bail!("{} is not running in {}'s pane; write to it to wake it first", a.kind, a.name);
     }
     match p.agent_status {
         AgentStatus::Idle | AgentStatus::Done => Ok(a),
@@ -179,9 +180,12 @@ fn resting(ctx: &Ctx, id: i64) -> anyhow::Result<Agent> {
 /// `C` on the board: `/compact` for a resting agent (chef, sous or cook).
 pub fn compact(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     let a = resting(ctx, id)?;
-    ctx.prompt(&a, &ctx.sender()?, "/compact")?;
+    let Some(cmd) = crate::agent::of(&a).command(&PaneCommand::Compact) else {
+        anyhow::bail!("compact is not supported by {}", a.kind);
+    };
+    ctx.prompt(&a, &ctx.sender()?, &cmd)?;
     ctx.ledger.log_event("compact_requested", &serde_json::json!({"agent": id}))?;
-    Ok(format!("/compact sent to {}: Claude summarises its context", a.name))
+    Ok(format!("{cmd} sent to {}: the agent summarises its context", a.name))
 }
 
 /// How long `/clear` gets before the skill is typed.
@@ -194,19 +198,22 @@ pub fn restart(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
 }
 
 pub(crate) fn restart_with(ctx: &Ctx, id: i64, settle: std::time::Duration) -> anyhow::Result<String> {
-    let skill = match ctx.ledger.agent(id)?.map(|a| a.role) {
-        Some(Role::Chef) => "/kitchen-chef",
-        Some(Role::Sous) => "/kitchen-sous",
-        _ => anyhow::bail!("only the chef and a sous are restarted; compact a cook instead"),
+    let row = load_agent(ctx, id)?;
+    if !matches!(row.role, Role::Chef | Role::Sous) {
+        anyhow::bail!("only the chef and a sous are restarted; compact a cook instead");
+    }
+    let kind = crate::agent::of(&row);
+    let (Some(clear), Some(skill)) = (kind.command(&PaneCommand::Clear), kind.role_prompt(row.role)) else {
+        anyhow::bail!("restart is not supported by {}", row.kind);
     };
     let a = resting(ctx, id)?;
     let from = ctx.sender()?;
-    ctx.prompt(&a, &from, "/clear")?;
+    ctx.prompt(&a, &from, &clear)?;
     std::thread::sleep(settle);
     crate::herdr::wait_agent_ready(ctx.api, &a.pane_id, std::time::Duration::from_secs(30), std::time::Duration::from_millis(250))?;
     ctx.prompt(&a, &from, skill)?;
     ctx.ledger.log_event("restart_requested", &serde_json::json!({"agent": id, "skill": skill}))?;
-    Ok(format!("restarted {}: /clear, then {skill}", a.name))
+    Ok(format!("restarted {}: {clear}, then {skill}", a.name))
 }
 
 pub const RETRO_NUDGE: &str = "Write your retro now: follow the project's own retro skill if it has one, \
@@ -387,6 +394,19 @@ mod tests {
         k.api.set_agent("ps", None);
         assert!(compact(&k.ctx(None), sous).unwrap_err().to_string().contains("not running"));
         assert_eq!(k.api.count("agent_prompt"), 0);
+    }
+
+    #[test]
+    fn compact_of_a_plain_agent_is_refused() {
+        let k = Kit::new();
+        let cook = k.agent(Role::Cook, "p1");
+        k.api.set_status("p1", crate::herdr::AgentStatus::Idle);
+        k.ledger.set_kind(cook, "opencode").unwrap();
+        let e = compact(&k.ctx(None), cook).unwrap_err().to_string();
+        assert!(e.contains("not supported by opencode"), "{e}");
+        let e = restart_with(&k.ctx(None), k.agent(Role::Sous, "ps"), std::time::Duration::ZERO);
+        assert!(e.is_ok(), "a claude sous restarts as before: {e:?}");
+        assert_eq!(k.api.calls().iter().filter(|c| c.starts_with("agent_prompt p1")).count(), 0);
     }
 
     #[test]

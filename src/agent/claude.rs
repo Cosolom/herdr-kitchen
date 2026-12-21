@@ -8,6 +8,15 @@ use crate::ledger::Role;
 
 pub struct Claude;
 
+/// Claude Code's `AskUserQuestion` and permission dialogs (`crate::dialog`).
+pub struct ClaudeDialog;
+
+impl DialogOps for ClaudeDialog {
+    fn parse(&self, screen: &str) -> crate::dialog::Parsed {
+        crate::dialog::parse(screen)
+    }
+}
+
 impl AgentKind for Claude {
     fn name(&self) -> &'static str {
         "claude"
@@ -60,7 +69,7 @@ impl AgentKind for Claude {
         })
     }
     fn dialog(&self) -> Option<&'static dyn DialogOps> {
-        todo!("Task 7")
+        Some(&ClaudeDialog)
     }
     fn role_prompt(&self, role: Role) -> Option<&'static str> {
         match role {

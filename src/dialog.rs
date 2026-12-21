@@ -64,6 +64,12 @@ pub fn parse(screen: &str) -> Parsed {
     }
 }
 
+/// A screen no dialog parser reads: its last lines, as a raw question keeps them.
+pub fn raw_tail(screen: &str) -> String {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    last_lines(&lines, RAW_LINES)
+}
+
 fn last_lines(lines: &[&str], n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }

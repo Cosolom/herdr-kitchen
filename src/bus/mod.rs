@@ -209,7 +209,7 @@ pub fn reconcile(
                 // Herdr may report the pane blocked before Claude Code has drawn its dialog:
                 // the screen read then was no dialog. Read it again until it is one.
                 let screen = api.read_visible(&a.pane_id, CAPTURE_LINES).unwrap_or_default();
-                let parsed = crate::dialog::parse(&screen);
+                let parsed = crate::agent::parse_screen(&a.kind, &screen);
                 if matches!(parsed, crate::dialog::Parsed::Dialog(_)) {
                     let tenant = a.tenant.clone().unwrap_or_default();
                     ledger.requestion(qid, &new_question(tenant, a.id, &parsed))?;
@@ -237,7 +237,7 @@ pub fn next_question(
     answered: &crate::ledger::Question,
 ) -> anyhow::Result<Option<i64>> {
     let screen = api.read_visible(&agent.pane_id, CAPTURE_LINES)?;
-    let parsed = crate::dialog::parse(&screen);
+    let parsed = crate::agent::parse_screen(&agent.kind, &screen);
     if !matches!(parsed, crate::dialog::Parsed::Dialog(_)) {
         return Ok(None);
     }
@@ -765,7 +765,10 @@ impl Sampler {
             if !resting || self.renamed.get(&a.id).is_some_and(|(n, at)| *n == want && at.elapsed() < RENAME_RETRY) {
                 continue;
             }
-            match api.agent_prompt(&a.pane_id, &format!("/rename {want}")) {
+            let Some(cmd) = crate::agent::of(a).command(&crate::agent::PaneCommand::Rename(want.clone())) else {
+                continue;
+            };
+            match api.agent_prompt(&a.pane_id, &cmd) {
                 Ok(()) => {
                     log(format!("renamed agent #{}'s session to {want}", a.id));
                     self.renamed.insert(a.id, (want, std::time::Instant::now()));
@@ -1363,6 +1366,20 @@ mod tests {
         s.renamed.clear();
         tick_with(&f, &l, &panes, &mut s).unwrap();
         assert_eq!(f.count("agent_prompt"), 1);
+    }
+
+    #[test]
+    fn rename_skips_an_agent_without_rename() {
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Idle);
+        let l = Ledger::open_memory().unwrap();
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.set_kind(cook, "opencode").unwrap();
+        let a = l.agent(cook).unwrap().unwrap();
+        let mut s = Sampler::new(std::env::temp_dir().join("kitchen-no-projects"));
+        s.titles.insert(cook, Some("old@t".into()));
+        s.rename_stale(&f, &f.snapshot().unwrap(), &[a]);
+        assert_eq!(f.count("agent_prompt"), 0, "{:?}", f.calls());
     }
 
     #[test]

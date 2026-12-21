@@ -1,7 +1,7 @@
 //! Pure decisions of the bus: given what Herdr reported and what the ledger
 //! knows, return the actions to apply. No I/O here.
 
-use crate::dialog::{self, Parsed};
+use crate::dialog::Parsed;
 use crate::herdr::{AgentStatus, Event, PaneInfo, PaneMeta};
 use crate::ledger::{Agent, PassCounts, Role};
 
@@ -43,7 +43,7 @@ pub fn on_event(
             let was_blocked = prev == Some(AgentStatus::Blocked);
             if *status == AgentStatus::Blocked && !was_blocked {
                 if let Some(screen) = screen {
-                    let parsed = dialog::parse(screen);
+                    let parsed = crate::agent::parse_screen(&a.kind, screen);
                     acts.push(Action::OpenQuestion {
                         agent_id: a.id,
                         tenant: tenant_of(a),
@@ -260,7 +260,7 @@ mod tests {
         // The question text (first line = notification body) is the raw summary.
         assert!(acts.iter().any(|x| matches!(
             x,
-            Action::OpenQuestion { parsed: Parsed::Raw(s), .. } if dialog::raw_summary(s) == "Waiting for something odd"
+            Action::OpenQuestion { parsed: Parsed::Raw(s), .. } if crate::dialog::raw_summary(s) == "Waiting for something odd"
         )), "{acts:?}");
         assert!(acts.contains(&Action::NotifyPending));
     }

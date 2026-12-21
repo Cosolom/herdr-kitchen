@@ -30,10 +30,31 @@ const PASTE_SETTLE_MS: u64 = if cfg!(test) { 0 } else { 500 };
 
 /// The dialog's free-text field is focused with a draft in it (an earlier answer's Enter
 /// became a new line). An unreadable screen counts as no draft.
-fn field_has_draft(ctx: &Ctx, pane: &str) -> bool {
-    ctx.api
-        .read_visible(pane, crate::bus::CAPTURE_LINES)
-        .is_ok_and(|s| matches!(crate::dialog::parse(&s), crate::dialog::Parsed::Dialog(d) if d.editing))
+fn field_has_draft(ctx: &Ctx, agent: &crate::ledger::Agent) -> bool {
+    ctx.api.read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES).is_ok_and(
+        |s| matches!(crate::agent::parse_screen(&agent.kind, &s), crate::dialog::Parsed::Dialog(d) if d.editing),
+    )
+}
+
+/// The pane shows another dialog than the one `q` was read from (the agent moved on, or the
+/// pass is stale): no key may go to it. The old question closes, the screen's dialog goes on
+/// the pass, and the answer is refused. A screen with no dialog on it is left to the
+/// delivery check, as before.
+fn dialog_still_there(ctx: &Ctx, agent: &crate::ledger::Agent, q: &crate::ledger::Question) -> anyhow::Result<()> {
+    if !matches!(q.kind, QKind::Dialog | QKind::Multi) {
+        return Ok(());
+    }
+    let Some(d) = crate::agent::of(agent).dialog() else { return Ok(()) };
+    let Ok(screen) = ctx.api.read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES) else { return Ok(()) };
+    let parsed = d.parse(&screen);
+    if !matches!(parsed, crate::dialog::Parsed::Dialog(_)) || d.still(&screen, q) {
+        return Ok(());
+    }
+    ctx.ledger.close_question(q.id, "dialog_changed")?;
+    let id = ctx.ledger.open_question(crate::bus::new_question(q.tenant.clone(), agent.id, &parsed))?;
+    ctx.ledger
+        .log_event("question_reread", &serde_json::json!({"id": q.id, "agent": agent.id, "next": id}))?;
+    anyhow::bail!("the dialog changed: {} asks something else now (question #{id}); nothing was sent", agent.name)
 }
 
 /// Tenant isolation: an agent pane may only act on its own tenant's questions.
@@ -112,10 +133,11 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
             format!("text: {t}")
         }
     };
+    dialog_still_there(ctx, &agent, &q)?;
     // Claim the question first so a second answer is refused before any key is sent.
     ctx.ledger.mark_answered(qid, &desc)?;
     let pane = &agent.pane_id;
-    let editing = q.kind == QKind::Dialog && field_has_draft(ctx, pane);
+    let editing = q.kind == QKind::Dialog && field_has_draft(ctx, &agent);
     let sent = match &reply {
         Reply::Many { options, text } => submit_multi(ctx, pane, &q, options, text.as_deref()),
         // Digits type into a focused text field: leave it first.
@@ -261,7 +283,7 @@ mod tests {
         let k = Kit::new();
         let a = k.agent(Role::Cook, "p1");
         k.api.screens.borrow_mut().insert("p1".into(), editing.into());
-        let q = ask(&k, a, QKind::Dialog, Some(3));
+        let q = k.ledger.open_question(crate::bus::new_question("t".into(), a, &crate::dialog::parse(editing))).unwrap();
         answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
         let sent = |k: &Kit| -> Vec<String> { k.api.calls().into_iter().filter(|c| c.starts_with("send_")).collect() };
         assert_eq!(sent(&k), vec!["send_keys p1 up", "send_keys p1 1"]);
@@ -269,7 +291,7 @@ mod tests {
         let k = Kit::new();
         let a = k.agent(Role::Cook, "p1");
         k.api.screens.borrow_mut().insert("p1".into(), editing.into());
-        let q = ask(&k, a, QKind::Dialog, Some(3));
+        let q = k.ledger.open_question(crate::bus::new_question("t".into(), a, &crate::dialog::parse(editing))).unwrap();
         answer(&k.ctx(None), q, Reply::Text("green".into())).unwrap();
         assert_eq!(
             sent(&k),
@@ -350,7 +372,12 @@ mod tests {
                 &crate::dialog::parse(include_str!("../../tests/fixtures/dialog_tabs_1.txt")),
             ))
             .unwrap();
-        k.api.screens.borrow_mut().insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_3.txt").into());
+        // The answer's key moves the dialog to its next tab.
+        k.api.screens.borrow_mut().insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_1.txt").into());
+        k.api
+            .after_keys
+            .borrow_mut()
+            .insert(("p1".into(), "1".into()), include_str!("../../tests/fixtures/dialog_tabs_3.txt").into());
         *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
         let out = answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
         assert!(out.contains("asks next"), "{out}");
@@ -361,6 +388,26 @@ mod tests {
         let old = k.ledger.question(q).unwrap().unwrap();
         assert!(!old.status.is_open(), "the answered tab stays off the pass");
         assert!(old.answer.unwrap().starts_with("option 1: Наш"));
+    }
+
+    /// Another dialog on screen than the one asked: no key goes to it, and the question is
+    /// read again from the screen.
+    #[test]
+    fn answer_refuses_a_changed_dialog() {
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        let tab1 = include_str!("../../tests/fixtures/dialog_tabs_1.txt");
+        let q = k.ledger.open_question(crate::bus::new_question("t".into(), a, &crate::dialog::parse(tab1))).unwrap();
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_3.txt").into());
+        let e = answer(&k.ctx(None), q, Reply::Option(1)).unwrap_err().to_string();
+        assert!(e.contains("the dialog changed"), "{e}");
+        assert!(sent(&k).is_empty(), "{:?}", k.api.calls());
+        let open = k.ledger.open_questions().unwrap();
+        assert_eq!(open.len(), 1);
+        assert!(open[0].text.starts_with("«Clients Google Workspace»"), "{}", open[0].text);
     }
 
     /// The same dialog still on screen: the answer did not arrive.
