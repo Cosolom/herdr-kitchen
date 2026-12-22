@@ -106,14 +106,17 @@ pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
 /// role), the chef's or a sous's role file.
 fn fresh_opening(ctx: &Ctx, a: &Agent) -> anyhow::Result<String> {
     if a.role == Role::Cook {
-        let prefix = format!("{}-", a.id);
-        let brief = std::fs::read_dir(ctx.state_dir.join("briefs"))
+        // The brief this cook was last given (hire or handoff), from its own prompt log: a
+        // file named after the id may be another agent's (ids are reused after a failed
+        // launch) or another tenant's.
+        let briefs = ctx.state_dir.join("briefs");
+        let brief = ctx
+            .ledger
+            .prompts_to(a.id)?
             .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".md")))
-            .max()
+            .rev()
+            .filter_map(|(_, t)| t.strip_prefix("Read ")?.strip_suffix(" and follow it.").map(std::path::PathBuf::from))
+            .find(|p| p.starts_with(&briefs) && p.is_file())
             .ok_or_else(|| anyhow::anyhow!("{} has no brief to start from", a.name))?;
         return Ok(format!("Read {} and follow it.", brief.display()));
     }
@@ -379,14 +382,28 @@ mod tests {
         k.ledger.set_kind(cook, "codex").unwrap();
         let briefs = k.ctx(None).state_dir.join("briefs");
         std::fs::create_dir_all(&briefs).unwrap();
-        std::fs::write(briefs.join(format!("{cook}-t-t-1-20261221-1000.md")), "old").unwrap();
+        let old = briefs.join(format!("{cook}-t-t-1-20261221-1000.md"));
+        std::fs::write(&old, "old").unwrap();
         let newest = briefs.join(format!("{cook}-t-t-1-20261221-1100.md"));
         std::fs::write(&newest, "new").unwrap();
         std::fs::write(briefs.join(format!("{}-t-t-1-20261221-1200.md", cook + 100)), "another agent's").unwrap();
+        // Left by an earlier agent with the same id (a failed launch), of another tenant:
+        // its name sorts last, but it was never this cook's brief.
+        std::fs::write(briefs.join(format!("{cook}-zz-z-9-20261221-0900.md")), "another tenant's").unwrap();
+        super::super::log_prompt(&k.ledger, cook, "sous t", &format!("Read {} and follow it.", old.display())).unwrap();
+        super::super::log_prompt(&k.ledger, cook, "sous t", &format!("Read {} and follow it.", newest.display())).unwrap();
+        super::super::log_prompt(&k.ledger, cook, "you", "hi").unwrap();
         k.api.set_agent("p1", None);
         wake(&k.ctx(None), cook).unwrap();
         let line = k.api.calls().into_iter().find(|c| c.starts_with("send_text p1")).expect("launched");
-        assert!(line.contains(&format!("{cook}-t-t-1-20261221-1100.md")), "the newest brief of this cook: {line}");
+        assert!(line.contains(&format!("{cook}-t-t-1-20261221-1100.md")), "the newest brief this cook was given: {line}");
+
+        // A cook never given a brief (an adopted thread) has nothing to start from.
+        let bare = k.agent(Role::Cook, "p2");
+        k.ledger.set_kind(bare, "codex").unwrap();
+        std::fs::write(briefs.join(format!("{bare}-t-t-2-20261221-1300.md")), "stale").unwrap();
+        k.api.set_agent("p2", None);
+        assert!(wake(&k.ctx(None), bare).unwrap_err().to_string().contains("no brief"));
     }
 
     #[test]
