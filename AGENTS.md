@@ -663,7 +663,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 - **No subagents** unless the author allows them.
 - **Codex second opinion / review** (the author asks to run something through Codex): use the
   `/codex-review` skill (`~/.claude/skills/codex-review`).
-  - It runs `codex exec` (xhigh, read-only, `-o result.md`, stdin closed) in the background;
+  - It runs `codex exec` (high, read-only, `-o result.md`, stdin closed) in the background;
     Claude verifies every finding before reporting.
   - **Resume:** `codex exec resume <session-id> - < file` (no `-s` on resume).
   - **Cut-off answer:** if it stops before the final answer, resume and ask for the findings now.
