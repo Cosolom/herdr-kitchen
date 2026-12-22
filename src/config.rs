@@ -536,10 +536,10 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
     if let Some(t) = file
         .tenants
         .iter()
-        .find(|t| t.id.contains('/') || t.id.contains('*'))
+        .find(|t| t.id.contains(['/', '*', '\\', ':']) || t.id.starts_with('.'))
     {
         anyhow::bail!(
-            "{}: tenant id \"{}\" may not contain `/` or `*`",
+            "{}: tenant id \"{}\" may not contain `/`, `*`, `\\` or `:`, nor start with `.`",
             path.display(),
             t.id
         );
@@ -1069,7 +1069,9 @@ root = "C:/tenant/app"
     #[test]
     fn tenant_id_with_a_slash_or_star_is_refused() {
         // `pause` targets read `T`, `T/JOB`, `*`: such an id would name another target.
-        for id in ["a/b", "*"] {
+        // It names a folder too (`.state/roles/<id>/`): no way out of it.
+        // (`a\\\\b` is `a\b` once TOML reads it.)
+        for id in ["a/b", "*", "..", ".", "a\\\\b", "c:x"] {
             let dir = tempfile::tempdir().unwrap();
             write(
                 dir.path(),
