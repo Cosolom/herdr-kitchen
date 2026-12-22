@@ -197,9 +197,7 @@ fn record(ctx: &Ctx, a: &AssignArgs, intake: bool) -> anyhow::Result<String> {
         }
         match ctx.prompt_or_queue(&sous, &ctx.sender()?, &msg) {
             Ok(super::Delivery::Sent) => out.push_str("; sous notified"),
-            Ok(super::Delivery::Queued) => out.push_str(
-                "; the sous waits on a dialog: the message is queued until it is answered",
-            ),
+            Ok(queued) => out.push_str(queued.sous_note()),
             Err(e) => out.push_str(&format!("; could not prompt the sous: {e:#}")),
         }
     } else {

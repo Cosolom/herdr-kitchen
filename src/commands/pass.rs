@@ -60,13 +60,17 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
         q.text,
         options.join("\n")
     );
-    ctx.prompt(&sous, &ctx.sender()?, &text)?;
+    let sent = ctx.prompt_or_queue(&sous, &ctx.sender()?, &text)?;
     ctx.ledger.set_owner(qid, "sous")?;
     ctx.ledger.log_event(
         "delegated",
         &serde_json::json!({"question": qid, "sous": sous.id}),
     )?;
-    Ok(format!("#{qid} handed to {}", sous.name))
+    Ok(format!(
+        "#{qid} handed to {}{}",
+        sous.name,
+        sent.sous_note()
+    ))
 }
 
 /// An `ask` answered whose answer came back undelivered: the sous gets the question, the answer
@@ -89,13 +93,18 @@ fn hand_back(
         answer = q.answer.as_deref().unwrap_or("-"),
         agent = q.agent_id,
     );
-    ctx.prompt(sous, &ctx.sender()?, &text)?;
+    let sent = ctx.prompt_or_queue(sous, &ctx.sender()?, &text)?;
     ctx.ledger.withdraw_ask(q.id, "handed_to_sous")?;
     ctx.ledger.log_event(
         "delegated",
         &serde_json::json!({"question": q.id, "sous": sous.id, "undelivered": true}),
     )?;
-    Ok(format!("#{} handed to {}", q.id, sous.name))
+    Ok(format!(
+        "#{} handed to {}{}",
+        q.id,
+        sous.name,
+        sent.sous_note()
+    ))
 }
 
 pub fn snooze(ctx: &Ctx, qid: i64, minutes: i64) -> anyhow::Result<String> {
@@ -243,6 +252,19 @@ mod tests {
             crate::ledger::QStatus::Closed
         );
         assert!(k.ledger.open_asks_of(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn delegate_to_a_sous_in_a_dialog_is_queued() {
+        let k = Kit::new();
+        let sous = k.agent(Role::Sous, "ps");
+        let cook = k.agent(Role::Cook, "p1");
+        let qid = ask(&k, cook, QKind::Dialog);
+        k.api.set_status("ps", crate::herdr::AgentStatus::Blocked);
+        let out = delegate(&k.ctx(None), qid).unwrap();
+        assert!(out.contains("queued"), "{out}");
+        assert_eq!(k.ledger.question(qid).unwrap().unwrap().owner, "sous");
+        assert_eq!(k.ledger.queued_prompts(Some(sous)).unwrap().len(), 1);
     }
 
     #[test]

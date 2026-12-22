@@ -461,6 +461,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Terminal lets the key into the paste's burst, `tui::burst`); a burst with Enter read as
   keys logs its other key codes to `board.log`. Not yet seen live (reload migrates the live
   ledger to v18: author's call).
+  Since 2026-12-22 the human's answers on the pass for a sous in a dialog queue the same way:
+  a check handed to it or free text, a proposal's answer, "let sous decide", a plan's decision
+  (`Delivery::sous_note`). Found live: "hand to the sous" on a check whose sous had its own
+  question on the pass said `agent_blocked`. Not yet seen live (no ledger migration; reload is
+  the author's call).
 - **Finished commis leave the brigade** (2026-12-11): only live commis are drawn under their
   cook; a finished one's tokens stay in the cook's tree tokens. Found live: five `✓
   general-purpose` rows under acme ACME-3666. Not yet seen live (reload is the author's call).

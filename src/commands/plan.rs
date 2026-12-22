@@ -51,8 +51,11 @@ pub fn decide(ctx: &Ctx, qid: i64, d: Decision) -> anyhow::Result<String> {
     ctx.ledger
         .log_event("plan_decided", &serde_json::json!({"question": qid}))?;
     let summary = decision_line(ctx, qid)?;
-    match deliver(ctx, qid) {
-        Ok(_) => Ok(summary),
+    match send(ctx, qid) {
+        Ok(sent) => Ok(match sent {
+            Some((d, _)) => format!("{summary}{}", d.sous_note()),
+            None => summary,
+        }),
         Err(e) => Ok(format!(
             "{summary}; not delivered to the sous ({e:#}); resend with `kitchen plan deliver {qid}`"
         )),
@@ -124,6 +127,15 @@ fn message(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
 
 /// Send the recorded decision to the tenant's live sous; a no-op once delivered.
 pub fn deliver(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
+    Ok(match send(ctx, qid)? {
+        None => format!("plan #{qid}: decision already delivered"),
+        Some((super::Delivery::Sent, sous)) => format!("plan #{qid}: decision sent to {sous}"),
+        Some((queued, _)) => format!("plan #{qid}: decided{}", queued.sous_note()),
+    })
+}
+
+/// `deliver`'s work: how the decision went and to whom, `None` when it was delivered before.
+fn send(ctx: &Ctx, qid: i64) -> anyhow::Result<Option<(super::Delivery, String)>> {
     ctx.require_human()?;
     let q = ctx
         .ledger
@@ -140,13 +152,15 @@ pub fn deliver(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     // Claim the delivery first, so two boards (or a board and the CLI) never both send it;
     // a failed send gives the claim back.
     if !ctx.ledger.claim_decision_delivery(qid)? {
-        return Ok(format!("plan #{qid}: decision already delivered"));
+        return Ok(None);
     }
-    if let Err(e) = ctx.prompt(&sous, &ctx.sender()?, &text) {
-        ctx.ledger.release_decision_delivery(qid)?;
-        return Err(e);
+    match ctx.prompt_or_queue(&sous, &ctx.sender()?, &text) {
+        Ok(d) => Ok(Some((d, sous.name))),
+        Err(e) => {
+            ctx.ledger.release_decision_delivery(qid)?;
+            Err(e)
+        }
     }
-    Ok(format!("plan #{qid}: decision sent to {}", sous.name))
 }
 
 #[cfg(test)]
@@ -341,6 +355,17 @@ mod tests {
             2,
             "one failed + one delivered; no third"
         );
+    }
+
+    #[test]
+    fn a_decision_for_a_sous_in_a_dialog_is_queued() {
+        let k = Kit::new();
+        let qid = submitted(&k);
+        k.api.set_status("ps", crate::herdr::AgentStatus::Blocked);
+        let out = decide(&k.ctx(None), qid, Decision::Approve(vec![1])).unwrap();
+        assert!(out.contains("queued"), "{out}");
+        assert_eq!(k.ledger.queued_prompts(None).unwrap().len(), 1);
+        assert!(k.ledger.undelivered_plans().unwrap().is_empty());
     }
 
     #[test]

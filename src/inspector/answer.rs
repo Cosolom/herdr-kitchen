@@ -122,11 +122,17 @@ pub fn answer_check(ctx: &Ctx, q: &Question, reply: &Reply) -> anyhow::Result<St
                     ctx.ledger.put_check_state(&s)?;
                 }
             }
-            if let Err(e) = ctx.prompt(&sous, &ctx.sender()?, &text) {
-                ctx.ledger.mark_delivery_failed(q.id)?;
-                return Err(e.context(format!("prompting sous {tenant}")));
+            match ctx.prompt_or_queue(&sous, &ctx.sender()?, &text) {
+                Ok(d) => Ok(format!(
+                    "handed #{} to sous {tenant}{}",
+                    q.id,
+                    d.sous_note()
+                )),
+                Err(e) => {
+                    ctx.ledger.mark_delivery_failed(q.id)?;
+                    Err(e.context(format!("prompting sous {tenant}")))
+                }
             }
-            Ok(format!("handed #{} to sous {tenant}", q.id))
         }
         Reply::Option(n) => anyhow::bail!("option {n} out of range 1..=2"),
         Reply::Many { .. } => {
@@ -512,6 +518,27 @@ mod tests {
             k.ledger.question(q.id).unwrap().unwrap().answer.as_deref(),
             Some("assigned fix-server")
         );
+    }
+
+    #[test]
+    fn an_answer_for_a_sous_in_a_dialog_is_queued() {
+        for reply in [Reply::Option(1), Reply::Text("look at the cron".into())] {
+            let k = Kit::new();
+            let sous = k.agent(Role::Sous, "ps");
+            let q = escalate(&k, sous);
+            k.api.set_status("ps", crate::herdr::AgentStatus::Blocked);
+            let out = crate::commands::answer::answer(&k.ctx(None), q.id, reply).unwrap();
+            assert!(out.contains("queued"), "{out}");
+            assert_eq!(k.api.count("agent_prompt"), 0, "no prompt into a dialog");
+            let rows = k.ledger.queued_prompts(Some(sous)).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert!(rows[0].text.contains("Check `disk`"), "{}", rows[0].text);
+            assert_eq!(
+                k.ledger.question(q.id).unwrap().unwrap().status,
+                QStatus::Answered,
+                "off the pass"
+            );
+        }
     }
 
     #[test]

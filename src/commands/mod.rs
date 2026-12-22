@@ -192,6 +192,18 @@ pub enum Delivery {
     Queued,
 }
 
+impl Delivery {
+    /// What a command's output adds about a message to the sous: nothing once it is sent.
+    pub fn sous_note(self) -> &'static str {
+        match self {
+            Delivery::Sent => "",
+            Delivery::Queued => {
+                "; the sous waits on a dialog: the message is queued until it is answered"
+            }
+        }
+    }
+}
+
 /// Herdr refused a prompt because the agent waits on a dialog.
 pub fn is_blocked(e: &anyhow::Error) -> bool {
     format!("{e:#}").contains("agent_blocked")

@@ -175,11 +175,14 @@ pub fn answer(ctx: &Ctx, q: &Question, reply: &Reply) -> anyhow::Result<String> 
             q.id, q.tenant
         ));
     };
-    if let Err(e) = ctx.prompt(&sous, &ctx.sender()?, &text) {
-        ctx.ledger.mark_delivery_failed(q.id)?;
-        return Err(e.context(format!("prompting sous {}", q.tenant)));
+    match ctx.prompt_or_queue(&sous, &ctx.sender()?, &text) {
+        Ok(super::Delivery::Sent) => Ok(format!("#{}: {desc}; sous {} is told", q.id, q.tenant)),
+        Ok(queued) => Ok(format!("#{}: {desc}{}", q.id, queued.sous_note())),
+        Err(e) => {
+            ctx.ledger.mark_delivery_failed(q.id)?;
+            Err(e.context(format!("prompting sous {}", q.tenant)))
+        }
     }
-    Ok(format!("#{}: {desc}; sous {} is told", q.id, q.tenant))
 }
 
 #[cfg(test)]
@@ -325,6 +328,20 @@ mod tests {
                 k.api.calls()
             );
         }
+    }
+
+    #[test]
+    fn an_answer_for_a_sous_in_a_dialog_is_queued() {
+        let k = Kit::new();
+        let qid = proposed(&k);
+        k.api.set_status("ps", crate::herdr::AgentStatus::Blocked);
+        let out = crate::commands::answer::answer(&k.ctx(None), qid, Reply::Option(2)).unwrap();
+        assert!(out.contains("queued"), "{out}");
+        assert_eq!(k.ledger.queued_prompts(None).unwrap().len(), 1);
+        assert_eq!(
+            k.ledger.question(qid).unwrap().unwrap().status,
+            QStatus::Answered
+        );
     }
 
     /// A transcript for session `id` that ran in the root of the kit's tenant `t`.
