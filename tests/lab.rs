@@ -668,8 +668,16 @@ fn lab_ask_round_trip() {
     )
     .unwrap();
     assert!(out.contains("once it rests"), "{out}");
+    // The bus's own records first (closed, then the prompt logged a moment later), then the
+    // pane: the answer must be in the agent's conversation, not only in the ledger.
+    let answer = format!("Answer to #{} (Pick a color): blue", q.id);
     let deadline = Instant::now() + Duration::from_secs(120);
-    while ledger.question(q.id).unwrap().unwrap().status != QStatus::Closed {
+    while !ledger
+        .prompts_to(cook)
+        .unwrap()
+        .iter()
+        .any(|(_, t)| t.starts_with(&answer))
+    {
         assert!(
             Instant::now() < deadline,
             "answer not delivered: {:?}",
@@ -677,12 +685,22 @@ fn lab_ask_round_trip() {
         );
         std::thread::sleep(Duration::from_millis(500));
     }
-    let sent = ledger.prompts_to(cook).unwrap();
-    assert!(
-        sent.iter()
-            .any(|(_, t)| t.starts_with(&format!("Answer to #{} (Pick a color): blue", q.id))),
-        "{sent:?}"
+    assert_eq!(
+        ledger.question(q.id).unwrap().unwrap().status,
+        QStatus::Closed
     );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let screen = api.read_visible(&pane, 60).unwrap_or_default();
+        if screen.contains(&format!("Answer to #{}", q.id)) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the answer is not in the pane:\n{screen}"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
     stop.store(true, Ordering::Relaxed);
     bus.join().unwrap();
     api.close_tab(&tab).unwrap();
