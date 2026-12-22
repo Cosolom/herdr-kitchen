@@ -528,8 +528,10 @@ fn report_finished(
             .collect();
         let text = format!(
             "Cooks finished their tasks in {tenant}:\n{}\nFor each: read its summary (`herdr agent read <pane>`), \
-             check the result if it is cheap to check, update the tracker. When it is done and nothing \
-             is left open (no question to the human, no follow-up), run `kitchen accept --task <ID>`: \
+             compare every item of the summary with the original request (promised messages and \
+             drafts too), check the result if it is cheap to check, update the tracker. When it is \
+             done and nothing is left open (no question to the human, every promised message \
+             sent or its draft on the pass, no follow-up), run `kitchen accept --task <ID>`: \
              the board shows a cook done only then. If something holds acceptance on the human (a \
              check only they can make, a decision), ask it {} (for example: \
              checked, works / does not work / accept without it), never in chat: only that reaches \
@@ -2488,6 +2490,14 @@ mod tests {
                 .iter()
                 .any(|c| c.contains("kitchen accept --task <ID>")),
             "the sous accepts: {:#?}",
+            f.calls()
+        );
+        // Found live: a task was accepted while messages it promised sat in tracker comments.
+        assert!(
+            f.calls()
+                .iter()
+                .any(|c| c.contains("compare every item of the summary with the original request")),
+            "the sous checks the whole request: {:#?}",
             f.calls()
         );
         // Found live: market's sous held MRK-529 for a UI check it asked for in its chat only;

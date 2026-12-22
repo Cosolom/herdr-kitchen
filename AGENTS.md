@@ -483,6 +483,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   `tasks.accepted_at` (live done cooks show `○` until accepted). Found live: acme ACME-3656
   said done after 3 min, then worked for hours in chat, `✓`. Not yet seen live (reload
   migrates the live ledger to v16: author's call; tenants need `install-skills`).
+  Since 2026-12-22 the sous compares every item of the summary with the original request
+  before it accepts; a promised message neither sent nor on the pass holds acceptance (the
+  "Cooks finished" prompt and the sous skill). Found live: a task accepted with two promised
+  messages left as tracker comments. Not yet seen live (reload is the author's call; tenants
+  need `install-skills`).
   Since 2026-12-13 what holds acceptance on the human (a UI check, a decision) goes to the
   pass through `AskUserQuestion` (the "Cooks finished" prompt and the sous skill). Found
   live: market's sous held MRK-529 for a button check it asked for in its chat only. Not yet

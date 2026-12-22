@@ -256,10 +256,17 @@ answer again.
   - read the summary in its tab (`herdr agent read <pane>`);
   - worktrees named on its line stay until their work is merged; kitchen removes them then
     (`kitchen wt list` shows them; never remove them by hand);
+  - compare every item of the summary with the original request (the tracker task, the
+    assignment's note, what the human said), promised messages and drafts included, not only
+    the NOT VERIFIED lines and the summary's end. A promised message must be sent, or its
+    draft put to the human on the pass; a tracker comment about it is neither. Until then do
+    not accept. Found live: a task was accepted while two promised messages to a colleague
+    existed only as tracker comments;
   - check the result if it is cheap to check;
   - update the tracker with your tracker skill;
-  - accept it once the task is done and nothing is left open (no draft or question waiting
-    on the human, no NOT VERIFIED check, no leftover): `kitchen accept --task <ID>`. The
+  - accept it once the task is done and nothing is left open (every item of the
+    request accounted for, no draft or question waiting on the human, no NOT VERIFIED check,
+    no leftover): `kitchen accept --task <ID>`. The
     board shows a cook done (✓) only then; until then it rests idle (○). Work on the cook
     afterwards lifts the acceptance: the cook runs `kitchen done` again and you hear of it
     again. Kitchen refuses while the cook is still at work;
