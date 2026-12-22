@@ -1,0 +1,24 @@
+● Черновики готовы, отправляю на согласование.
+
+› slack drafts: 2 ready
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask  Адаму   Андрею   Submit
+
+ │ Отправить Адаму в личку это сообщение?
+ │
+ │ Adam, recap from today:
+ │ • Storefront: not ready yet, I'll show it to the team at the end of today and collect feedback. My estimate is
+ │ next week.
+ │ • Payments: I'm asking for a gateway (urgent).
+ │ • Ads: starting onboarding with the agency (8% fee). No ads from personal accounts.
+❯ 1. Отправить как есть (Recommended)
+     Пост в личку от твоего имени
+  2. Поправить
+     Напиши правки в Other
+  3. Не отправлять
+     Отправишь сам или не нужно
+  4. Type something else
+
+ ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

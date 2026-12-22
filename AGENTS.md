@@ -344,6 +344,15 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   esc to cancel`; the parser matches the footer in any case. Found live: acme crowdsec's
   `Ask · Prod SSH` on the pass with its last line as the title, the header in the body and
   each description glued to its option. Not yet seen live (reload is the author's call).
+- **The pass as in the canvas, the question's own lines** (2026-12-22, canvas `Pass`): the
+  parser keeps an agent's line breaks (a list, a paragraph) and joins only the lines the pane
+  wrapped (`dialog::unwrap_lines`: the next word had no room); under a tab bar the first line
+  is the title. The pass draws cards, the question in a red frame, the terminal above the
+  dialog (`dialog::above_dialog`), options and buttons as frames (`Target::PassKey`); short of
+  rows it gives way in steps (`view::pass::Fit`), an option always stays. `DialogOps::still`
+  compares the whole text but for white space. Found live: a letter with a bullet list read as
+  one paragraph. Not yet seen live (no ledger migration; a question already open keeps its
+  joined text; reload is the author's call).
 - **Several answers to one question** (2026-12-15, canvas `Pass` prop `multi`): a multiSelect
   `AskUserQuestion` (`[ ]` rows, `space to toggle`, an unnumbered `Submit` / `Next` row) is a
   `multi` question (`☑` on the pass; stored as `dialog` with `raw = "multi-select"`, no

@@ -58,10 +58,18 @@ pub trait UsageReader: Send {
 pub trait DialogOps: Sync {
     fn parse(&self, screen: &str) -> crate::dialog::Parsed;
     /// Whether `screen` still shows the dialog the question `q` was read from: the same
-    /// title and options (the body may gain a draft typed into the dialog's field).
+    /// text and options. A draft typed into the dialog's field does not count, nor where the
+    /// text is broken (the pane may have another width now). A permission prompt goes by its
+    /// question line alone: what is above it is drawn to the pane's width.
     fn still(&self, screen: &str, q: &crate::ledger::Question) -> bool {
         let crate::dialog::Parsed::Dialog(d) = self.parse(screen) else { return false };
-        q.text.lines().next().unwrap_or_default() == d.title && d.options == q.options
+        use crate::dialog::{same_text, without_draft};
+        let same = if d.type_option.is_some() {
+            same_text(&without_draft(&q.text), &format!("{}{}", d.title, without_draft(&d.body)))
+        } else {
+            q.text.lines().next().unwrap_or_default() == d.title
+        };
+        same && d.options == q.options
     }
 }
 

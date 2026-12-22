@@ -445,7 +445,7 @@ fn shots() -> Vec<(&'static str, Buffer)> {
     let im = build_model(&insp_inputs(), true, None);
     vec![
         ("brigade", render(&brigade_app(&m), &m, 190, 42)),
-        ("pass", render(&pass_app(&m), &m, 150, 22)),
+        ("pass", render(&pass_app(&m), &m, 150, 34)),
         ("inspector", render(&insp_app(&im), &im, 160, 30)),
     ]
 }

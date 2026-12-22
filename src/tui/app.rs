@@ -443,6 +443,9 @@ pub enum Target {
     PassRow(i64),
     /// An answer option of a dialog (1-based, as its key).
     PassOption { qid: i64, n: u8 },
+    /// The pass's buttons and its answer line, acting on the selected item as their key
+    /// (`i`, `o`, `s`, `z`, `⏎`).
+    PassKey(char),
     PlanItem { qid: i64, idx: u32 },
     HistoryRow(usize),
     /// Inspector: a tenant in the list, a row of the job table.
@@ -1648,6 +1651,7 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
             app.sync(m);
             (app.sel_pass == Some(qid)).then(|| on_pass(app, m, plain(KeyCode::Char((b'0' + n) as char))))?
         }
+        Target::PassKey(c) => on_pass(app, m, plain(if c == '⏎' { KeyCode::Enter } else { KeyCode::Char(c) })),
         Target::PlanItem { qid, idx } => {
             app.sel_pass = Some(qid);
             app.sync(m);
@@ -3179,6 +3183,17 @@ mod tests {
             Some(Act::Answer { qid: 2, reply: Reply::Option(2) })
         );
         assert_eq!(on_mouse(&mut app, &m, &h, click(1, 2), t), None, "no such option");
+    }
+
+    #[test]
+    fn the_pass_buttons_act_as_their_keys() {
+        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
+        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        app.sync(&m);
+        app.sel_pass = Some(2);
+        let h = hits(vec![Target::PassKey('o'), Target::PassKey('z')]);
+        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()), Some(Act::Open(2)));
+        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 1), Instant::now()), Some(Act::Snooze(2)));
     }
 
     #[test]

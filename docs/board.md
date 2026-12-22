@@ -14,7 +14,7 @@ even when the bus is not running.
 | Tab | What |
 |---|---|
 | brigade | chef → tenants (sous) → cooks → commis, as a table with tree lines; all levels, or one level at a time like folders. `$` and tokens as own / subtree. What needs you stands out (below). The top bar's segments switch levels (`tree │ one level`), focus (`all │ needs you`); the settings (`,`) show or hide columns (`progress ctx model $ tok`); kept in `.state/tui.toml`. |
-| the pass | every question waiting for you, by tenant priority then age: options, the asker's last terminal lines, staffing plans with checkboxes. |
+| the pass | every question waiting for you as a card, by tenant priority then age: the question with its own line breaks, what the asker's terminal showed before it, options and buttons to click, staffing plans with checkboxes. On a low screen the terminal gives way first, then the frames, then the question's end; every option stays. |
 | history | tasks newest first: status, $, tokens, context peak, retro, duration. |
 | inspector | scheduled jobs per tenant: tenants with check counts (`✓ ▲ ✕ ?`), each job's kind, schedule, last and next run, verdict and the ladder step it reached, checks expanded under a job with several; the selected row's message, last runs, ladder, log, or its cook's thread. |
 

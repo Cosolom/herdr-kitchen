@@ -4,6 +4,8 @@
 //! numbered options, "Enter to select" footer) and a numbered permission prompt
 //! ("Do you want to proceed?" + numbered options). Anything else is `Raw`.
 
+use unicode_width::UnicodeWidthStr;
+
 /// A question the human can answer by pressing an option number.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Dialog {
@@ -110,24 +112,24 @@ fn is_editing_footer(line: &str) -> bool {
 /// The line above an AskUserQuestion's text.
 enum Header {
     /// One question: `☐ Title`, or `Ask · Title` (Claude 2.1.339).
-    Title { title: String, v2: bool },
+    Title { title: String },
     /// Several questions: `← ☐ a ☒ b … ✔ Submit →`, or `Ask  a ✔   b   Submit` (2.1.339).
-    Tabs { v2: bool },
+    Tabs,
 }
 
 fn ask_header(line: &str) -> Option<Header> {
     let t = line.trim();
     if t.starts_with('☐') || t.starts_with('☒') {
         let title = t.trim_start_matches(['☐', '☒']).trim().to_string();
-        return Some(Header::Title { title, v2: false });
+        return Some(Header::Title { title });
     }
     if t.starts_with('←') && (t.contains('☐') || t.contains('☒')) {
-        return Some(Header::Tabs { v2: false });
+        return Some(Header::Tabs);
     }
     if let Some(title) = t.strip_prefix("Ask ·") {
-        return Some(Header::Title { title: title.trim().to_string(), v2: true });
+        return Some(Header::Title { title: title.trim().to_string() });
     }
-    (t.starts_with("Ask  ") && t.ends_with("Submit")).then_some(Header::Tabs { v2: true })
+    (t.starts_with("Ask  ") && t.ends_with("Submit")).then_some(Header::Tabs)
 }
 
 struct Entry {
@@ -194,29 +196,17 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
         && (multi || footer.is_some_and(is_select_footer))
     {
         if multi {
-            return Some(multi_dialog(before, ti, entries, focused, submit_focused));
+            return Some(multi_dialog(lines, before, ti, entries, focused, submit_focused));
         }
-        let mut text: Vec<&str> = before[ti + 1..]
-            .iter()
-            .map(|l| l.trim().trim_start_matches('│').trim())
-            .filter(|l| !l.is_empty() && !is_separator(l))
-            .collect();
         let (title, mut body) = if entries.first().is_some_and(|e| e.label == "Submit answers") {
             // After the last tab: the answers given, then Submit / Cancel.
-            let answers: Vec<String> = text.iter().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+            let answers: Vec<String> = question_lines(before, ti)
+                .filter(|l| !l.is_empty())
+                .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+                .collect();
             ("Submit answers?".to_string(), answers.join("\n"))
         } else {
-            match ask_header(before[ti]) {
-                // Claude 2.1.339 wraps the question over lines: they are one paragraph.
-                Some(Header::Title { title, v2: true }) => (title, text.join(" ")),
-                Some(Header::Title { title, v2: false }) => (title, text.join("\n")),
-                Some(Header::Tabs { v2: true }) => (text.join(" "), String::new()),
-                // The older tab bar: the question is the first line under it.
-                _ => {
-                    let title = if text.is_empty() { String::new() } else { text.remove(0).to_string() };
-                    (title, text.join("\n"))
-                }
-            }
+            ask_text(lines, before, ti)
         };
         // In the field's editing state the focused row is the free-text field with a draft.
         let draft_row = footer.filter(|f| is_editing_footer(f)).and(focused);
@@ -227,7 +217,7 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
                 type_option = Some(e.n);
                 if !e.label.starts_with("Type something") {
                     let draft = std::iter::once(e.label.as_str()).chain(e.extra.iter().map(String::as_str));
-                    let note = format!("✎ typed, not sent: {}", draft.collect::<Vec<_>>().join(" "));
+                    let note = format!("{DRAFT_NOTE}{}", draft.collect::<Vec<_>>().join(" "));
                     body = if body.is_empty() { note } else { format!("{body}\n{note}") };
                 }
             } else if e.label.starts_with("Type something") {
@@ -276,28 +266,101 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
     Some(Dialog { title: title.to_string(), body, options, ..Default::default() })
 }
 
-/// The question text under an AskUserQuestion header: `(title, body)`.
-fn ask_text(before: &[&str], ti: usize) -> (String, String) {
-    let mut text: Vec<&str> = before[ti + 1..]
-        .iter()
-        .map(|l| l.trim().trim_start_matches('│').trim())
-        .filter(|l| !l.is_empty() && !is_separator(l))
-        .collect();
+/// The lines under an AskUserQuestion header, without their `│` bar; rules left out.
+fn question_lines<'a>(before: &'a [&'a str], ti: usize) -> impl Iterator<Item = &'a str> {
+    before[ti + 1..].iter().map(|l| l.trim().trim_start_matches('│').trim()).filter(|l| !is_separator(l))
+}
+
+/// The question text under an AskUserQuestion header: `(title, body)`. Under a tab bar the
+/// question's first line is the title.
+fn ask_text(screen: &[&str], before: &[&str], ti: usize) -> (String, String) {
+    let text = unwrap_lines(screen, before, ti);
     match ask_header(before[ti]) {
-        Some(Header::Title { title, v2: true }) => (title, text.join(" ")),
-        Some(Header::Title { title, v2: false }) => (title, text.join("\n")),
-        Some(Header::Tabs { v2: true }) => (text.join(" "), String::new()),
-        _ => {
-            let title = if text.is_empty() { String::new() } else { text.remove(0).to_string() };
-            (title, text.join("\n"))
-        }
+        Some(Header::Title { title }) => (title, text),
+        _ => match text.split_once('\n') {
+            Some((title, body)) => (title.to_string(), body.trim_start_matches('\n').to_string()),
+            None => (text, String::new()),
+        },
     }
+}
+
+/// Columns Claude Code leaves free at the right of a wrapped question, and a little slack.
+const WRAP_MARGIN: usize = 6;
+
+/// The question as its agent wrote it: a line the terminal wrapped is joined with the next, a
+/// line break of the agent's own (a list, a paragraph) is kept. The screen does not say which
+/// is which, so a break counts as the terminal's only where the next word had no room left.
+fn unwrap_lines(screen: &[&str], before: &[&str], ti: usize) -> String {
+    let pane = screen.iter().map(|l| l.width()).max().unwrap_or(0);
+    let room = pane.saturating_sub(WRAP_MARGIN);
+    let mut out = String::new();
+    // The width of the screen line above; 0 after an empty one.
+    let mut above = 0;
+    for raw in &before[ti + 1..] {
+        let line = raw.trim().trim_start_matches('│').trim();
+        if is_separator(line) {
+            continue;
+        }
+        if line.is_empty() {
+            if above > 0 {
+                out.push('\n');
+            }
+            above = 0;
+            continue;
+        }
+        let word = line.split_whitespace().next().map_or(0, |w| w.width());
+        if above > 0 && !is_list_item(line) && above + 1 + word > room {
+            out.push(' ');
+        } else if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(line);
+        above = raw.width();
+    }
+    out.trim().to_string()
+}
+
+/// `• item`, `- item`, `1. item`: starts a line of its own.
+pub fn is_list_item(line: &str) -> bool {
+    ["• ", "- ", "* ", "– ", "— "].iter().any(|m| line.starts_with(m)) || {
+        let digits = line.chars().take_while(char::is_ascii_digit).count();
+        (1..=2).contains(&digits) && [". ", ") "].iter().any(|m| line[digits..].starts_with(m))
+    }
+}
+
+/// Whether two texts are the same but for white space: where a text is broken depends on the
+/// pane's width, and a long word may be cut in two.
+pub fn same_text(a: &str, b: &str) -> bool {
+    let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    bare(a) == bare(b)
+}
+
+/// The start of the line a draft in the dialog's text field adds to the body.
+const DRAFT_NOTE: &str = "✎ typed, not sent: ";
+
+/// `text` without the note of a draft.
+pub fn without_draft(text: &str) -> String {
+    text.lines().filter(|l| !l.starts_with(DRAFT_NOTE)).collect::<Vec<_>>().join("\n")
+}
+
+/// What the screen shows above its dialog (the agent's last work): the dialog itself is on
+/// the pass already. A screen with no dialog comes back whole.
+pub fn above_dialog(screen: &str) -> Vec<&str> {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    if parse_dialog(&lines).is_none() {
+        return lines;
+    }
+    let first = lines.iter().rposition(|l| matches!(option_line(l), Some((1, _)))).unwrap_or(0);
+    let top = lines[..first].iter().rposition(|l| ask_header(l).is_some()).unwrap_or(first);
+    let end = lines[..top].iter().rposition(|l| l.trim().starts_with('─')).unwrap_or(if top < first { top } else { 0 });
+    let end = lines[..end].iter().rposition(|l| !l.trim().is_empty()).map_or(0, |i| i + 1);
+    lines[..end].to_vec()
 }
 
 /// A multiSelect AskUserQuestion. Its last row is the free-text one: `Type something`
 /// until text is typed into it, then the text.
-fn multi_dialog(before: &[&str], ti: usize, entries: Vec<Entry>, focused: Option<u8>, submit_focused: bool) -> Dialog {
-    let (title, body) = ask_text(before, ti);
+fn multi_dialog(screen: &[&str], before: &[&str], ti: usize, entries: Vec<Entry>, focused: Option<u8>, submit_focused: bool) -> Dialog {
+    let (title, body) = ask_text(screen, before, ti);
     let submit_row = entries.len() as u8 + 1;
     let checked = entries.iter().filter(|e| e.checked == Some(true)).map(|e| e.n).collect();
     let last = entries.len();
@@ -395,6 +458,36 @@ mod tests {
             "Только duser — Без cscli: только staff-view.json и nginx-логи, происхождение бана определю по ним"
         );
         assert_eq!(d.type_option, Some(4));
+    }
+
+    /// The agent's own line breaks stay (paragraphs, a list); a line the pane wrapped is joined.
+    #[test]
+    fn keeps_the_line_breaks_of_a_question() {
+        let d = dialog(include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt"));
+        assert_eq!(d.title, "Отправить Адаму в личку это сообщение?");
+        assert_eq!(
+            d.body,
+            "Adam, recap from today:\n\
+             • Storefront: not ready yet, I'll show it to the team at the end of today and collect feedback. My estimate is next week.\n\
+             • Payments: I'm asking for a gateway (urgent).\n\
+             • Ads: starting onboarding with the agency (8% fee). No ads from personal accounts."
+        );
+        assert_eq!(d.options.len(), 3, "{:?}", d.options);
+    }
+
+    #[test]
+    fn an_empty_line_inside_the_body_stays() {
+        let s = include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt").replace(" Ask  Адаму   Андрею   Submit", " Ask · Адаму");
+        let d = dialog(&s);
+        assert_eq!(d.title, "Адаму");
+        assert!(d.body.starts_with("Отправить Адаму в личку это сообщение?\n\nAdam, recap from today:\n• "), "{}", d.body);
+    }
+
+    #[test]
+    fn what_is_above_a_dialog_is_the_agents_work() {
+        let above = above_dialog(include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt"));
+        assert_eq!(above, ["● Черновики готовы, отправляю на согласование.", "", "› slack drafts: 2 ready"]);
+        assert_eq!(above_dialog("› grep\n● done"), ["› grep", "● done"], "no dialog: all of it");
     }
 
     /// The free-text row holds a draft that was never sent (its Enter became a new line):

@@ -92,7 +92,7 @@ pub fn draw(f: &mut Frame, app: &App, m: &Model) -> Hits {
 fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
     let Some((x, y)) = app.hover.filter(|_| !app.help && app.input == super::app::Input::None) else { return };
     let Some((area, t)) = hits.hit(x, y) else { return };
-    if !matches!(t, Target::PassRow(_) | Target::PassOption { .. } | Target::PlanItem { .. }) {
+    if !matches!(t, Target::PassRow(_) | Target::PassOption { .. } | Target::PassKey(_) | Target::PlanItem { .. }) {
         return;
     }
     let buf = f.buffer_mut();

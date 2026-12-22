@@ -785,12 +785,68 @@ fn pass_app(m: &Model) -> App {
 fn pass_detail_shows_options_and_breadcrumb() {
     let m = pass_model(vec![question(1, 7, QKind::Dialog)]);
     let t = text(&render(&pass_app(&m), &m, 140, 40));
-    assert!(t.contains("chef1 › sous acme › cook cook7"), "{t}");
+    assert!(t.contains("chef chef1 ›  ACM  sous acme › cook cook7"), "{t}");
     assert!(t.contains("T-7 · task number 7"), "{t}");
     assert!(t.contains("They hammer /user/login."), "{t}");
     assert!(t.contains("1  Yes, block") && t.contains("2  Rate limit"), "{t}");
     assert!(t.contains("i  type your own answer"), "{t}");
     assert!(t.contains("$27.65") && t.contains("ctx 112k"), "{t}");
+}
+
+/// A question with a list in it, as Claude Code's dialog shows it, and options with
+/// descriptions.
+fn letter_question() -> Question {
+    let mut q = question(1, 7, QKind::Dialog);
+    q.text = "Send this to Adam?\nAdam, recap from today:\n• Storefront: not ready yet, I'll show it to the team at the end of today, \
+              collect feedback and come back with a date.\n• Payments: asking for a gateway."
+        .into();
+    q.options = vec!["Send as is (Recommended) — Posts it in your name".into(), "Edit — Write the edits".into(), "Do not send".into()];
+    q.type_option = Some(4);
+    q
+}
+
+#[test]
+fn a_question_keeps_its_lines_in_a_red_frame() {
+    let m = pass_model(vec![letter_question()]);
+    let mut a = pass_app(&m);
+    a.screen = Some((1, include_str!("../../../tests/fixtures/dialog_tabs_v3_multiline.txt").into()));
+    let b = render(&a, &m, 140, 44);
+    let t = text(&b);
+    assert!(t.contains("│ • Payments: asking for a gateway."), "{t}");
+    assert!(t.contains("│   "), "a list item's next row is indented: {t}");
+    let (x, y) = spot(&b, "Adam, recap from today:  ", "Adam, recap from today:  ");
+    assert_eq!(b[(x, y)].fg, theme::SOUS, "{t}");
+    // The terminal shows the work before the dialog, not the dialog again.
+    assert!(t.contains("terminal · last lines") && t.contains("slack drafts: 2 ready"), "{t}");
+    assert!(!t.contains("to navigate"), "{t}");
+    // The description is dim beside its label.
+    assert_eq!(fg_at(&b, "1  Send as is", "Send as is"), Some(theme::TEXT));
+    assert_eq!(fg_at(&b, "1  Send as is", "Posts it"), Some(theme::DIM));
+}
+
+#[test]
+fn a_low_screen_keeps_every_option_and_the_buttons() {
+    let mut q = letter_question();
+    q.text.push_str(&"\n• one more line of the letter".repeat(20));
+    let m = pass_model(vec![q]);
+    for h in [20, 24, 30, 40, 60] {
+        let (b, hits) = render_hits(&pass_app(&m), &m, 140, h);
+        let t = text(&b);
+        for (n, o) in [(1, "Send as is"), (2, "Edit"), (3, "Do not send")] {
+            assert_eq!(hit_at(&b, &hits, &format!("{n}  {o}"), o), Some(Target::PassOption { qid: 1, n }), "{h}: {t}");
+        }
+        assert_eq!(hit_at(&b, &hits, "type your own answer", "type"), Some(Target::PassKey('i')), "{h}: {t}");
+        assert_eq!(hit_at(&b, &hits, "Open in herdr", "Open"), Some(Target::PassKey('o')), "{h}: {t}");
+        assert_eq!(hit_at(&b, &hits, "Open in herdr", "Snooze"), Some(Target::PassKey('z')), "{h}: {t}");
+        assert_eq!(t.contains("more lines · o opens it in herdr"), h < 50, "{h}: {t}");
+    }
+}
+
+#[test]
+fn a_long_queue_falls_back_to_two_lines_an_item() {
+    let m = pass_model((1..=8).map(|i| question(i, 7, QKind::Dialog)).collect());
+    let (b, hits) = render_hits(&pass_app(&m), &m, 140, 26);
+    assert_eq!(hit_at(&b, &hits, "8 ●", "8"), Some(Target::PassRow(8)), "{}", text(&b));
 }
 
 #[test]

@@ -242,7 +242,7 @@ pub fn next_question(
         return Ok(None);
     }
     let next = new_question(answered.tenant.clone(), agent.id, &parsed);
-    if next.text == answered.text && next.options == answered.options {
+    if crate::dialog::same_text(&next.text, &answered.text) && next.options == answered.options {
         return Ok(None);
     }
     ledger.close_answered(answered.id, "next_question")?;

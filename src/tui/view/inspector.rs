@@ -99,7 +99,8 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
 }
 
 /// A button's inside, ` label key ` (the label is the second span), and whether it resumes.
-struct Btn {
+#[derive(Clone)]
+pub(super) struct Btn {
     inner: Vec<Span<'static>>,
     held: bool,
 }
@@ -114,7 +115,7 @@ impl Btn {
 /// A clickable button in a rounded frame three rows tall, like the top bar's segments (canvas
 /// `Inspector`, 2026-12-05): ` label key ` between `│`s; amber on the hold color when it
 /// resumes.
-fn button(label: &str, key: &str, held: bool) -> Btn {
+pub(super) fn button(label: &str, key: &str, held: bool) -> Btn {
     let st = if held { St::default().bg(HOLD_BG) } else { St::default() };
     let mut inner = vec![Span::styled(" ", st), Span::styled(label.to_string(), st.fg(if held { AMBER } else { TEXT }))];
     if !key.is_empty() {
@@ -193,7 +194,7 @@ fn with_buttons(
 }
 
 /// Three lines of `buttons` from the left of `area` (after one space); `y` is the top row.
-fn buttons_left(buttons: Vec<(Btn, Target)>, area: Rect, y: u16, hits: &mut Hits) -> Vec<Line<'static>> {
+pub(super) fn buttons_left(buttons: Vec<(Btn, Target)>, area: Rect, y: u16, hits: &mut Hits) -> Vec<Line<'static>> {
     // Buttons that do not fit the width wrap to another three-row line (a check row has four).
     let room = (area.width as usize).saturating_sub(2);
     let mut groups: Vec<Vec<(Btn, Target)>> = vec![Vec::new()];
