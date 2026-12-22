@@ -55,13 +55,23 @@ impl Ledger {
                 |r| r.get::<_, String>(0),
             )
             .optional()?;
-        Ok(Recipient { agent_id, session_id, task_id })
+        Ok(Recipient {
+            agent_id,
+            session_id,
+            task_id,
+        })
     }
 
     /// Mark the `ask` answered and queue its delivery, in one transaction. An undelivered row of
     /// the same question (the answer came back to the pass, the human answers again) is replaced:
     /// the new text, the recipient as given.
-    pub fn answer_ask(&self, id: i64, desc: &str, prompt: &str, to: &Recipient) -> anyhow::Result<()> {
+    pub fn answer_ask(
+        &self,
+        id: i64,
+        desc: &str,
+        prompt: &str,
+        to: &Recipient,
+    ) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         self.mark_answered(id, desc)?;
         let n = self.conn.execute(
@@ -113,7 +123,10 @@ impl Ledger {
             params![id, note, to.session_id, to.task_id, now()],
         )?;
         anyhow::ensure!(n == 1, "#{id} has no undelivered answer to resend");
-        self.conn.execute("UPDATE questions SET status = 'answered' WHERE id = ?1", [id])?;
+        self.conn.execute(
+            "UPDATE questions SET status = 'answered' WHERE id = ?1",
+            [id],
+        )?;
         tx.commit()?;
         Ok(())
     }

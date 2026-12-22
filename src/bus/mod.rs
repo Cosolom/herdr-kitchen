@@ -32,7 +32,9 @@ pub fn wake(state_dir: &Path) {
 
 /// Take a wake request: true once per `wake`.
 fn take_wake(lock_path: &Path) -> bool {
-    lock_path.parent().is_some_and(|d| std::fs::remove_file(wake_path(d)).is_ok())
+    lock_path
+        .parent()
+        .is_some_and(|d| std::fs::remove_file(wake_path(d)).is_ok())
 }
 
 pub struct BusOpts {
@@ -77,7 +79,11 @@ pub fn acquire_lock(path: &Path) -> anyhow::Result<std::fs::File> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
     match f.try_lock_exclusive() {
         Ok(()) => Ok(f),
         Err(_) => anyhow::bail!("bus already running (lock {})", path.display()),
@@ -86,7 +92,8 @@ pub fn acquire_lock(path: &Path) -> anyhow::Result<std::fs::File> {
 
 fn is_contended(e: &std::io::Error) -> bool {
     let c = fs4::lock_contended_error();
-    e.kind() == std::io::ErrorKind::WouldBlock || (e.raw_os_error().is_some() && e.raw_os_error() == c.raw_os_error())
+    e.kind() == std::io::ErrorKind::WouldBlock
+        || (e.raw_os_error().is_some() && e.raw_os_error() == c.raw_os_error())
 }
 
 /// Whether a bus holds `lock_path`: `Ok(true)` only on lock contention. A free lock is taken
@@ -96,14 +103,20 @@ pub fn lock_held(lock_path: &Path) -> anyhow::Result<bool> {
     if let Some(dir) = lock_path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_path)?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)?;
     match f.try_lock_exclusive() {
         Ok(()) => {
             let _ = FileExt::unlock(&f);
             Ok(false)
         }
         Err(e) if is_contended(&e) => Ok(true),
-        Err(e) => Err(anyhow::Error::new(e).context(format!("cannot check {}", lock_path.display()))),
+        Err(e) => {
+            Err(anyhow::Error::new(e).context(format!("cannot check {}", lock_path.display())))
+        }
     }
 }
 
@@ -141,7 +154,10 @@ pub fn recorded(state_dir: &Path) -> Option<BusRecord> {
     let text = std::fs::read_to_string(state_dir.join("bus.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let pane_id = v.get("pane_id")?.as_str()?.to_string();
-    Some(BusRecord { pane_id, started: v.get("pid").is_some_and(|p| !p.is_null()) })
+    Some(BusRecord {
+        pane_id,
+        started: v.get("pid").is_some_and(|p| !p.is_null()),
+    })
 }
 
 /// The pane the running (or last) bus recorded.
@@ -152,7 +168,10 @@ pub fn recorded_pane(state_dir: &Path) -> Option<String> {
 /// Write the bus heartbeat next to its lock. The board reads it to show "bus down"
 /// without touching the lock (taking it, even briefly, could make a starting bus fail).
 pub fn beat(lock_path: &Path) {
-    let _ = std::fs::write(lock_path.with_file_name("bus.heartbeat"), chrono::Utc::now().to_rfc3339());
+    let _ = std::fs::write(
+        lock_path.with_file_name("bus.heartbeat"),
+        chrono::Utc::now().to_rfc3339(),
+    );
 }
 
 /// Seconds after which a claimed answer to a still-blocked pane counts as lost
@@ -166,7 +185,10 @@ pub const ABANDONED_SPAWN_S: i64 = 120;
 pub const HEARTBEAT_MAX_AGE_S: i64 = 35;
 
 fn log(msg: impl std::fmt::Display) {
-    crate::logline::emit(crate::logline::Out::Stdout, &format!("{} {msg}", chrono::Local::now().format("%H:%M:%S")));
+    crate::logline::emit(
+        crate::logline::Out::Stdout,
+        &format!("{} {msg}", chrono::Local::now().format("%H:%M:%S")),
+    );
 }
 
 /// Bring the ledger in line with a fresh snapshot. Returns the current status of
@@ -181,21 +203,32 @@ pub fn reconcile(
     let agents = ledger.pane_agents()?;
     let snap = api.snapshot()?;
     // A pane is gone only if a second snapshot agrees (one incomplete answer is a hiccup).
-    let second = if agents.iter().any(|a| snap.pane(&a.pane_id).is_none()) { Some(api.snapshot()?) } else { None };
+    let second = if agents.iter().any(|a| snap.pane(&a.pane_id).is_none()) {
+        Some(api.snapshot()?)
+    } else {
+        None
+    };
     let mut statuses = HashMap::new();
     let mut actions = vec![];
     for a in agents {
-        let found = snap.pane(&a.pane_id).or_else(|| second.as_ref().and_then(|s| s.pane(&a.pane_id)));
+        let found = snap
+            .pane(&a.pane_id)
+            .or_else(|| second.as_ref().and_then(|s| s.pane(&a.pane_id)));
         let Some(pane) = found else {
             actions.extend(logic::gone(&a));
             continue;
         };
         statuses.insert(a.pane_id.clone(), pane.agent_status);
-        actions.push(Action::SetState { agent_id: a.id, state: pane.agent_status });
+        actions.push(Action::SetState {
+            agent_id: a.id,
+            state: pane.agent_status,
+        });
         actions.extend(logic::on_tick(&a, pane));
         if pane.agent_status == AgentStatus::Blocked {
             if !ledger.has_open_question(a.id)? {
-                let screen = api.read_visible(&a.pane_id, CAPTURE_LINES).unwrap_or_default();
+                let screen = api
+                    .read_visible(&a.pane_id, CAPTURE_LINES)
+                    .unwrap_or_default();
                 actions.extend(logic::on_event(
                     &crate::herdr::Event::StatusChanged {
                         pane_id: a.pane_id.clone(),
@@ -208,17 +241,28 @@ pub fn reconcile(
             } else if let Some(qid) = ledger.open_raw_question(a.id)? {
                 // Herdr may report the pane blocked before Claude Code has drawn its dialog:
                 // the screen read then was no dialog. Read it again until it is one.
-                let screen = api.read_visible(&a.pane_id, CAPTURE_LINES).unwrap_or_default();
+                let screen = api
+                    .read_visible(&a.pane_id, CAPTURE_LINES)
+                    .unwrap_or_default();
                 let parsed = crate::agent::parse_screen(&a.kind, &screen);
                 if matches!(parsed, crate::dialog::Parsed::Dialog(_)) {
                     let tenant = a.tenant.clone().unwrap_or_default();
                     ledger.requestion(qid, &new_question(tenant, a.id, &parsed))?;
-                    log(format!("pass: question #{qid} of agent #{} is a dialog now", a.id));
-                    ledger.log_event("question_reread", &serde_json::json!({"id": qid, "agent": a.id}))?;
+                    log(format!(
+                        "pass: question #{qid} of agent #{} is a dialog now",
+                        a.id
+                    ));
+                    ledger.log_event(
+                        "question_reread",
+                        &serde_json::json!({"id": qid, "agent": a.id}),
+                    )?;
                 }
             }
         } else if logic::closes_question(pane.agent_status) {
-            actions.push(Action::CloseQuestions { agent_id: a.id, reason: "unblocked" });
+            actions.push(Action::CloseQuestions {
+                agent_id: a.id,
+                reason: "unblocked",
+            });
         }
     }
     actions.push(Action::SyncLabels);
@@ -247,12 +291,22 @@ pub fn next_question(
     }
     ledger.close_answered(answered.id, "next_question")?;
     let id = ledger.open_question(next)?;
-    log(format!("pass: agent #{} moved on after #{}; question #{id}", agent.id, answered.id));
-    ledger.log_event("question_opened", &serde_json::json!({"id": id, "agent": agent.id, "after": answered.id}))?;
+    log(format!(
+        "pass: agent #{} moved on after #{}; question #{id}",
+        agent.id, answered.id
+    ));
+    ledger.log_event(
+        "question_opened",
+        &serde_json::json!({"id": id, "agent": agent.id, "after": answered.id}),
+    )?;
     Ok(Some(id))
 }
 
-pub fn new_question(tenant: String, agent_id: i64, parsed: &crate::dialog::Parsed) -> crate::ledger::NewQuestion {
+pub fn new_question(
+    tenant: String,
+    agent_id: i64,
+    parsed: &crate::dialog::Parsed,
+) -> crate::ledger::NewQuestion {
     use crate::dialog::Parsed;
     use crate::ledger::{NewQuestion, QKind};
     match parsed {
@@ -260,7 +314,11 @@ pub fn new_question(tenant: String, agent_id: i64, parsed: &crate::dialog::Parse
             tenant,
             agent_id,
             kind: if d.multi { QKind::Multi } else { QKind::Dialog },
-            text: if d.body.is_empty() { d.title.clone() } else { format!("{}\n{}", d.title, d.body) },
+            text: if d.body.is_empty() {
+                d.title.clone()
+            } else {
+                format!("{}\n{}", d.title, d.body)
+            },
             options: d.options.clone(),
             type_option: d.type_option,
             raw: None,
@@ -283,15 +341,27 @@ pub fn apply(api: &dyn HerdrApi, ledger: &Ledger, actions: Vec<Action>) {
     for act in actions {
         let res: anyhow::Result<()> = (|| {
             match &act {
-                Action::OpenQuestion { agent_id, tenant, parsed } => {
-                    let id = ledger.open_question(new_question(tenant.clone(), *agent_id, parsed))?;
-                    log(format!("pass: question #{id} from agent #{agent_id} ({tenant})"));
-                    ledger.log_event("question_opened", &serde_json::json!({"id": id, "agent": agent_id}))?;
+                Action::OpenQuestion {
+                    agent_id,
+                    tenant,
+                    parsed,
+                } => {
+                    let id =
+                        ledger.open_question(new_question(tenant.clone(), *agent_id, parsed))?;
+                    log(format!(
+                        "pass: question #{id} from agent #{agent_id} ({tenant})"
+                    ));
+                    ledger.log_event(
+                        "question_opened",
+                        &serde_json::json!({"id": id, "agent": agent_id}),
+                    )?;
                 }
                 Action::CloseQuestions { agent_id, reason } => {
                     let n = ledger.close_open_questions(*agent_id, reason)?;
                     if n > 0 {
-                        log(format!("pass: closed {n} question(s) of agent #{agent_id} ({reason})"));
+                        log(format!(
+                            "pass: closed {n} question(s) of agent #{agent_id} ({reason})"
+                        ));
                         apply(api, ledger, vec![Action::SyncLabels]);
                     }
                 }
@@ -305,9 +375,12 @@ pub fn apply(api: &dyn HerdrApi, ledger: &Ledger, actions: Vec<Action>) {
                             slot_freed(api, ledger, a.tenant.as_deref().unwrap_or_default());
                         }
                         Some(a) if a.role == crate::ledger::Role::Sous => {
-                            let n = ledger.return_delegated(a.tenant.as_deref().unwrap_or_default())?;
+                            let n =
+                                ledger.return_delegated(a.tenant.as_deref().unwrap_or_default())?;
                             if n > 0 {
-                                log(format!("pass: sous gone; {n} delegated question(s) back to the human"));
+                                log(format!(
+                                    "pass: sous gone; {n} delegated question(s) back to the human"
+                                ));
                             }
                         }
                         _ => {}
@@ -315,20 +388,28 @@ pub fn apply(api: &dyn HerdrApi, ledger: &Ledger, actions: Vec<Action>) {
                 }
                 Action::CancelTask { agent_id } => {
                     if ledger.cancel_open_task(*agent_id)? {
-                        log(format!("agent #{agent_id}: unfinished task canceled (pane gone)"));
+                        log(format!(
+                            "agent #{agent_id}: unfinished task canceled (pane gone)"
+                        ));
                     }
                 }
                 Action::SetCost { agent_id, usd } => ledger.set_cost(*agent_id, *usd)?,
-                Action::SetSession { agent_id, session_id } => {
-                    ledger.set_session(*agent_id, session_id)?
-                }
+                Action::SetSession {
+                    agent_id,
+                    session_id,
+                } => ledger.set_session(*agent_id, session_id)?,
                 Action::SetState { agent_id, state } => {
                     ledger.set_state(*agent_id, state.as_str())?;
                     // Work after the sous accepted the task (more given in chat, a resume):
                     // the task is handed in again with `kitchen done` and accepted anew.
                     if *state == AgentStatus::Working && ledger.lift_acceptance(*agent_id)? {
-                        ledger.log_event("acceptance_lifted", &serde_json::json!({"agent": agent_id}))?;
-                        log(format!("agent #{agent_id} at work again: its task's acceptance is lifted"));
+                        ledger.log_event(
+                            "acceptance_lifted",
+                            &serde_json::json!({"agent": agent_id}),
+                        )?;
+                        log(format!(
+                            "agent #{agent_id} at work again: its task's acceptance is lifted"
+                        ));
                     }
                 }
                 Action::NotifyPending => notify_pending(api, ledger)?,
@@ -337,14 +418,18 @@ pub fn apply(api: &dyn HerdrApi, ledger: &Ledger, actions: Vec<Action>) {
                     let agents = ledger.pane_agents()?;
                     // What Herdr runs in each pane, asked only when a labeled row (chef, sous)
                     // has no adapter.
-                    let plain = agents
-                        .iter()
-                        .any(|a| {
-                            matches!(a.role, crate::ledger::Role::Chef | crate::ledger::Role::Sous)
-                                && crate::agent::of(a).name() == "plain"
-                        });
+                    let plain = agents.iter().any(|a| {
+                        matches!(
+                            a.role,
+                            crate::ledger::Role::Chef | crate::ledger::Role::Sous
+                        ) && crate::agent::of(a).name() == "plain"
+                    });
                     let reported: HashMap<String, String> = match plain.then(|| api.snapshot()) {
-                        Some(Ok(s)) => s.panes.into_iter().filter_map(|p| Some((p.pane_id, p.agent?))).collect(),
+                        Some(Ok(s)) => s
+                            .panes
+                            .into_iter()
+                            .filter_map(|p| Some((p.pane_id, p.agent?)))
+                            .collect(),
                         _ => HashMap::new(),
                     };
                     for meta in logic::labels(&counts, &agents, &reported) {
@@ -367,7 +452,10 @@ pub fn apply(api: &dyn HerdrApi, ledger: &Ledger, actions: Vec<Action>) {
 fn handoffs_dropped(api: &dyn HerdrApi, ledger: &Ledger, cook: &crate::ledger::Agent) {
     let res = (|| -> anyhow::Result<()> {
         for h in ledger.drop_handoffs(cook.id)? {
-            log(format!("handoff: {} dropped, cook #{} closed first", h.task_id, cook.id));
+            log(format!(
+                "handoff: {} dropped, cook #{} closed first",
+                h.task_id, cook.id
+            ));
             if let Some(sous) = ledger.sous_of(&h.tenant)? {
                 let text = format!(
                     "{} closed before taking {}; the assignment is back: hire a cook or hand it to \
@@ -388,25 +476,45 @@ fn handoffs_dropped(api: &dyn HerdrApi, ledger: &Ledger, cook: &crate::ledger::A
 /// Tell each sous which of its cooks finished a task, once the cook's pane is idle (its
 /// summary written), one prompt per tenant. A sous only acts on a prompt: without this a done
 /// cook hangs, unchecked, its tracker task untouched. A tenant without a live sous waits.
-fn report_finished(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snapshot) -> anyhow::Result<()> {
-    let mut by_tenant: std::collections::BTreeMap<String, Vec<crate::ledger::Finished>> = Default::default();
+fn report_finished(
+    api: &dyn HerdrApi,
+    ledger: &Ledger,
+    snap: &crate::herdr::Snapshot,
+) -> anyhow::Result<()> {
+    let mut by_tenant: std::collections::BTreeMap<String, Vec<crate::ledger::Finished>> =
+        Default::default();
     for f in ledger.finished_unreported()? {
-        if snap.pane(&f.pane_id).is_some_and(|p| crate::commands::handoff::ready(p.agent_status)) {
+        if snap
+            .pane(&f.pane_id)
+            .is_some_and(|p| crate::commands::handoff::ready(p.agent_status))
+        {
             by_tenant.entry(f.tenant.clone()).or_default().push(f);
         }
     }
     for (tenant, done) in by_tenant {
-        let Some(sous) = ledger.sous_of(&tenant)? else { continue };
+        let Some(sous) = ledger.sous_of(&tenant)? else {
+            continue;
+        };
         let lines: Vec<String> = done
             .iter()
             .map(|f| {
-                let title = f.title.as_deref().filter(|t| !t.is_empty()).map_or(String::new(), |t| format!(" {t}"));
+                let title = f
+                    .title
+                    .as_deref()
+                    .filter(|t| !t.is_empty())
+                    .map_or(String::new(), |t| format!(" {t}"));
                 let wts = if f.worktrees.is_empty() {
                     String::new()
                 } else {
-                    format!("; worktrees (kitchen removes them after merge): {}", f.worktrees.join(", "))
+                    format!(
+                        "; worktrees (kitchen removes them after merge): {}",
+                        f.worktrees.join(", ")
+                    )
                 };
-                format!("- {}: {}{title} ({}), pane {}{wts}", f.name, f.task_id, f.status, f.pane_id)
+                format!(
+                    "- {}: {}{title} ({}), pane {}{wts}",
+                    f.name, f.task_id, f.status, f.pane_id
+                )
             })
             .collect();
         let text = format!(
@@ -424,7 +532,10 @@ fn report_finished(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Sna
             Ok(()) => {
                 ledger.mark_reported(&done.iter().map(|f| f.row).collect::<Vec<_>>())?;
                 crate::commands::log_prompt(ledger, sous.id, "kitchen", &text)?;
-                log(format!("finished: told sous {tenant} of {} task(s)", done.len()));
+                log(format!(
+                    "finished: told sous {tenant} of {} task(s)",
+                    done.len()
+                ));
             }
             Err(e) => log(format!("finished: sous {tenant}: {e:#}")),
         }
@@ -434,17 +545,28 @@ fn report_finished(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Sna
 
 /// Hand each queued task to its cook once the cook has finished its current one and its
 /// pane is idle (a cook still writing its summary waits for the next tick).
-fn deliver_handoffs(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snapshot) -> anyhow::Result<()> {
+fn deliver_handoffs(
+    api: &dyn HerdrApi,
+    ledger: &Ledger,
+    snap: &crate::herdr::Snapshot,
+) -> anyhow::Result<()> {
     for h in ledger.deliverable_handoffs()? {
-        let Some(cook) = ledger.agent(h.agent_id)? else { continue };
-        let idle = snap.pane(&cook.pane_id).is_some_and(|p| crate::commands::handoff::ready(p.agent_status));
+        let Some(cook) = ledger.agent(h.agent_id)? else {
+            continue;
+        };
+        let idle = snap
+            .pane(&cook.pane_id)
+            .is_some_and(|p| crate::commands::handoff::ready(p.agent_status));
         if !idle {
             continue;
         }
         match crate::commands::handoff::deliver(api, ledger, &h) {
             Ok(true) => log(format!("handoff: {} → agent #{}", h.task_id, h.agent_id)),
             Ok(false) => {}
-            Err(e) => log(format!("handoff: {} → agent #{} failed: {e:#}", h.task_id, h.agent_id)),
+            Err(e) => log(format!(
+                "handoff: {} → agent #{} failed: {e:#}",
+                h.task_id, h.agent_id
+            )),
         }
     }
     Ok(())
@@ -453,7 +575,11 @@ fn deliver_handoffs(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Sn
 /// Messages that waited for an agent's dialog (ledger `outbox`): sent, oldest first, once its
 /// pane has left the dialog; an agent's later ones wait while an earlier one cannot go. A
 /// closed agent's are dropped. An asleep pane (Claude gone) keeps them.
-fn deliver_queued(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snapshot) -> anyhow::Result<()> {
+fn deliver_queued(
+    api: &dyn HerdrApi,
+    ledger: &Ledger,
+    snap: &crate::herdr::Snapshot,
+) -> anyhow::Result<()> {
     let mut held = std::collections::HashSet::new();
     for q in ledger.queued_prompts(None)? {
         if held.contains(&q.agent_id) {
@@ -478,10 +604,15 @@ fn deliver_queued(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snap
         }
         let Some(a) = alive else {
             ledger.drop_queued_prompt(q.id)?;
-            log(format!("queued message #{} dropped: agent #{} is gone", q.id, q.agent_id));
+            log(format!(
+                "queued message #{} dropped: agent #{} is gone",
+                q.id, q.agent_id
+            ));
             continue;
         };
-        let ready = snap.pane(&a.pane_id).is_some_and(|p| p.agent.is_some() && p.agent_status != AgentStatus::Blocked);
+        let ready = snap
+            .pane(&a.pane_id)
+            .is_some_and(|p| p.agent.is_some() && p.agent_status != AgentStatus::Blocked);
         if !ready {
             held.insert(q.agent_id);
             continue;
@@ -500,7 +631,10 @@ fn deliver_queued(api: &dyn HerdrApi, ledger: &Ledger, snap: &crate::herdr::Snap
                 ledger.requeue_prompt(q.id)?;
                 held.insert(q.agent_id);
                 if !crate::commands::is_blocked(&e) {
-                    log(format!("queued message #{} to agent #{}: {e:#}", q.id, a.id));
+                    log(format!(
+                        "queued message #{} to agent #{}: {e:#}",
+                        q.id, a.id
+                    ));
                 }
             }
         }
@@ -519,7 +653,10 @@ fn answer_back(ledger: &Ledger, row: i64, qid: i64, why: &str) -> anyhow::Result
     ledger.drop_queued_prompt(row)?;
     ledger.ask_back_on_pass(qid, why)?;
     log(format!("answer to #{qid} not delivered: {why}"));
-    ledger.log_event("ask_undelivered", &serde_json::json!({"id": qid, "why": why}))?;
+    ledger.log_event(
+        "ask_undelivered",
+        &serde_json::json!({"id": qid, "why": why}),
+    )?;
     Ok(())
 }
 
@@ -528,7 +665,9 @@ fn answer_back(ledger: &Ledger, row: i64, qid: i64, why: &str) -> anyhow::Result
 pub fn recover_sending(ledger: &Ledger) -> anyhow::Result<()> {
     for qid in ledger.sending_to_unknown()? {
         ledger.ask_back_on_pass(qid, ASK_UNKNOWN)?;
-        log(format!("answer to #{qid}: the bus stopped while sending it; back on the pass"));
+        log(format!(
+            "answer to #{qid}: the bus stopped while sending it; back on the pass"
+        ));
     }
     Ok(())
 }
@@ -537,7 +676,9 @@ pub fn recover_sending(ledger: &Ledger) -> anyhow::Result<()> {
 /// one: a sous only acts on a prompt, so without this an idle sous would never propose.
 pub fn slot_freed(api: &dyn HerdrApi, ledger: &Ledger, tenant: &str) {
     let res = (|| -> anyhow::Result<()> {
-        if ledger.autonomy_of(tenant)? != crate::config::Autonomy::Plan || ledger.has_open_plan(tenant)? {
+        if ledger.autonomy_of(tenant)? != crate::config::Autonomy::Plan
+            || ledger.has_open_plan(tenant)?
+        {
             return Ok(());
         }
         if let Some(sous) = ledger.sous_of(tenant)? {
@@ -563,7 +704,9 @@ fn notify_pending(api: &dyn HerdrApi, ledger: &Ledger) -> anyhow::Result<()> {
         log(format!("pass: {woke} snoozed question(s) woke up"));
     }
     for q in ledger.to_notify()? {
-        let who = ledger.agent(q.agent_id)?.map_or("?".to_string(), |a| a.name);
+        let who = ledger
+            .agent(q.agent_id)?
+            .map_or("?".to_string(), |a| a.name);
         let body = q.text.lines().next().unwrap_or_default();
         match api.notify(&format!("{} › {who}", q.tenant), body) {
             Ok(()) => ledger.mark_notified(q.id)?,
@@ -620,7 +763,10 @@ pub fn run(
     });
     // Cook tasks' subtask lists, on a runner of their own.
     let mut subtasks = opts.home.as_ref().map(|home| {
-        crate::subtasks::poller::Poller::new(crate::config::state_dir(home), Box::new(crate::inspector::runner::OsProcs::default()))
+        crate::subtasks::poller::Poller::new(
+            crate::config::state_dir(home),
+            Box::new(crate::inspector::runner::OsProcs::default()),
+        )
     });
     // Saved clipboard images are pruned on start and then hourly.
     let mut pruned_at: Option<std::time::Instant> = None;
@@ -676,7 +822,11 @@ pub fn run(
                 next_tick = now;
             }
             let step = if now >= next_tick {
-                next_tick = if now - next_tick > opts.tick { now + opts.tick } else { next_tick + opts.tick };
+                next_tick = if now - next_tick > opts.tick {
+                    now + opts.tick
+                } else {
+                    next_tick + opts.tick
+                };
                 Step::Tick
             } else {
                 match rx.recv_timeout((next_tick - now).min(WAKE_POLL)) {
@@ -700,7 +850,11 @@ pub fn run(
                 }
                 Step::Event(Ok(ev)) => {
                     backoff = initial; // the connection delivers: it is stable
-                    if let crate::herdr::Event::StatusChanged { status: AgentStatus::Idle | AgentStatus::Done, .. } = ev {
+                    if let crate::herdr::Event::StatusChanged {
+                        status: AgentStatus::Idle | AgentStatus::Done,
+                        ..
+                    } = ev
+                    {
                         next_tick = next_tick.min(std::time::Instant::now() + opts.settle);
                     }
                     handle_event(api, ledger, &mut prev, &ev)
@@ -715,7 +869,11 @@ pub fn run(
                         let dir = crate::clipboard::images_dir(&crate::config::state_dir(home));
                         // An answer still on its way keeps its image.
                         match ledger.pending_outbox_texts() {
-                            Ok(texts) => crate::clipboard::keep_named(&dir, &texts, std::time::SystemTime::now()),
+                            Ok(texts) => crate::clipboard::keep_named(
+                                &dir,
+                                &texts,
+                                std::time::SystemTime::now(),
+                            ),
                             Err(e) => log(format!("images to keep: {e:#}")),
                         }
                         crate::clipboard::prune(&dir, std::time::SystemTime::now());
@@ -725,7 +883,10 @@ pub fn run(
                         i.tick(api, ledger, chrono::Local::now());
                     }
                     // The inspector has just loaded kitchen.toml; the poller uses that copy.
-                    if let (Some(p), Some(cfg)) = (subtasks.as_mut(), inspector.as_ref().and_then(|i| i.config())) {
+                    if let (Some(p), Some(cfg)) = (
+                        subtasks.as_mut(),
+                        inspector.as_ref().and_then(|i| i.config()),
+                    ) {
                         p.tick(ledger, cfg, chrono::Local::now());
                     }
                     // A failed tick (the ledger held past its busy timeout by another
@@ -773,9 +934,10 @@ fn handle_event(
     };
     let before = prev.get(pane).copied();
     let screen = match ev {
-        Event::StatusChanged { status: AgentStatus::Blocked, .. }
-            if agent.is_some() && before != Some(AgentStatus::Blocked) =>
-        {
+        Event::StatusChanged {
+            status: AgentStatus::Blocked,
+            ..
+        } if agent.is_some() && before != Some(AgentStatus::Blocked) => {
             Some(api.read_visible(pane, CAPTURE_LINES).unwrap_or_default())
         }
         _ => None,
@@ -810,7 +972,9 @@ const RENAME_RETRY: Duration = Duration::from_secs(300);
 impl Sampler {
     pub fn new(projects_dir: std::path::PathBuf) -> Self {
         Self {
-            lookup: crate::agent::Lookup { claude_projects: projects_dir },
+            lookup: crate::agent::Lookup {
+                claude_projects: projects_dir,
+            },
             cursors: HashMap::new(),
             titles: HashMap::new(),
             renamed: HashMap::new(),
@@ -820,21 +984,37 @@ impl Sampler {
     /// A resting agent whose Claude session is named otherwise than kitchen names it (the
     /// cook was renamed, or it started before `--name`) gets `/rename <name>` typed in its
     /// pane. Not while it works or waits on a dialog: the text would land in its input.
-    fn rename_stale(&mut self, api: &dyn HerdrApi, snap: &crate::herdr::Snapshot, agents: &[crate::ledger::Agent]) {
+    fn rename_stale(
+        &mut self,
+        api: &dyn HerdrApi,
+        snap: &crate::herdr::Snapshot,
+        agents: &[crate::ledger::Agent],
+    ) {
         for a in agents {
-            let Some(want) = crate::commands::session_name(a) else { continue };
-            let Some(have) = self.titles.get(&a.id) else { continue };
+            let Some(want) = crate::commands::session_name(a) else {
+                continue;
+            };
+            let Some(have) = self.titles.get(&a.id) else {
+                continue;
+            };
             if have.as_deref() == Some(want.as_str()) {
                 self.renamed.remove(&a.id);
                 continue;
             }
-            let resting = snap
-                .pane(&a.pane_id)
-                .is_some_and(|p| p.agent.is_some() && crate::commands::handoff::ready(p.agent_status));
-            if !resting || self.renamed.get(&a.id).is_some_and(|(n, at)| *n == want && at.elapsed() < RENAME_RETRY) {
+            let resting = snap.pane(&a.pane_id).is_some_and(|p| {
+                p.agent.is_some() && crate::commands::handoff::ready(p.agent_status)
+            });
+            if !resting
+                || self
+                    .renamed
+                    .get(&a.id)
+                    .is_some_and(|(n, at)| *n == want && at.elapsed() < RENAME_RETRY)
+            {
                 continue;
             }
-            let Some(cmd) = crate::agent::of(a).command(&crate::agent::PaneCommand::Rename(want.clone())) else {
+            let Some(cmd) =
+                crate::agent::of(a).command(&crate::agent::PaneCommand::Rename(want.clone()))
+            else {
                 continue;
             };
             match api.agent_prompt(&a.pane_id, &cmd) {
@@ -850,14 +1030,19 @@ impl Sampler {
     pub fn sample(&mut self, ledger: &Ledger, agents: &[crate::ledger::Agent]) {
         let lk = self.lookup.clone();
         for a in agents {
-            let Some(session) = a.session_id.as_deref() else { continue };
+            let Some(session) = a.session_id.as_deref() else {
+                continue;
+            };
             let k = crate::agent::of(a);
-            let Some(u) = self.advance(a, session, || k.usage_reader(k.session(&lk, session)?.path)) else {
+            let Some(u) =
+                self.advance(a, session, || k.usage_reader(k.session(&lk, session)?.path))
+            else {
                 continue;
             };
             if u.total_tokens > 0 {
                 let k = |v: u64| (v / 1000) as u32;
-                if let Err(e) = ledger.set_usage(a.id, u.total_tokens, k(u.last_ctx), k(u.ctx_peak)) {
+                if let Err(e) = ledger.set_usage(a.id, u.total_tokens, k(u.last_ctx), k(u.ctx_peak))
+                {
                     log(format!("usage of agent #{}: {e:#}", a.id));
                 }
             }
@@ -870,20 +1055,32 @@ impl Sampler {
             log(format!("commis: {e:#}"));
             vec![]
         });
-        let commis: Vec<_> = commis.into_iter().filter(|c| c.closed_at.is_none()).collect();
+        let commis: Vec<_> = commis
+            .into_iter()
+            .filter(|c| c.closed_at.is_none())
+            .collect();
         for c in &commis {
-            let Some(cook) = agents.iter().find(|a| Some(a.id) == c.parent_id) else { continue };
-            let Some(session) = cook.session_id.as_deref() else { continue };
-            let Some((_, key)) = c.pane_id.rsplit_once(':') else { continue };
+            let Some(cook) = agents.iter().find(|a| Some(a.id) == c.parent_id) else {
+                continue;
+            };
+            let Some(session) = cook.session_id.as_deref() else {
+                continue;
+            };
+            let Some((_, key)) = c.pane_id.rsplit_once(':') else {
+                continue;
+            };
             let k = crate::agent::of(cook);
             let found = || k.usage_reader(k.subagent(&lk, session, key)?);
             if let Some(u) = self.advance(c, session, found) {
                 Self::record_model(ledger, c, &u);
             }
         }
-        self.cursors.retain(|id, _| agents.iter().chain(&commis).any(|a| a.id == *id));
-        self.titles.retain(|id, _| agents.iter().any(|a| a.id == *id));
-        self.renamed.retain(|id, _| agents.iter().any(|a| a.id == *id));
+        self.cursors
+            .retain(|id, _| agents.iter().chain(&commis).any(|a| a.id == *id));
+        self.titles
+            .retain(|id, _| agents.iter().any(|a| a.id == *id));
+        self.renamed
+            .retain(|id, _| agents.iter().any(|a| a.id == *id));
     }
 
     /// Read what the agent's transcript gained since the last call; a new session (or the
@@ -898,7 +1095,10 @@ impl Sampler {
             self.cursors.insert(a.id, (session.to_string(), open()?));
         }
         let (_, cursor) = self.cursors.get_mut(&a.id)?;
-        cursor.advance().map_err(|e| log(format!("transcript of agent #{}: {e}", a.id))).ok()
+        cursor
+            .advance()
+            .map_err(|e| log(format!("transcript of agent #{}: {e}", a.id)))
+            .ok()
     }
 
     /// Write the newest turn's model and effort when they differ from the ledger's.
@@ -910,7 +1110,9 @@ impl Sampler {
         {
             log(format!("context window of agent #{}: {e:#}", a.id));
         }
-        let Some(model) = u.model.as_deref() else { return };
+        let Some(model) = u.model.as_deref() else {
+            return;
+        };
         if a.model.as_deref() == Some(model) && a.effort == u.effort {
             return;
         }
@@ -922,7 +1124,12 @@ impl Sampler {
 
 #[cfg(test)]
 fn tick(api: &dyn HerdrApi, ledger: &Ledger, subscribed: &[String]) -> anyhow::Result<bool> {
-    tick_with(api, ledger, subscribed, &mut Sampler::new(std::env::temp_dir().join("kitchen-no-projects")))
+    tick_with(
+        api,
+        ledger,
+        subscribed,
+        &mut Sampler::new(std::env::temp_dir().join("kitchen-no-projects")),
+    )
 }
 
 /// Record spend baselines, sample cost/session and transcript usage, notify pending
@@ -969,7 +1176,10 @@ fn tick_with(
                 if moved_on.is_some() {
                     actions.push(Action::SyncLabels);
                 } else if ledger.revive_stale_answers(a.id, STALE_ANSWER_S)? > 0 {
-                    log(format!("pass: answer to agent #{} never arrived; back on the pass", a.id));
+                    log(format!(
+                        "pass: answer to agent #{} never arrived; back on the pass",
+                        a.id
+                    ));
                     actions.push(Action::SyncLabels);
                 }
             }
@@ -1125,7 +1335,9 @@ mod tests {
         apply(&f, &l, vec![Action::SyncLabels]);
         let calls = f.calls();
         assert!(
-            calls.iter().any(|c| c.starts_with("report_metadata ps title=sous · t") && c.ends_with("pass=1")),
+            calls.iter().any(
+                |c| c.starts_with("report_metadata ps title=sous · t") && c.ends_with("pass=1")
+            ),
             "{calls:#?}"
         );
     }
@@ -1133,11 +1345,20 @@ mod tests {
     #[test]
     fn events_lost_triggers_resync() {
         let f = FakeHerdr::new();
-        f.event_batches.borrow_mut().push_back(vec![Ok(Event::Lost)]);
+        f.event_batches
+            .borrow_mut()
+            .push_back(vec![Ok(Event::Lost)]);
         f.event_batches.borrow_mut().push_back(vec![]);
         let l = Ledger::open_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &quick()).unwrap();
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &quick(),
+        )
+        .unwrap();
         assert!(f.count("snapshot") >= 2, "{:#?}", f.calls());
         assert_eq!(f.count("subscribe"), 2);
     }
@@ -1146,15 +1367,26 @@ mod tests {
     fn lost_subscription_backs_off_before_reconnecting() {
         let f = FakeHerdr::new();
         for _ in 0..3 {
-            f.event_batches.borrow_mut().push_back(vec![Ok(Event::Lost)]);
+            f.event_batches
+                .borrow_mut()
+                .push_back(vec![Ok(Event::Lost)]);
         }
         let l = Ledger::open_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let mut opts = quick();
         opts.max_cycles = Some(3);
-        let stats =
-            run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
-        assert_eq!(stats.backoff_sleeps, 2, "every reconnect after a loss waits");
+        let stats = run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
+        assert_eq!(
+            stats.backoff_sleeps, 2,
+            "every reconnect after a loss waits"
+        );
     }
 
     #[test]
@@ -1162,7 +1394,14 @@ mod tests {
         let f = FakeHerdr::new(); // no batches: every subscribe fails
         let l = Ledger::open_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &quick()).unwrap();
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &quick(),
+        )
+        .unwrap();
         assert_eq!(f.count("subscribe"), 2);
     }
 
@@ -1171,17 +1410,30 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         f.screens.borrow_mut().insert("p1".into(), ASK.into());
-        f.event_batches.borrow_mut().push_back(vec![Ok(Event::StatusChanged {
-            pane_id: "p1".into(),
-            status: AgentStatus::Blocked,
-        })]);
+        f.event_batches
+            .borrow_mut()
+            .push_back(vec![Ok(Event::StatusChanged {
+                pane_id: "p1".into(),
+                status: AgentStatus::Blocked,
+            })]);
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Cook, "t", "p1");
         let dir = tempfile::tempdir().unwrap();
         let mut opts = quick();
         opts.max_cycles = Some(1);
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
-        assert!(f.calls().contains(&"subscribe p1".to_string()), "{:#?}", f.calls());
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
+        assert!(
+            f.calls().contains(&"subscribe p1".to_string()),
+            "{:#?}",
+            f.calls()
+        );
         assert_eq!(l.open_questions().unwrap().len(), 1);
         assert_eq!(f.count("notify t › cook-p1 | Цвет"), 1);
     }
@@ -1207,7 +1459,15 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let a = add(&l, Role::Cook, "t", "p1");
         let mut prev = HashMap::from([("p1".to_string(), AgentStatus::Working)]);
-        handle_event(&f, &l, &mut prev, &Event::StatusChanged { pane_id: "p1".into(), status: AgentStatus::Blocked });
+        handle_event(
+            &f,
+            &l,
+            &mut prev,
+            &Event::StatusChanged {
+                pane_id: "p1".into(),
+                status: AgentStatus::Blocked,
+            },
+        );
         reconcile(&f, &l).unwrap();
         tick(&f, &l, &["p1".to_string()]).unwrap();
         assert_eq!(f.count("notify"), 1, "{:#?}", f.calls());
@@ -1228,7 +1488,11 @@ mod tests {
         f.fail.borrow_mut().clear();
         tick(&f, &l, &["p1".to_string()]).unwrap();
         tick(&f, &l, &["p1".to_string()]).unwrap();
-        assert_eq!(f.count("notify t › cook-p1 | Allow write?"), 2, "one failed, one delivered");
+        assert_eq!(
+            f.count("notify t › cook-p1 | Allow write?"),
+            2,
+            "one failed, one delivered"
+        );
     }
 
     #[test]
@@ -1268,8 +1532,17 @@ mod tests {
         let items = crate::plan::parse("[[item]]\ntask = \"T-1\"\nshort = \"a\"\n").unwrap();
         l.submit_plan("t", s, &items).unwrap();
         tick(&f, &l, &["ps".to_string()]).unwrap();
-        assert_eq!(f.count("notify t › sous-ps | staffing plan · 1 items"), 1, "{:#?}", f.calls());
-        assert!(f.calls().iter().any(|c| c.starts_with("report_metadata ps") && c.ends_with("pass=1")));
+        assert_eq!(
+            f.count("notify t › sous-ps | staffing plan · 1 items"),
+            1,
+            "{:#?}",
+            f.calls()
+        );
+        assert!(
+            f.calls()
+                .iter()
+                .any(|c| c.starts_with("report_metadata ps") && c.ends_with("pass=1"))
+        );
     }
 
     #[test]
@@ -1278,15 +1551,30 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Sous, "t", "ps");
         let chef = l
-            .register_agent(NewAgent { role: Some(Role::Chef), pane_id: "pc".into(), name: "chef".into(), ..Default::default() })
+            .register_agent(NewAgent {
+                role: Some(Role::Chef),
+                pane_id: "pc".into(),
+                name: "chef".into(),
+                ..Default::default()
+            })
             .unwrap();
         let c = add(&l, Role::Cook, "t", "p1");
         let q = raw_q(&l, c);
         l.set_owner(q, "sous").unwrap();
         apply(&f, &l, vec![Action::SyncLabels]);
         let calls = f.calls();
-        assert!(calls.iter().any(|c| c.starts_with("report_metadata ps") && c.contains("1 to decide")), "{calls:#?}");
-        assert!(calls.iter().any(|c| c.starts_with("report_metadata pc") && c.ends_with("pass=-")), "{calls:#?}");
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("report_metadata ps") && c.contains("1 to decide")),
+            "{calls:#?}"
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("report_metadata pc") && c.ends_with("pass=-")),
+            "{calls:#?}"
+        );
         let _ = chef;
     }
 
@@ -1302,7 +1590,11 @@ mod tests {
                 .to_string()
             })
             .collect();
-        std::fs::write(proj.join(format!("{session}.jsonl")), body.join("\n") + "\n").unwrap();
+        std::fs::write(
+            proj.join(format!("{session}.jsonl")),
+            body.join("\n") + "\n",
+        )
+        .unwrap();
     }
 
     #[test]
@@ -1319,13 +1611,25 @@ mod tests {
         l.close_agent(gone, "test").unwrap();
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
         assert_eq!(f.count("agent_prompt"), 0, "still in the dialog");
-        assert_eq!(l.queued_prompts(None).unwrap().len(), 2, "the closed agent's is dropped");
+        assert_eq!(
+            l.queued_prompts(None).unwrap().len(),
+            2,
+            "the closed agent's is dropped"
+        );
         f.set_status("p1", AgentStatus::Idle);
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
-        let sent: Vec<_> = f.calls().into_iter().filter(|c| c.starts_with("agent_prompt")).collect();
+        let sent: Vec<_> = f
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt"))
+            .collect();
         assert_eq!(sent, ["agent_prompt p1 first", "agent_prompt p1 second"]);
         assert!(l.queued_prompts(None).unwrap().is_empty());
-        assert_eq!(l.prompts_to(sous).unwrap()[0], ("you".to_string(), "first".to_string()), "in the thread as yours");
+        assert_eq!(
+            l.prompts_to(sous).unwrap()[0],
+            ("you".to_string(), "first".to_string()),
+            "in the thread as yours"
+        );
     }
 
     /// A cook on `p1` (session s1, task T-1) with an answered `ask`; returns (agent, question).
@@ -1343,12 +1647,21 @@ mod tests {
                 multi: false,
             })
             .unwrap();
-        l.answer_ask(q, "option 1: a", "Answer to #1 (Which?): a", &l.recipient_now(a).unwrap()).unwrap();
+        l.answer_ask(
+            q,
+            "option 1: a",
+            "Answer to #1 (Which?): a",
+            &l.recipient_now(a).unwrap(),
+        )
+        .unwrap();
         (a, q)
     }
 
     fn prompts(f: &FakeHerdr) -> Vec<String> {
-        f.calls().into_iter().filter(|c| c.starts_with("agent_prompt")).collect()
+        f.calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt"))
+            .collect()
     }
 
     #[test]
@@ -1371,7 +1684,10 @@ mod tests {
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
         let sent = prompts(&f);
         assert_eq!(sent.len(), 1);
-        assert!(sent[0].contains("(asked in an earlier session of this task)"), "{sent:?}");
+        assert!(
+            sent[0].contains("(asked in an earlier session of this task)"),
+            "{sent:?}"
+        );
     }
 
     #[test]
@@ -1382,7 +1698,10 @@ mod tests {
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
         assert!(prompts(&f).is_empty());
         let back = l.question(q).unwrap().unwrap();
-        assert_eq!((back.status, back.answer.as_deref()), (QStatus::DeliveryFailed, Some("option 1: a")));
+        assert_eq!(
+            (back.status, back.answer.as_deref()),
+            (QStatus::DeliveryFailed, Some("option 1: a"))
+        );
         assert_eq!(back.raw.as_deref(), Some(ASK_MOVED));
         assert!(l.queued_prompts(None).unwrap().is_empty());
     }
@@ -1398,7 +1717,10 @@ mod tests {
         l.resend_ask(q, "\n(asked in an earlier task)").unwrap();
         assert_eq!(l.question(q).unwrap().unwrap().status, QStatus::Answered);
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
-        assert_eq!(prompts(&f), ["agent_prompt p1 Answer to #1 (Which?): a\n(asked in an earlier task)"]);
+        assert_eq!(
+            prompts(&f),
+            ["agent_prompt p1 Answer to #1 (Which?): a\n(asked in an earlier task)"]
+        );
         assert_eq!(l.question(q).unwrap().unwrap().status, QStatus::Closed);
         assert!(l.resend_ask(q, "").is_err(), "delivered: nothing to resend");
     }
@@ -1411,19 +1733,26 @@ mod tests {
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
         assert!(prompts(&f).is_empty());
         let back = l.question(q).unwrap().unwrap();
-        assert_eq!((back.status, back.raw.as_deref()), (QStatus::DeliveryFailed, Some(ASK_CLOSED)));
+        assert_eq!(
+            (back.status, back.raw.as_deref()),
+            (QStatus::DeliveryFailed, Some(ASK_CLOSED))
+        );
     }
 
     #[test]
     fn a_sending_row_after_a_crash_is_unknown_not_resent() {
         let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
         let (_, q) = answered_ask(&f, &l);
-        l.mark_sending(l.queued_prompts(None).unwrap()[0].id).unwrap();
+        l.mark_sending(l.queued_prompts(None).unwrap()[0].id)
+            .unwrap();
         recover_sending(&l).unwrap();
         deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
         assert!(prompts(&f).is_empty());
         let back = l.question(q).unwrap().unwrap();
-        assert_eq!((back.status, back.raw.as_deref()), (QStatus::DeliveryFailed, Some(ASK_UNKNOWN)));
+        assert_eq!(
+            (back.status, back.raw.as_deref()),
+            (QStatus::DeliveryFailed, Some(ASK_UNKNOWN))
+        );
     }
 
     #[test]
@@ -1445,7 +1774,11 @@ mod tests {
     #[test]
     fn tick_sets_usage_from_transcript() {
         let dir = tempfile::tempdir().unwrap();
-        transcript(dir.path(), "s1", &[("m1", 40_000), ("m1", 40_000), ("m2", 90_000)]);
+        transcript(
+            dir.path(),
+            "s1",
+            &[("m1", 40_000), ("m1", 40_000), ("m2", 90_000)],
+        );
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         let l = Ledger::open_memory().unwrap();
@@ -1490,10 +1823,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let proj = dir.path().join("C--example");
         std::fs::create_dir_all(proj.join("s1").join("subagents")).unwrap();
-        std::fs::write(proj.join("s1.jsonl"), turn("claude-opus-5-5", "xhigh") + "\n").unwrap();
+        std::fs::write(
+            proj.join("s1.jsonl"),
+            turn("claude-opus-5-5", "xhigh") + "\n",
+        )
+        .unwrap();
         // A subagent's transcript sits under its cook's session.
-        std::fs::write(proj.join("s1").join("subagents").join("agent-k1.jsonl"), turn("claude-haiku-5-5", "low") + "\n")
-            .unwrap();
+        std::fs::write(
+            proj.join("s1").join("subagents").join("agent-k1.jsonl"),
+            turn("claude-haiku-5-5", "low") + "\n",
+        )
+        .unwrap();
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         let l = Ledger::open_memory().unwrap();
@@ -1507,13 +1847,22 @@ mod tests {
             let ag = l.agent(id).unwrap().unwrap();
             (ag.model, ag.effort)
         };
-        assert_eq!(me(a), (Some("claude-opus-5-5".into()), Some("xhigh".into())));
+        assert_eq!(
+            me(a),
+            (Some("claude-opus-5-5".into()), Some("xhigh".into()))
+        );
         assert_eq!(me(c), (Some("claude-haiku-5-5".into()), Some("low".into())));
         // `/model` in the pane: the next turn's model replaces it.
-        std::fs::write(proj.join("s1.jsonl"), turn("claude-opus-5-5", "xhigh") + "\n" + &turn("claude-sonnet-5-5", "medium") + "\n")
-            .unwrap();
+        std::fs::write(
+            proj.join("s1.jsonl"),
+            turn("claude-opus-5-5", "xhigh") + "\n" + &turn("claude-sonnet-5-5", "medium") + "\n",
+        )
+        .unwrap();
         tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
-        assert_eq!(me(a), (Some("claude-sonnet-5-5".into()), Some("medium".into())));
+        assert_eq!(
+            me(a),
+            (Some("claude-sonnet-5-5".into()), Some("medium".into()))
+        );
     }
 
     #[test]
@@ -1521,9 +1870,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let proj = dir.path().join("C--example");
         std::fs::create_dir_all(&proj).unwrap();
-        let title = |t: &str| serde_json::json!({"type": "custom-title", "customTitle": t}).to_string() + "\n";
-        std::fs::write(proj.join("s1.jsonl"), turn("claude-opus-5-5", "high") + "\n" + &title("T-1 old@t")).unwrap();
-        std::fs::write(proj.join("s2.jsonl"), turn("claude-opus-5-5", "high") + "\n" + &title("sous@t")).unwrap();
+        let title = |t: &str| {
+            serde_json::json!({"type": "custom-title", "customTitle": t}).to_string() + "\n"
+        };
+        std::fs::write(
+            proj.join("s1.jsonl"),
+            turn("claude-opus-5-5", "high") + "\n" + &title("T-1 old@t"),
+        )
+        .unwrap();
+        std::fs::write(
+            proj.join("s2.jsonl"),
+            turn("claude-opus-5-5", "high") + "\n" + &title("sous@t"),
+        )
+        .unwrap();
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         f.add_pane("p2", "w1", AgentStatus::Idle);
@@ -1535,14 +1894,26 @@ mod tests {
         let panes = ["p1".to_string(), "p2".to_string()];
         let mut s = Sampler::new(dir.path().to_path_buf());
         tick_with(&f, &l, &panes, &mut s).unwrap();
-        assert_eq!(f.count("agent_prompt"), 0, "the cook works; the sous's name is right: {:?}", f.calls());
+        assert_eq!(
+            f.count("agent_prompt"),
+            0,
+            "the cook works; the sous's name is right: {:?}",
+            f.calls()
+        );
         // The cook rests: its session takes its kitchen name, once.
         f.set_status("p1", AgentStatus::Done);
         tick_with(&f, &l, &panes, &mut s).unwrap();
         tick_with(&f, &l, &panes, &mut s).unwrap();
-        let sent: Vec<_> = f.calls().into_iter().filter(|c| c.starts_with("agent_prompt")).collect();
+        let sent: Vec<_> = f
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt"))
+            .collect();
         assert_eq!(sent, vec!["agent_prompt p1 /rename cook-p1@t".to_string()]);
-        assert!(l.prompts_to(cook).unwrap().is_empty(), "a rename is no message to the agent");
+        assert!(
+            l.prompts_to(cook).unwrap().is_empty(),
+            "a rename is no message to the agent"
+        );
         // Claude wrote the name: nothing more to send, even after the retry wait.
         let old = std::fs::read_to_string(proj.join("s1.jsonl")).unwrap();
         std::fs::write(proj.join("s1.jsonl"), old + &title("cook-p1@t")).unwrap();
@@ -1592,7 +1963,10 @@ mod tests {
         l.set_cost(a, 4.0).unwrap();
         tick(&f, &l, &["p1".to_string()]).unwrap();
         l.set_cost(a, 5.5).unwrap();
-        assert_eq!(l.spend_today("t", &crate::ledger::local_day()).unwrap(), Some(1.5));
+        assert_eq!(
+            l.spend_today("t", &crate::ledger::local_day()).unwrap(),
+            Some(1.5)
+        );
     }
 
     #[test]
@@ -1619,12 +1993,18 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("ps", "w1", AgentStatus::Idle);
         let l = Ledger::open_memory().unwrap();
-        l.set_autonomy_override("t", crate::config::Autonomy::Plan).unwrap();
+        l.set_autonomy_override("t", crate::config::Autonomy::Plan)
+            .unwrap();
         add(&l, Role::Sous, "t", "ps");
         add(&l, Role::Cook, "t", "gone");
         reconcile(&f, &l).unwrap();
         reconcile(&f, &l).unwrap();
-        assert_eq!(f.count("agent_prompt ps A cook slot is free in t"), 1, "{:#?}", f.calls());
+        assert_eq!(
+            f.count("agent_prompt ps A cook slot is free in t"),
+            1,
+            "{:#?}",
+            f.calls()
+        );
     }
 
     #[test]
@@ -1635,7 +2015,8 @@ mod tests {
         let s = add(&l, Role::Sous, "t", "ps");
         add(&l, Role::Cook, "t", "gone1");
         reconcile(&f, &l).unwrap();
-        l.set_autonomy_override("t", crate::config::Autonomy::Plan).unwrap();
+        l.set_autonomy_override("t", crate::config::Autonomy::Plan)
+            .unwrap();
         let items = crate::plan::parse("[[item]]\ntask = \"T-1\"\nshort = \"a\"\n").unwrap();
         l.submit_plan("t", s, &items).unwrap();
         add(&l, Role::Cook, "t", "gone2");
@@ -1652,7 +2033,15 @@ mod tests {
         let items = crate::plan::parse("[[item]]\ntask = \"T-1\"\nshort = \"a\"\n").unwrap();
         let (qid, _) = l.submit_plan("t", s, &items).unwrap();
         let mut prev = HashMap::from([("ps".to_string(), AgentStatus::Blocked)]);
-        handle_event(&f, &l, &mut prev, &Event::StatusChanged { pane_id: "ps".into(), status: AgentStatus::Idle });
+        handle_event(
+            &f,
+            &l,
+            &mut prev,
+            &Event::StatusChanged {
+                pane_id: "ps".into(),
+                status: AgentStatus::Idle,
+            },
+        );
         reconcile(&f, &l).unwrap();
         assert!(l.question(qid).unwrap().unwrap().status.is_open());
     }
@@ -1667,11 +2056,17 @@ mod tests {
         assert!(l.reserve_assignment("t", "T-1", "human", id).unwrap());
         l.create_task("t", "T-1", "x", id).unwrap();
         tick(&f, &l, &[]).unwrap();
-        assert!(l.agent(id).unwrap().is_some(), "a fresh reservation is kept");
+        assert!(
+            l.agent(id).unwrap().is_some(),
+            "a fresh reservation is kept"
+        );
         l.backdate_for_test(id);
         tick(&f, &l, &[]).unwrap();
         assert!(l.agent(id).unwrap().is_none());
-        assert!(l.has_assignment("t", "T-1", "human").unwrap(), "assignment released");
+        assert!(
+            l.has_assignment("t", "T-1", "human").unwrap(),
+            "assignment released"
+        );
         assert_eq!(l.active_cooks("t").unwrap(), 0);
     }
 
@@ -1703,7 +2098,10 @@ mod tests {
         l.backdate_answer_for_test(q, 60);
         // The process that sent the answer died before confirming; the cook still waits.
         tick(&f, &l, &["p1".to_string()]).unwrap();
-        assert!(l.question(q).unwrap().unwrap().status.is_open(), "back on the pass");
+        assert!(
+            l.question(q).unwrap().unwrap().status.is_open(),
+            "back on the pass"
+        );
         assert_eq!(l.human_queue().unwrap().len(), 1);
     }
 
@@ -1716,15 +2114,27 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let a = add(&l, Role::Cook, "t", "p1");
         let tab1 = include_str!("../../tests/fixtures/dialog_tabs_1.txt");
-        let q = l.open_question(new_question("t".into(), a, &crate::dialog::parse(tab1))).unwrap();
+        let q = l
+            .open_question(new_question("t".into(), a, &crate::dialog::parse(tab1)))
+            .unwrap();
         l.mark_answered(q, "option 1").unwrap();
         l.backdate_answer_for_test(q, 60);
-        f.screens.borrow_mut().insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_3.txt").into());
+        f.screens.borrow_mut().insert(
+            "p1".into(),
+            include_str!("../../tests/fixtures/dialog_tabs_3.txt").into(),
+        );
         tick(&f, &l, &["p1".to_string()]).unwrap();
-        assert!(!l.question(q).unwrap().unwrap().status.is_open(), "the answered tab is not revived");
+        assert!(
+            !l.question(q).unwrap().unwrap().status.is_open(),
+            "the answered tab is not revived"
+        );
         let open = l.human_queue().unwrap();
         assert_eq!(open.len(), 1);
-        assert!(open[0].text.starts_with("«Clients Google Workspace»"), "{}", open[0].text);
+        assert!(
+            open[0].text.starts_with("«Clients Google Workspace»"),
+            "{}",
+            open[0].text
+        );
         // The next tick leaves it alone.
         tick(&f, &l, &["p1".to_string()]).unwrap();
         assert_eq!(l.human_queue().unwrap()[0].id, open[0].id);
@@ -1739,17 +2149,29 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let a = add(&l, Role::Cook, "t", "p1");
         let tab2 = include_str!("../../tests/fixtures/dialog_tabs_v2_2.txt");
-        let q = l.open_question(new_question("t".into(), a, &crate::dialog::parse(tab2))).unwrap();
+        let q = l
+            .open_question(new_question("t".into(), a, &crate::dialog::parse(tab2)))
+            .unwrap();
         l.mark_answered(q, "option 2").unwrap();
         l.backdate_answer_for_test(q, 60);
-        f.screens
-            .borrow_mut()
-            .insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_v2_submit.txt").into());
+        f.screens.borrow_mut().insert(
+            "p1".into(),
+            include_str!("../../tests/fixtures/dialog_tabs_v2_submit.txt").into(),
+        );
         tick(&f, &l, &["p1".to_string()]).unwrap();
-        assert!(!l.question(q).unwrap().unwrap().status.is_open(), "the answered tab is not revived");
+        assert!(
+            !l.question(q).unwrap().unwrap().status.is_open(),
+            "the answered tab is not revived"
+        );
         let open = l.human_queue().unwrap();
         assert_eq!(open.len(), 1);
-        assert!(open[0].text.starts_with("Submit answers?\nПункт 5: Оставить"), "{}", open[0].text);
+        assert!(
+            open[0]
+                .text
+                .starts_with("Submit answers?\nПункт 5: Оставить"),
+            "{}",
+            open[0].text
+        );
     }
 
     /// Found live (market MRK-585): Herdr reported the pane blocked before Claude Code drew
@@ -1760,11 +2182,16 @@ mod tests {
         f.add_pane("p1", "w1", AgentStatus::Blocked);
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Cook, "t", "p1");
-        f.screens.borrow_mut().insert("p1".into(), "● Waiting\n✢ Stewing… (16s)\n".into());
+        f.screens
+            .borrow_mut()
+            .insert("p1".into(), "● Waiting\n✢ Stewing… (16s)\n".into());
         reconcile(&f, &l).unwrap();
         let q = l.human_queue().unwrap().remove(0);
         assert_eq!(q.kind, QKind::Raw);
-        f.screens.borrow_mut().insert("p1".into(), include_str!("../../tests/fixtures/dialog_tabs_1.txt").into());
+        f.screens.borrow_mut().insert(
+            "p1".into(),
+            include_str!("../../tests/fixtures/dialog_tabs_1.txt").into(),
+        );
         reconcile(&f, &l).unwrap();
         let open = l.human_queue().unwrap();
         assert_eq!(open.len(), 1);
@@ -1787,7 +2214,15 @@ mod tests {
         raw_q(&l, a);
         let mut prev = HashMap::from([("p1".to_string(), AgentStatus::Blocked)]);
         for s in [AgentStatus::Unknown, AgentStatus::Working] {
-            handle_event(&f, &l, &mut prev, &Event::StatusChanged { pane_id: "p1".into(), status: s });
+            handle_event(
+                &f,
+                &l,
+                &mut prev,
+                &Event::StatusChanged {
+                    pane_id: "p1".into(),
+                    status: s,
+                },
+            );
         }
         assert!(!l.has_open_question(a).unwrap());
     }
@@ -1797,7 +2232,9 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         // The first snapshot misses the pane (a hiccup); the next one has it again.
-        f.snapshot_script.borrow_mut().push_back(crate::herdr::Snapshot::default());
+        f.snapshot_script
+            .borrow_mut()
+            .push_back(crate::herdr::Snapshot::default());
         let l = Ledger::open_memory().unwrap();
         let a = add(&l, Role::Cook, "t", "p1");
         l.create_task("t", "T-1", "x", a).unwrap();
@@ -1841,7 +2278,12 @@ mod tests {
     }
 
     fn subscribed(l: &Ledger) -> Vec<String> {
-        let mut p: Vec<String> = l.pane_agents().unwrap().into_iter().map(|a| a.pane_id).collect();
+        let mut p: Vec<String> = l
+            .pane_agents()
+            .unwrap()
+            .into_iter()
+            .map(|a| a.pane_id)
+            .collect();
         p.sort();
         p
     }
@@ -1855,7 +2297,8 @@ mod tests {
         add(&l, Role::Sous, "t", "ps");
         let cook = add(&l, Role::Cook, "t", "p1");
         l.create_task("t", "T-1", "one", cook).unwrap();
-        l.add_handoff("t", cook, "T-2", "two", "brief.md", "sous t").unwrap();
+        l.add_handoff("t", cook, "T-2", "two", "brief.md", "sous t")
+            .unwrap();
         let sent = |f: &FakeHerdr| f.count("agent_prompt p1 Read brief.md and follow it.");
         assert!(!tick(&f, &l, &subscribed(&l)).unwrap());
         assert_eq!(sent(&f), 0, "busy cook");
@@ -1881,7 +2324,10 @@ mod tests {
         l.finish_task(cook, "done", None, None, "—").unwrap();
         l.accept_task("t", "T-1").unwrap();
         reconcile(&f, &l).unwrap();
-        assert!(l.task_of(cook).unwrap().unwrap().accepted_at.is_some(), "a resting cook keeps it");
+        assert!(
+            l.task_of(cook).unwrap().unwrap().accepted_at.is_some(),
+            "a resting cook keeps it"
+        );
         f.set_status("p1", AgentStatus::Working);
         reconcile(&f, &l).unwrap();
         assert_eq!(l.task_of(cook).unwrap().unwrap().accepted_at, None);
@@ -1898,18 +2344,28 @@ mod tests {
         add(&l, Role::Sous, "t", "ps");
         let cook = add(&l, Role::Cook, "t", "p1");
         l.create_task("t", "T-1", "one", cook).unwrap();
-        let told = |f: &FakeHerdr| f.count("agent_prompt ps Cooks finished their tasks in t:\n- cook-p1: T-1 one (done), pane p1");
+        let told = |f: &FakeHerdr| {
+            f.count("agent_prompt ps Cooks finished their tasks in t:\n- cook-p1: T-1 one (done), pane p1")
+        };
         l.finish_task(cook, "done", None, None, "—").unwrap();
         tick(&f, &l, &subscribed(&l)).unwrap();
         assert_eq!(told(&f), 0, "still writing its summary: {:#?}", f.calls());
         f.set_status("p1", AgentStatus::Idle);
         tick(&f, &l, &subscribed(&l)).unwrap();
         assert_eq!(told(&f), 1, "{:#?}", f.calls());
-        assert!(f.calls().iter().any(|c| c.contains("kitchen accept --task <ID>")), "the sous accepts: {:#?}", f.calls());
+        assert!(
+            f.calls()
+                .iter()
+                .any(|c| c.contains("kitchen accept --task <ID>")),
+            "the sous accepts: {:#?}",
+            f.calls()
+        );
         // Found live: market's sous held MRK-529 for a UI check it asked for in its chat only;
         // nothing reached the pass, and the cook looked stuck.
         assert!(
-            f.calls().iter().any(|c| c.contains("ask it with `AskUserQuestion`")),
+            f.calls()
+                .iter()
+                .any(|c| c.contains("ask it with `AskUserQuestion`")),
             "what holds acceptance goes to the pass: {:#?}",
             f.calls()
         );
@@ -1929,9 +2385,17 @@ mod tests {
         l.create_task("t", "T-1", "one", cook).unwrap();
         l.finish_task(cook, "done", None, None, "—").unwrap();
         tick(&f, &l, &subscribed(&l)).unwrap();
-        let told: Vec<_> = f.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps Cooks finished")).collect();
+        let told: Vec<_> = f
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt ps Cooks finished"))
+            .collect();
         assert_eq!(told.len(), 1, "{:#?}", f.calls());
-        assert!(told[0].contains("kitchen ask") && !told[0].contains("AskUserQuestion"), "{}", told[0]);
+        assert!(
+            told[0].contains("kitchen ask") && !told[0].contains("AskUserQuestion"),
+            "{}",
+            told[0]
+        );
     }
 
     #[test]
@@ -1957,7 +2421,12 @@ mod tests {
         l.finish_task(cook, "done", None, None, "—").unwrap();
         tick(&f, &l, &subscribed(&l)).unwrap();
         let want = "- cook-p1: T-1 one (done), pane p1; worktrees (kitchen removes them after merge): c:/code/.claude/worktrees/t-1";
-        assert_eq!(f.calls().iter().filter(|c| c.contains(want)).count(), 1, "{:#?}", f.calls());
+        assert_eq!(
+            f.calls().iter().filter(|c| c.contains(want)).count(),
+            1,
+            "{:#?}",
+            f.calls()
+        );
     }
 
     #[test]
@@ -1974,10 +2443,23 @@ mod tests {
             l.finish_task(cook, status, None, None, "—").unwrap();
         }
         tick(&f, &l, &subscribed(&l)).unwrap();
-        let prompts: Vec<String> = f.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps")).collect();
+        let prompts: Vec<String> = f
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt ps"))
+            .collect();
         assert_eq!(prompts.len(), 1, "{prompts:#?}");
-        assert!(prompts[0].contains("cook-p1: T-1 x (done)") && prompts[0].contains("cook-p2: T-2 x (failed)"), "{}", prompts[0]);
-        assert!(prompts[0].contains("herdr agent read <pane>"), "{}", prompts[0]);
+        assert!(
+            prompts[0].contains("cook-p1: T-1 x (done)")
+                && prompts[0].contains("cook-p2: T-2 x (failed)"),
+            "{}",
+            prompts[0]
+        );
+        assert!(
+            prompts[0].contains("herdr agent read <pane>"),
+            "{}",
+            prompts[0]
+        );
     }
 
     #[test]
@@ -1991,16 +2473,25 @@ mod tests {
         l.finish_task(cook, "done", None, None, "—").unwrap();
         let sched = add(&l, Role::Cook, "t", "p2");
         l.set_agent_job(sched, "sentry-sweep").unwrap();
-        l.create_task("t", "sentry-sweep", "scheduled", sched).unwrap();
+        l.create_task("t", "sentry-sweep", "scheduled", sched)
+            .unwrap();
         l.finish_task(sched, "done", None, None, "—").unwrap();
         tick(&f, &l, &subscribed(&l)).unwrap();
         assert_eq!(f.count("agent_prompt"), 0, "no sous yet: {:#?}", f.calls());
         f.add_pane("ps", "w1", AgentStatus::Idle);
         add(&l, Role::Sous, "t", "ps");
         tick(&f, &l, &subscribed(&l)).unwrap();
-        let prompts: Vec<String> = f.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps")).collect();
+        let prompts: Vec<String> = f
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt ps"))
+            .collect();
         assert_eq!(prompts.len(), 1, "{prompts:#?}");
-        assert!(prompts[0].contains("cook-p1: T-1") && !prompts[0].contains("sweep"), "{}", prompts[0]);
+        assert!(
+            prompts[0].contains("cook-p1: T-1") && !prompts[0].contains("sweep"),
+            "{}",
+            prompts[0]
+        );
     }
 
     #[test]
@@ -2013,11 +2504,20 @@ mod tests {
         l.create_task("t", "T-1", "one", cook).unwrap();
         l.add_assignment("t", "T-2", "human").unwrap();
         assert!(l.reserve_assignment("t", "T-2", "human", cook).unwrap());
-        l.add_handoff("t", cook, "T-2", "two", "brief.md", "sous t").unwrap();
+        l.add_handoff("t", cook, "T-2", "two", "brief.md", "sous t")
+            .unwrap();
         reconcile(&f, &l).unwrap();
         assert!(l.queued_handoff(cook).unwrap().is_none());
-        assert!(l.has_assignment("t", "T-2", "human").unwrap(), "assignment back");
-        assert_eq!(f.count("agent_prompt ps cook-gone closed before taking T-2"), 1, "{:#?}", f.calls());
+        assert!(
+            l.has_assignment("t", "T-2", "human").unwrap(),
+            "assignment back"
+        );
+        assert_eq!(
+            f.count("agent_prompt ps cook-gone closed before taking T-2"),
+            1,
+            "{:#?}",
+            f.calls()
+        );
     }
 
     #[test]
@@ -2036,7 +2536,11 @@ mod tests {
         })
         .unwrap();
         let prev = reconcile(&f, &l).unwrap();
-        assert_eq!(l.live_agents().unwrap().len(), 2, "commis survives reconcile");
+        assert_eq!(
+            l.live_agents().unwrap().len(),
+            2,
+            "commis survives reconcile"
+        );
         let mut panes: Vec<String> = prev.keys().cloned().collect();
         panes.sort();
         assert_eq!(panes, vec!["p1".to_string()]);
@@ -2049,12 +2553,25 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         f.event_delay.set(Some(Duration::from_millis(5)));
-        f.event_batches.borrow_mut().push_back((0..40).map(|_| Ok(Event::Other)).collect());
+        f.event_batches
+            .borrow_mut()
+            .push_back((0..40).map(|_| Ok(Event::Other)).collect());
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Cook, "t", "p1");
         let dir = tempfile::tempdir().unwrap();
-        let opts = BusOpts { tick: Duration::from_millis(20), max_cycles: Some(1), ..quick() };
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
+        let opts = BusOpts {
+            tick: Duration::from_millis(20),
+            max_cycles: Some(1),
+            ..quick()
+        };
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
         // One snapshot from the reconcile; the rest from ticks during the ~200 ms stream.
         assert!(f.count("snapshot") >= 4, "{:#?}", f.calls());
     }
@@ -2066,7 +2583,9 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         f.event_delay.set(Some(Duration::from_millis(5)));
-        f.event_batches.borrow_mut().push_back((0..60).map(|_| Ok(Event::Other)).collect());
+        f.event_batches
+            .borrow_mut()
+            .push_back((0..60).map(|_| Ok(Event::Other)).collect());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite");
         let l = Ledger::open_with_timeout(&path, Duration::from_millis(20)).unwrap();
@@ -2081,8 +2600,18 @@ mod tests {
                 c.execute_batch("COMMIT").unwrap();
             })
         };
-        let opts = BusOpts { tick: Duration::from_millis(20), max_cycles: Some(1), ..quick() };
-        let r = run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts);
+        let opts = BusOpts {
+            tick: Duration::from_millis(20),
+            max_cycles: Some(1),
+            ..quick()
+        };
+        let r = run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        );
         holder.join().unwrap();
         assert!(r.is_ok(), "{r:?}");
         // Ticks went on after the lock was released (one snapshot is the reconcile's).
@@ -2096,14 +2625,29 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         f.event_delay.set(Some(Duration::from_millis(10)));
-        let mut evs = vec![Ok(Event::StatusChanged { pane_id: "p1".into(), status: AgentStatus::Idle })];
+        let mut evs = vec![Ok(Event::StatusChanged {
+            pane_id: "p1".into(),
+            status: AgentStatus::Idle,
+        })];
         evs.extend((0..20).map(|_| Ok(Event::Other)));
         f.event_batches.borrow_mut().push_back(evs);
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Cook, "t", "p1");
         let dir = tempfile::tempdir().unwrap();
-        let opts = BusOpts { tick: Duration::from_secs(60), settle: Duration::from_millis(20), max_cycles: Some(1), ..quick() };
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
+        let opts = BusOpts {
+            tick: Duration::from_secs(60),
+            settle: Duration::from_millis(20),
+            max_cycles: Some(1),
+            ..quick()
+        };
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
         // One snapshot from the reconcile, one from the early tick (the next is a minute off).
         assert_eq!(f.count("snapshot"), 2, "{:#?}", f.calls());
     }
@@ -2114,15 +2658,26 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Working);
         f.event_delay.set(Some(Duration::from_millis(20)));
-        f.event_batches.borrow_mut().push_back((0..20).map(|_| Ok(Event::Other)).collect());
+        f.event_batches
+            .borrow_mut()
+            .push_back((0..20).map(|_| Ok(Event::Other)).collect());
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Cook, "t", "p1");
         let dir = tempfile::tempdir().unwrap();
         let lock = dir.path().join("bus.lock");
         wake(dir.path());
-        let opts = BusOpts { tick: Duration::from_secs(60), max_cycles: Some(1), ..quick() };
+        let opts = BusOpts {
+            tick: Duration::from_secs(60),
+            max_cycles: Some(1),
+            ..quick()
+        };
         run(&f, &l, &lock, &AtomicBool::new(false), &opts).unwrap();
-        assert_eq!(f.count("snapshot"), 2, "the reconcile and one early tick: {:#?}", f.calls());
+        assert_eq!(
+            f.count("snapshot"),
+            2,
+            "the reconcile and one early tick: {:#?}",
+            f.calls()
+        );
         assert!(!wake_path(dir.path()).exists(), "taken");
     }
 
@@ -2131,14 +2686,29 @@ mod tests {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Idle);
         f.event_delay.set(Some(Duration::from_millis(10)));
-        let mut evs = vec![Ok(Event::StatusChanged { pane_id: "p1".into(), status: AgentStatus::Working })];
+        let mut evs = vec![Ok(Event::StatusChanged {
+            pane_id: "p1".into(),
+            status: AgentStatus::Working,
+        })];
         evs.extend((0..10).map(|_| Ok(Event::Other)));
         f.event_batches.borrow_mut().push_back(evs);
         let l = Ledger::open_memory().unwrap();
         add(&l, Role::Cook, "t", "p1");
         let dir = tempfile::tempdir().unwrap();
-        let opts = BusOpts { tick: Duration::from_secs(60), settle: Duration::from_millis(20), max_cycles: Some(1), ..quick() };
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
+        let opts = BusOpts {
+            tick: Duration::from_secs(60),
+            settle: Duration::from_millis(20),
+            max_cycles: Some(1),
+            ..quick()
+        };
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
         assert_eq!(f.count("snapshot"), 1, "{:#?}", f.calls());
     }
 
@@ -2152,11 +2722,29 @@ mod tests {
         let home = dir.path().join("broken-home");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(home.join("kitchen.toml"), "[[tenant").unwrap();
-        let opts = BusOpts { tick: Duration::from_millis(5), max_cycles: Some(1), home: Some(home), ..quick() };
+        let opts = BusOpts {
+            tick: Duration::from_millis(5),
+            max_cycles: Some(1),
+            home: Some(home),
+            ..quick()
+        };
         f.event_delay.set(Some(Duration::from_millis(5)));
-        f.event_batches.borrow_mut().push_back((0..10).map(|_| Ok(Event::Other)).collect());
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
-        assert!(f.count("snapshot") >= 2, "the bus kept ticking: {:#?}", f.calls());
+        f.event_batches
+            .borrow_mut()
+            .push_back((0..10).map(|_| Ok(Event::Other)).collect());
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
+        assert!(
+            f.count("snapshot") >= 2,
+            "the bus kept ticking: {:#?}",
+            f.calls()
+        );
     }
 
     #[test]
@@ -2181,11 +2769,28 @@ mod tests {
             home.display().to_string()
         );
         std::fs::write(home.join("kitchen.toml"), toml).unwrap();
-        let opts = BusOpts { tick: Duration::from_millis(5), max_cycles: Some(2), home: Some(home), ..quick() };
+        let opts = BusOpts {
+            tick: Duration::from_millis(5),
+            max_cycles: Some(2),
+            home: Some(home),
+            ..quick()
+        };
         f.event_delay.set(Some(Duration::from_millis(5)));
-        f.event_batches.borrow_mut().push_back((0..10).map(|_| Ok(Event::Other)).collect());
-        run(&f, &l, &dir.path().join("bus.lock"), &AtomicBool::new(false), &opts).unwrap();
-        let s = l.subtask_list("t", "HRB-1").unwrap().expect("the poller ran");
+        f.event_batches
+            .borrow_mut()
+            .push_back((0..10).map(|_| Ok(Event::Other)).collect());
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
+        let s = l
+            .subtask_list("t", "HRB-1")
+            .unwrap()
+            .expect("the poller ran");
         assert!(s.error.is_some(), "{s:?}");
     }
 

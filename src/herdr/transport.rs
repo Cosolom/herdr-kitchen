@@ -23,7 +23,10 @@ pub struct HerdrError {
 #[cfg(windows)]
 pub fn connect(socket: &Path) -> std::io::Result<Box<dyn Conn>> {
     let pipe = format!(r"\\.\pipe\{}", socket.display());
-    let f = std::fs::OpenOptions::new().read(true).write(true).open(pipe)?;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(pipe)?;
     Ok(Box::new(f))
 }
 
@@ -52,8 +55,16 @@ pub fn decode_response(line: &str) -> anyhow::Result<Value> {
     let v: Value = serde_json::from_str(line.trim())?;
     if let Some(err) = v.get("error") {
         anyhow::bail!(HerdrError {
-            code: err.get("code").and_then(Value::as_str).unwrap_or("unknown").into(),
-            message: err.get("message").and_then(Value::as_str).unwrap_or("").into(),
+            code: err
+                .get("code")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .into(),
+            message: err
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
         });
     }
     Ok(v.get("result").cloned().unwrap_or(Value::Null))
@@ -122,7 +133,10 @@ mod tests {
         }
     }
     fn duplex(resp: &str) -> Duplex {
-        Duplex { input: Cursor::new(format!("{resp}\n").into_bytes()), output: vec![] }
+        Duplex {
+            input: Cursor::new(format!("{resp}\n").into_bytes()),
+            output: vec![],
+        }
     }
 
     #[test]
@@ -165,22 +179,39 @@ mod tests {
     #[test]
     fn read_times_out() {
         let t = std::time::Instant::now();
-        let e = call_timeout(Box::new(Hung), "session.snapshot", json!({}), std::time::Duration::from_millis(200))
-            .unwrap_err();
-        assert!(e.to_string().contains("did not answer session.snapshot"), "{e}");
+        let e = call_timeout(
+            Box::new(Hung),
+            "session.snapshot",
+            json!({}),
+            std::time::Duration::from_millis(200),
+        )
+        .unwrap_err();
+        assert!(
+            e.to_string().contains("did not answer session.snapshot"),
+            "{e}"
+        );
         assert!(t.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]
     fn timed_call_roundtrip() {
         let d = duplex(r#"{"id":"x","result":{"type":"pong"}}"#);
-        let r = call_timeout(Box::new(d), "ping", json!({}), std::time::Duration::from_secs(2)).unwrap();
+        let r = call_timeout(
+            Box::new(d),
+            "ping",
+            json!({}),
+            std::time::Duration::from_secs(2),
+        )
+        .unwrap();
         assert_eq!(r, json!({"type":"pong"}));
     }
 
     #[test]
     fn call_eof_is_error() {
-        let mut d = Duplex { input: Cursor::new(vec![]), output: vec![] };
+        let mut d = Duplex {
+            input: Cursor::new(vec![]),
+            output: vec![],
+        };
         assert!(call(&mut d, "ping", json!({})).is_err());
     }
 }

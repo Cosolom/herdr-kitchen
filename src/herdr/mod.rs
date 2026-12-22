@@ -118,10 +118,20 @@ impl Snapshot {
 /// A pushed subscription event, reduced to what kitchen reacts to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    StatusChanged { pane_id: String, status: AgentStatus },
-    PaneCreated { pane_id: String, workspace_id: String },
-    PaneClosed { pane_id: String },
-    PaneExited { pane_id: String },
+    StatusChanged {
+        pane_id: String,
+        status: AgentStatus,
+    },
+    PaneCreated {
+        pane_id: String,
+        workspace_id: String,
+    },
+    PaneClosed {
+        pane_id: String,
+    },
+    PaneExited {
+        pane_id: String,
+    },
     /// The server dropped events for this subscriber; resync from a snapshot.
     Lost,
     Other,
@@ -199,9 +209,16 @@ pub fn parse_event_line(line: &str) -> anyhow::Result<Event> {
             return Ok(Event::Lost);
         }
         let message = err.get("message").and_then(Value::as_str).unwrap_or("");
-        anyhow::bail!(transport::HerdrError { code: code.into(), message: message.into() });
+        anyhow::bail!(transport::HerdrError {
+            code: code.into(),
+            message: message.into()
+        });
     }
-    let name = v.get("event").and_then(Value::as_str).unwrap_or("").replace('.', "_");
+    let name = v
+        .get("event")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .replace('.', "_");
     let data = v.get("data").cloned().unwrap_or(Value::Null);
     let pane_id = |d: &Value| -> String {
         d.get("pane_id")
@@ -227,8 +244,12 @@ pub fn parse_event_line(line: &str) -> anyhow::Result<Event> {
                     .to_string(),
             }
         }
-        "pane_closed" => Event::PaneClosed { pane_id: pane_id(&data) },
-        "pane_exited" => Event::PaneExited { pane_id: pane_id(&data) },
+        "pane_closed" => Event::PaneClosed {
+            pane_id: pane_id(&data),
+        },
+        "pane_exited" => Event::PaneExited {
+            pane_id: pane_id(&data),
+        },
         _ => Event::Other,
     })
 }
@@ -259,7 +280,10 @@ pub fn wait_agent_ready(
         {
             last = Some(p.agent_status);
             if p.agent.is_some()
-                && matches!(p.agent_status, AgentStatus::Idle | AgentStatus::Blocked | AgentStatus::Done)
+                && matches!(
+                    p.agent_status,
+                    AgentStatus::Idle | AgentStatus::Blocked | AgentStatus::Done
+                )
             {
                 return Ok(p.agent_status);
             }
@@ -300,12 +324,20 @@ mod tests {
         let f = fake::FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Idle);
         let ms = std::time::Duration::from_millis;
-        assert_eq!(wait_agent_ready(&f, "p1", ms(50), ms(1)).unwrap(), AgentStatus::Idle);
+        assert_eq!(
+            wait_agent_ready(&f, "p1", ms(50), ms(1)).unwrap(),
+            AgentStatus::Idle
+        );
         // After a finished turn Herdr reports `done`; the agent is ready for input.
         f.set_status("p1", AgentStatus::Done);
-        assert_eq!(wait_agent_ready(&f, "p1", ms(50), ms(1)).unwrap(), AgentStatus::Done);
+        assert_eq!(
+            wait_agent_ready(&f, "p1", ms(50), ms(1)).unwrap(),
+            AgentStatus::Done
+        );
         f.set_status("p1", AgentStatus::Working);
-        let e = wait_agent_ready(&f, "p1", ms(20), ms(1)).unwrap_err().to_string();
+        let e = wait_agent_ready(&f, "p1", ms(20), ms(1))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("not ready"), "{e}");
         f.set_agent("p1", None);
         f.set_status("p1", AgentStatus::Idle);
@@ -315,11 +347,16 @@ mod tests {
 
     #[test]
     fn parses_status_changed_event() {
-        let ev = parse_event_line(include_str!("../../tests/fixtures/event_status_changed.json"))
-            .unwrap();
+        let ev = parse_event_line(include_str!(
+            "../../tests/fixtures/event_status_changed.json"
+        ))
+        .unwrap();
         assert_eq!(
             ev,
-            Event::StatusChanged { pane_id: "w2:p1".into(), status: AgentStatus::Blocked }
+            Event::StatusChanged {
+                pane_id: "w2:p1".into(),
+                status: AgentStatus::Blocked
+            }
         );
     }
 
@@ -329,7 +366,10 @@ mod tests {
             parse_event_line(include_str!("../../tests/fixtures/event_pane_created.json")).unwrap();
         assert_eq!(
             ev,
-            Event::PaneCreated { pane_id: "w2:p1".into(), workspace_id: "w2".into() }
+            Event::PaneCreated {
+                pane_id: "w2:p1".into(),
+                workspace_id: "w2".into()
+            }
         );
     }
 
@@ -341,7 +381,9 @@ mod tests {
             );
             assert_eq!(
                 parse_event_line(&line).unwrap(),
-                Event::PaneClosed { pane_id: "w1:p9".into() }
+                Event::PaneClosed {
+                    pane_id: "w1:p9".into()
+                }
             );
         }
     }
@@ -378,17 +420,19 @@ mod tests {
             p.agent_session.as_ref().unwrap().value,
             "00000000-0000-0000-0000-000000000001"
         );
-        assert_eq!(s.pane("w1:p4R").unwrap().title.as_deref(), Some("kitchen bus"));
+        assert_eq!(
+            s.pane("w1:p4R").unwrap().title.as_deref(),
+            Some("kitchen bus")
+        );
         assert_eq!(s.workspace_by_label("example").unwrap().workspace_id, "w1");
         assert_eq!(s.tabs.len(), 2);
     }
 
     #[test]
     fn unknown_status_string_is_unknown() {
-        let p: PaneInfo = serde_json::from_str(
-            r#"{"pane_id":"a","workspace_id":"w","agent_status":"sleeping"}"#,
-        )
-        .unwrap();
+        let p: PaneInfo =
+            serde_json::from_str(r#"{"pane_id":"a","workspace_id":"w","agent_status":"sleeping"}"#)
+                .unwrap();
         assert_eq!(p.agent_status, AgentStatus::Unknown);
     }
 }

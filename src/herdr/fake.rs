@@ -7,7 +7,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 
-use super::{AgentSession, AgentStatus, Event, HerdrApi, PaneInfo, PaneMeta, Snapshot, TabInfo, WorkspaceInfo};
+use super::{
+    AgentSession, AgentStatus, Event, HerdrApi, PaneInfo, PaneMeta, Snapshot, TabInfo,
+    WorkspaceInfo,
+};
 
 #[derive(Default)]
 pub struct FakeHerdr {
@@ -52,7 +55,11 @@ impl FakeHerdr {
     }
 
     pub fn count(&self, prefix: &str) -> usize {
-        self.calls.borrow().iter().filter(|c| c.starts_with(prefix)).count()
+        self.calls
+            .borrow()
+            .iter()
+            .filter(|c| c.starts_with(prefix))
+            .count()
     }
 
     pub fn add_workspace(&self, id: &str, label: &str) {
@@ -78,14 +85,24 @@ impl FakeHerdr {
     }
 
     pub fn set_status(&self, pane_id: &str, status: AgentStatus) {
-        if let Some(p) = self.snapshot.borrow_mut().panes.iter_mut().find(|p| p.pane_id == pane_id)
+        if let Some(p) = self
+            .snapshot
+            .borrow_mut()
+            .panes
+            .iter_mut()
+            .find(|p| p.pane_id == pane_id)
         {
             p.agent_status = status;
         }
     }
 
     pub fn set_agent(&self, pane_id: &str, agent: Option<&str>) {
-        if let Some(p) = self.snapshot.borrow_mut().panes.iter_mut().find(|p| p.pane_id == pane_id)
+        if let Some(p) = self
+            .snapshot
+            .borrow_mut()
+            .panes
+            .iter_mut()
+            .find(|p| p.pane_id == pane_id)
         {
             p.agent = agent.map(String::from);
         }
@@ -93,10 +110,18 @@ impl FakeHerdr {
 
     /// The Claude session Herdr reports for the pane.
     pub fn set_session(&self, pane_id: &str, kind: &str, value: &str) {
-        if let Some(p) = self.snapshot.borrow_mut().panes.iter_mut().find(|p| p.pane_id == pane_id)
+        if let Some(p) = self
+            .snapshot
+            .borrow_mut()
+            .panes
+            .iter_mut()
+            .find(|p| p.pane_id == pane_id)
         {
-            p.agent_session =
-                Some(AgentSession { source: "claude".into(), kind: kind.into(), value: value.into() });
+            p.agent_session = Some(AgentSession {
+                source: "claude".into(),
+                kind: kind.into(),
+                value: value.into(),
+            });
         }
     }
 
@@ -104,11 +129,17 @@ impl FakeHerdr {
     pub fn set_completion(&self, pane_id: &str, seq: u64) {
         let mut s = self.snapshot.borrow_mut();
         s.agents.retain(|a| a.pane_id != pane_id);
-        s.agents.push(super::AgentInfo { pane_id: pane_id.into(), completion_seq: Some(seq) });
+        s.agents.push(super::AgentInfo {
+            pane_id: pane_id.into(),
+            completion_seq: Some(seq),
+        });
     }
 
     pub fn remove_pane(&self, pane_id: &str) {
-        self.snapshot.borrow_mut().panes.retain(|p| p.pane_id != pane_id);
+        self.snapshot
+            .borrow_mut()
+            .panes
+            .retain(|p| p.pane_id != pane_id);
     }
 
     fn id(&self, prefix: &str) -> String {
@@ -144,7 +175,10 @@ impl HerdrApi for FakeHerdr {
         env: &BTreeMap<String, String>,
     ) -> anyhow::Result<String> {
         let keys: Vec<&str> = env.keys().map(String::as_str).collect();
-        self.log(format!("tab_create {workspace_id} {label} env={}", keys.join(",")));
+        self.log(format!(
+            "tab_create {workspace_id} {label} env={}",
+            keys.join(",")
+        ));
         self.check("tab_create")?;
         let pane = self.id("fp");
         self.add_pane(&pane, workspace_id, AgentStatus::Unknown);
@@ -171,7 +205,11 @@ impl HerdrApi for FakeHerdr {
     fn send_keys(&self, pane_id: &str, keys: &[&str]) -> anyhow::Result<()> {
         self.log(format!("send_keys {pane_id} {}", keys.join(" ")));
         for k in keys {
-            if let Some(s) = self.after_keys.borrow().get(&(pane_id.to_string(), k.to_string())) {
+            if let Some(s) = self
+                .after_keys
+                .borrow()
+                .get(&(pane_id.to_string(), k.to_string()))
+            {
                 self.screens.borrow_mut().insert(pane_id.into(), s.clone());
             }
         }
@@ -180,7 +218,12 @@ impl HerdrApi for FakeHerdr {
 
     fn read_visible(&self, pane_id: &str, _lines: u32) -> anyhow::Result<String> {
         self.log(format!("read_visible {pane_id}"));
-        Ok(self.screens.borrow().get(pane_id).cloned().unwrap_or_default())
+        Ok(self
+            .screens
+            .borrow()
+            .get(pane_id)
+            .cloned()
+            .unwrap_or_default())
     }
 
     fn report_metadata(&self, meta: &PaneMeta) -> anyhow::Result<()> {
@@ -189,8 +232,11 @@ impl HerdrApi for FakeHerdr {
             .iter()
             .map(|(k, v)| format!("{k}={}", v.as_deref().unwrap_or("-")))
             .collect();
-        let labels: Vec<String> =
-            meta.state_labels.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+        let labels: Vec<String> = meta
+            .state_labels
+            .iter()
+            .map(|(k, v)| format!("{k}:{v}"))
+            .collect();
         self.log(format!(
             "report_metadata {} title={} labels=[{}] {}",
             meta.pane_id,
@@ -216,7 +262,10 @@ impl HerdrApi for FakeHerdr {
             resume.map(|r| r.join(" ")).unwrap_or_else(|| "-".into())
         ));
         // As Herdr's `PaneAgentState`: `done` is its own reading, never a reported state.
-        anyhow::ensure!(state != AgentStatus::Done, "invalid_params: unknown variant `done`");
+        anyhow::ensure!(
+            state != AgentStatus::Done,
+            "invalid_params: unknown variant `done`"
+        );
         self.check("report_agent")
     }
 
@@ -229,8 +278,15 @@ impl HerdrApi for FakeHerdr {
         self.log(format!("agent_prompt {pane_id} {text}"));
         self.check("agent_prompt")?;
         // As Herdr does: no prompt into a pane that waits on a dialog.
-        if self.snapshot.borrow().pane(pane_id).is_some_and(|p| p.agent_status == AgentStatus::Blocked) {
-            anyhow::bail!("agent_blocked: agent {pane_id} is blocked and requires interactive input");
+        if self
+            .snapshot
+            .borrow()
+            .pane(pane_id)
+            .is_some_and(|p| p.agent_status == AgentStatus::Blocked)
+        {
+            anyhow::bail!(
+                "agent_blocked: agent {pane_id} is blocked and requires interactive input"
+            );
         }
         Ok(())
     }
@@ -257,7 +313,13 @@ impl HerdrApi for FakeHerdr {
     fn tab_rename(&self, tab_id: &str, label: &str) -> anyhow::Result<()> {
         self.log(format!("tab_rename {tab_id} {label}"));
         self.check("tab_rename")?;
-        if let Some(t) = self.snapshot.borrow_mut().tabs.iter_mut().find(|t| t.tab_id == tab_id) {
+        if let Some(t) = self
+            .snapshot
+            .borrow_mut()
+            .tabs
+            .iter_mut()
+            .find(|t| t.tab_id == tab_id)
+        {
             t.label = label.into();
         }
         Ok(())
@@ -275,7 +337,10 @@ impl HerdrApi for FakeHerdr {
     fn close_pane(&self, pane_id: &str) -> anyhow::Result<()> {
         self.log(format!("close_pane {pane_id}"));
         self.check("close_pane")?;
-        self.snapshot.borrow_mut().panes.retain(|p| p.pane_id != pane_id);
+        self.snapshot
+            .borrow_mut()
+            .panes
+            .retain(|p| p.pane_id != pane_id);
         Ok(())
     }
 

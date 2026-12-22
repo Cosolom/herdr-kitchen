@@ -40,12 +40,16 @@ fn lab_pane(api: &HerdrClient) -> String {
     let snap = api.snapshot().unwrap();
     let ws = match snap.workspace_by_label("lab-probe") {
         Some(w) => w.workspace_id.clone(),
-        None => api.workspace_create("lab-probe", &std::env::temp_dir()).unwrap(),
+        None => api
+            .workspace_create("lab-probe", &std::env::temp_dir())
+            .unwrap(),
     };
     let snap = api.snapshot().unwrap();
     match snap.panes.iter().find(|p| p.workspace_id == ws) {
         Some(p) => p.pane_id.clone(),
-        None => api.tab_create(&ws, "probe", &std::env::temp_dir(), &Default::default()).unwrap(),
+        None => api
+            .tab_create(&ws, "probe", &std::env::temp_dir(), &Default::default())
+            .unwrap(),
     }
 }
 
@@ -56,16 +60,38 @@ fn lab_subscribe_sees_status_change() {
     let api = lab();
     let pane = lab_pane(&api);
     let mut events = api.subscribe(std::slice::from_ref(&pane)).unwrap();
-    herdr(&["pane", "report-agent", &pane, "--source", "lab-probe", "--agent", "probe", "--state", "blocked"]);
+    herdr(&[
+        "pane",
+        "report-agent",
+        &pane,
+        "--source",
+        "lab-probe",
+        "--agent",
+        "probe",
+        "--state",
+        "blocked",
+    ]);
     let mut seen = false;
     for ev in events.by_ref().take(5) {
-        if let Ok(Event::StatusChanged { pane_id, status: AgentStatus::Blocked }) = ev {
+        if let Ok(Event::StatusChanged {
+            pane_id,
+            status: AgentStatus::Blocked,
+        }) = ev
+        {
             assert_eq!(pane_id, pane);
             seen = true;
             break;
         }
     }
-    herdr(&["pane", "release-agent", &pane, "--source", "lab-probe", "--agent", "probe"]);
+    herdr(&[
+        "pane",
+        "release-agent",
+        &pane,
+        "--source",
+        "lab-probe",
+        "--agent",
+        "probe",
+    ]);
     assert!(seen, "expected a blocked StatusChanged event");
 }
 
@@ -98,7 +124,13 @@ fn lab_claude_with(
     use kitchen::herdr::AgentStatus;
     std::fs::create_dir_all(cwd).unwrap();
     lab_pane(api); // ensures the workspace
-    let ws = api.snapshot().unwrap().workspace_by_label("lab-probe").unwrap().workspace_id.clone();
+    let ws = api
+        .snapshot()
+        .unwrap()
+        .workspace_by_label("lab-probe")
+        .unwrap()
+        .workspace_id
+        .clone();
     let pane = api.tab_create(&ws, "lab-cook", cwd, env).unwrap();
     api.send_text(&pane, cmd).unwrap();
     api.send_keys(&pane, &["enter"]).unwrap();
@@ -151,7 +183,10 @@ fn lab_bus_sees_block() {
         std::thread::spawn(move || {
             let api = HerdrClient::from_env().unwrap();
             let ledger = Ledger::open(&db).unwrap();
-            let opts = kitchen::bus::BusOpts { tick: Duration::from_secs(1), ..Default::default() };
+            let opts = kitchen::bus::BusOpts {
+                tick: Duration::from_secs(1),
+                ..Default::default()
+            };
             kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
         })
     };
@@ -166,7 +201,11 @@ fn lab_bus_sees_block() {
         if let Some(q) = ledger.open_questions().unwrap().into_iter().next() {
             break q;
         }
-        assert!(Instant::now() < deadline, "no question filed: {}", api.read_visible(&pane, 30).unwrap_or_default());
+        assert!(
+            Instant::now() < deadline,
+            "no question filed: {}",
+            api.read_visible(&pane, 30).unwrap_or_default()
+        );
         std::thread::sleep(Duration::from_millis(300));
     };
     assert_eq!(q.kind, QKind::Dialog);
@@ -174,8 +213,13 @@ fn lab_bus_sees_block() {
 
     api.send_keys(&pane, &["1"]).unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !ledger.open_questions().unwrap().is_empty() || ledger.has_open_question(q.agent_id).unwrap() {
-        assert!(Instant::now() < deadline, "question not closed after answer");
+    while !ledger.open_questions().unwrap().is_empty()
+        || ledger.has_open_question(q.agent_id).unwrap()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "question not closed after answer"
+        );
         std::thread::sleep(Duration::from_millis(300));
     }
 
@@ -229,7 +273,9 @@ fn lab_text_answer_and_a_draft_in_the_field() {
         }
     };
     let (s, d) = screen_dialog(&|d| d.type_option == Some(3) && !d.editing);
-    let q = ledger.open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s))).unwrap();
+    let q = ledger
+        .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
+        .unwrap();
     let text = "надо исследовать почему на проде dev пакеты и разобраться. такого по хорошему быть не должно";
     let out = answer(&ctx(&api, &ledger, &cfg, None), q, Reply::Text(text.into())).unwrap();
     assert!(out.contains("asks next"), "{out} (first tab: {})", d.title);
@@ -243,11 +289,16 @@ fn lab_text_answer_and_a_draft_in_the_field() {
     for q in ledger.open_questions().unwrap() {
         ledger.mark_answered(q.id, "lab").unwrap();
     }
-    let q = ledger.open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s))).unwrap();
+    let q = ledger
+        .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
+        .unwrap();
     let out = answer(&ctx(&api, &ledger, &cfg, None), q, Reply::Option(1)).unwrap();
     assert!(out.contains("asks next"), "{out}");
     let (_, d) = screen_dialog(&|d| d.title == "Submit answers?");
-    assert!(d.body.contains(text) && d.body.lines().count() >= 2, "{d:?}");
+    assert!(
+        d.body.contains(text) && d.body.lines().count() >= 2,
+        "{d:?}"
+    );
     api.close_tab(&tab).unwrap();
 }
 /// A session started with `--name` is named in its transcript; `/rename` typed through
@@ -257,14 +308,27 @@ fn lab_text_answer_and_a_draft_in_the_field() {
 fn lab_rename_a_resting_session() {
     use std::time::{Duration, Instant};
     let api = lab();
-    let (pane, tab) = lab_claude_with(&api, &lab_cwd(), &Default::default(), "claude --model haiku --name 'lab one@lab'");
-    api.agent_prompt(&pane, "Reply with the single word ok.").unwrap();
+    let (pane, tab) = lab_claude_with(
+        &api,
+        &lab_cwd(),
+        &Default::default(),
+        "claude --model haiku --name 'lab one@lab'",
+    );
+    api.agent_prompt(&pane, "Reply with the single word ok.")
+        .unwrap();
     let title_is = |want: &str| {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            let session = api.snapshot().unwrap().pane(&pane).and_then(|p| p.agent_session.clone()).map(|s| s.value);
+            let session = api
+                .snapshot()
+                .unwrap()
+                .pane(&pane)
+                .and_then(|p| p.agent_session.clone())
+                .map(|s| s.value);
             let title = session
-                .and_then(|s| kitchen::transcript::find(&s, &kitchen::transcript::default_projects_dir()))
+                .and_then(|s| {
+                    kitchen::transcript::find(&s, &kitchen::transcript::default_projects_dir())
+                })
                 .and_then(|f| kitchen::transcript::usage_of_file(&f))
                 .and_then(|u| u.title);
             if title.as_deref() == Some(want) {
@@ -275,7 +339,13 @@ fn lab_rename_a_resting_session() {
         }
     };
     title_is("lab one@lab");
-    kitchen::herdr::wait_agent_ready(&api, &pane, Duration::from_secs(60), Duration::from_millis(500)).unwrap();
+    kitchen::herdr::wait_agent_ready(
+        &api,
+        &pane,
+        Duration::from_secs(60),
+        Duration::from_millis(500),
+    )
+    .unwrap();
     api.agent_prompt(&pane, "/rename lab two@lab").unwrap();
     title_is("lab two@lab");
     api.close_tab(&tab).unwrap();
@@ -290,9 +360,21 @@ fn lab_rename_a_resting_session() {
 fn lab_clear_reports_a_new_session() {
     use std::time::{Duration, Instant};
     let api = lab();
-    let (pane, tab) = lab_claude_with(&api, &lab_cwd(), &Default::default(), "claude --model haiku --name 'lab clear@lab'");
-    api.agent_prompt(&pane, "Reply with the single word ok.").unwrap();
-    let session = || api.snapshot().unwrap().pane(&pane).and_then(|p| p.agent_session.clone()).map(|s| s.value);
+    let (pane, tab) = lab_claude_with(
+        &api,
+        &lab_cwd(),
+        &Default::default(),
+        "claude --model haiku --name 'lab clear@lab'",
+    );
+    api.agent_prompt(&pane, "Reply with the single word ok.")
+        .unwrap();
+    let session = || {
+        api.snapshot()
+            .unwrap()
+            .pane(&pane)
+            .and_then(|p| p.agent_session.clone())
+            .map(|s| s.value)
+    };
     let deadline = Instant::now() + Duration::from_secs(60);
     let first = loop {
         if let Some(s) = session() {
@@ -301,19 +383,35 @@ fn lab_clear_reports_a_new_session() {
         assert!(Instant::now() < deadline, "no session reported");
         std::thread::sleep(Duration::from_millis(500));
     };
-    kitchen::herdr::wait_agent_ready(&api, &pane, Duration::from_secs(60), Duration::from_millis(500)).unwrap();
+    kitchen::herdr::wait_agent_ready(
+        &api,
+        &pane,
+        Duration::from_secs(60),
+        Duration::from_millis(500),
+    )
+    .unwrap();
     api.agent_prompt(&pane, "/clear").unwrap();
     std::thread::sleep(kitchen::commands::agent::CLEAR_SETTLE);
-    kitchen::herdr::wait_agent_ready(&api, &pane, Duration::from_secs(30), Duration::from_millis(250)).unwrap();
+    kitchen::herdr::wait_agent_ready(
+        &api,
+        &pane,
+        Duration::from_secs(30),
+        Duration::from_millis(250),
+    )
+    .unwrap();
     // The skill's stand-in: a prompt right after the clear must land.
-    api.agent_prompt(&pane, "Reply with the single word two.").unwrap();
+    api.agent_prompt(&pane, "Reply with the single word two.")
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(60);
     let second = loop {
         match session() {
             Some(s) if s != first => break s,
             _ => {}
         }
-        assert!(Instant::now() < deadline, "session still {first} after /clear");
+        assert!(
+            Instant::now() < deadline,
+            "session still {first} after /clear"
+        );
         std::thread::sleep(Duration::from_millis(500));
     };
     let title = kitchen::transcript::find(&second, &kitchen::transcript::default_projects_dir())
@@ -330,14 +428,25 @@ fn lab_clear_reports_a_new_session() {
 fn lab_focus_plain_shell_pane() {
     let api = lab();
     let pane = lab_pane(&api);
-    let ws = api.snapshot().unwrap().pane(&pane).unwrap().workspace_id.clone();
-    let shell = api.tab_create(&ws, "run", &std::env::temp_dir(), &Default::default()).unwrap();
+    let ws = api
+        .snapshot()
+        .unwrap()
+        .pane(&pane)
+        .unwrap()
+        .workspace_id
+        .clone();
+    let shell = api
+        .tab_create(&ws, "run", &std::env::temp_dir(), &Default::default())
+        .unwrap();
     let res = api.focus_pane(&shell);
     let got = herdr(&["pane", "get", &shell]);
     let tab = api.snapshot().unwrap().pane(&shell).unwrap().tab_id.clone();
     api.close_tab(&tab).unwrap();
     res.unwrap();
-    assert!(got.contains("\"focused\": true") || got.contains("\"focused\":true"), "{got}");
+    assert!(
+        got.contains("\"focused\": true") || got.contains("\"focused\":true"),
+        "{got}"
+    );
 }
 
 #[test]
@@ -365,7 +474,10 @@ fn lab_cfg(home: &std::path::Path, root: &std::path::Path) -> kitchen::config::C
 fn home_env(cfg: &kitchen::config::Config) -> std::collections::BTreeMap<String, String> {
     std::collections::BTreeMap::from([
         ("KITCHEN_HOME".to_string(), cfg.home.display().to_string()),
-        ("KITCHEN_STATE_DIR".to_string(), cfg.home.join(".state").display().to_string()),
+        (
+            "KITCHEN_STATE_DIR".to_string(),
+            cfg.home.join(".state").display().to_string(),
+        ),
     ])
 }
 
@@ -414,11 +526,18 @@ fn lab_answer_through_tui_execute() {
         .unwrap();
     let stop = std::sync::Arc::new(AtomicBool::new(false));
     let bus = {
-        let (stop, db, lock) = (stop.clone(), db.clone(), cfg.home.join(".state").join("bus.lock"));
+        let (stop, db, lock) = (
+            stop.clone(),
+            db.clone(),
+            cfg.home.join(".state").join("bus.lock"),
+        );
         std::thread::spawn(move || {
             let api = HerdrClient::from_env().unwrap();
             let ledger = Ledger::open(&db).unwrap();
-            let opts = kitchen::bus::BusOpts { tick: Duration::from_secs(1), ..Default::default() };
+            let opts = kitchen::bus::BusOpts {
+                tick: Duration::from_secs(1),
+                ..Default::default()
+            };
             kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
         })
     };
@@ -432,18 +551,28 @@ fn lab_answer_through_tui_execute() {
         if let Some(q) = ledger.human_queue().unwrap().into_iter().next() {
             break q;
         }
-        assert!(Instant::now() < deadline, "no question filed: {}", api.read_visible(&pane, 30).unwrap_or_default());
+        assert!(
+            Instant::now() < deadline,
+            "no question filed: {}",
+            api.read_visible(&pane, 30).unwrap_or_default()
+        );
         std::thread::sleep(Duration::from_millis(300));
     };
     let out = kitchen::tui::runtime::execute(
         &ctx(&api, &ledger, &cfg, None),
-        &Act::Answer { qid: q.id, reply: kitchen::commands::answer::Reply::Option(2) },
+        &Act::Answer {
+            qid: q.id,
+            reply: kitchen::commands::answer::Reply::Option(2),
+        },
     )
     .unwrap();
     assert!(out.contains("answered"), "{out}");
     let deadline = Instant::now() + Duration::from_secs(20);
     while ledger.has_open_question(q.agent_id).unwrap() {
-        assert!(Instant::now() < deadline, "question not closed after the board's answer");
+        assert!(
+            Instant::now() < deadline,
+            "question not closed after the board's answer"
+        );
         std::thread::sleep(Duration::from_millis(300));
     }
     stop.store(true, Ordering::Relaxed);
@@ -465,11 +594,21 @@ fn lab_ask_round_trip() {
     let cfg = lab_cfg(&dir.path().join("home"), &lab_cwd());
     // The pane runs this build's `kitchen` against the throwaway home.
     let mut env = home_env(&cfg);
-    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_kitchen")).parent().unwrap().to_path_buf();
-    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())))
-        .unwrap();
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_kitchen"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
     env.insert("PATH".into(), path.to_string_lossy().into_owned());
-    let (pane, tab) = lab_claude_with(&api, &lab_cwd(), &env, "claude --model haiku --allowedTools \"Bash(kitchen:*)\"");
+    let (pane, tab) = lab_claude_with(
+        &api,
+        &lab_cwd(),
+        &env,
+        "claude --model haiku --allowedTools \"Bash(kitchen:*)\"",
+    );
     let db = cfg.home.join(".state").join("ledger.sqlite");
     let ledger = Ledger::open(&db).unwrap();
     let cook = ledger
@@ -483,11 +622,18 @@ fn lab_ask_round_trip() {
         .unwrap();
     let stop = std::sync::Arc::new(AtomicBool::new(false));
     let bus = {
-        let (stop, db, lock) = (stop.clone(), db.clone(), cfg.home.join(".state").join("bus.lock"));
+        let (stop, db, lock) = (
+            stop.clone(),
+            db.clone(),
+            cfg.home.join(".state").join("bus.lock"),
+        );
         std::thread::spawn(move || {
             let api = HerdrClient::from_env().unwrap();
             let ledger = Ledger::open(&db).unwrap();
-            let opts = kitchen::bus::BusOpts { tick: Duration::from_secs(1), ..Default::default() };
+            let opts = kitchen::bus::BusOpts {
+                tick: Duration::from_secs(1),
+                ..Default::default()
+            };
             kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
         })
     };
@@ -499,23 +645,44 @@ fn lab_ask_round_trip() {
     .unwrap();
     let deadline = Instant::now() + Duration::from_secs(120);
     let q = loop {
-        if let Some(q) = ledger.human_queue().unwrap().into_iter().find(|q| q.kind == QKind::Ask) {
+        if let Some(q) = ledger
+            .human_queue()
+            .unwrap()
+            .into_iter()
+            .find(|q| q.kind == QKind::Ask)
+        {
             break q;
         }
-        assert!(Instant::now() < deadline, "no ask filed: {}", api.read_visible(&pane, 30).unwrap_or_default());
+        assert!(
+            Instant::now() < deadline,
+            "no ask filed: {}",
+            api.read_visible(&pane, 30).unwrap_or_default()
+        );
         std::thread::sleep(Duration::from_millis(500));
     };
     assert_eq!((q.agent_id, q.text.as_str()), (cook, "Pick a color"));
-    let out = kitchen::commands::answer::answer(&ctx(&api, &ledger, &cfg, None), q.id, kitchen::commands::answer::Reply::Option(2))
-        .unwrap();
+    let out = kitchen::commands::answer::answer(
+        &ctx(&api, &ledger, &cfg, None),
+        q.id,
+        kitchen::commands::answer::Reply::Option(2),
+    )
+    .unwrap();
     assert!(out.contains("once it rests"), "{out}");
     let deadline = Instant::now() + Duration::from_secs(120);
     while ledger.question(q.id).unwrap().unwrap().status != QStatus::Closed {
-        assert!(Instant::now() < deadline, "answer not delivered: {:?}", ledger.question(q.id).unwrap());
+        assert!(
+            Instant::now() < deadline,
+            "answer not delivered: {:?}",
+            ledger.question(q.id).unwrap()
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
     let sent = ledger.prompts_to(cook).unwrap();
-    assert!(sent.iter().any(|(_, t)| t.starts_with(&format!("Answer to #{} (Pick a color): blue", q.id))), "{sent:?}");
+    assert!(
+        sent.iter()
+            .any(|(_, t)| t.starts_with(&format!("Answer to #{} (Pick a color): blue", q.id))),
+        "{sent:?}"
+    );
     stop.store(true, Ordering::Relaxed);
     bus.join().unwrap();
     api.close_tab(&tab).unwrap();
@@ -550,13 +717,28 @@ fn lab_plan_approve_two_of_three() {
     )
     .unwrap();
     let out = plan::submit(&ctx(&api, &ledger, &cfg, Some(&pane)), &file).unwrap();
-    let qid: i64 = out.trim_start_matches("plan #").split_whitespace().next().unwrap().parse().unwrap();
-    let out = plan::decide(&ctx(&api, &ledger, &cfg, None), qid, Decision::Approve(vec![1, 2])).unwrap();
-    assert!(out.contains("approved 2 of 3") && !out.contains("not delivered"), "{out}");
+    let qid: i64 = out
+        .trim_start_matches("plan #")
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let out = plan::decide(
+        &ctx(&api, &ledger, &cfg, None),
+        qid,
+        Decision::Approve(vec![1, 2]),
+    )
+    .unwrap();
+    assert!(
+        out.contains("approved 2 of 3") && !out.contains("not delivered"),
+        "{out}"
+    );
     let sous = ledger.agent(sous_id).unwrap().unwrap();
     let t = cfg.tenant("lab").unwrap();
     for (task, ok) in [("L-1", true), ("L-2", true), ("L-3", false)] {
-        let gate = kitchen::gates::check_spawn(&cfg, &ledger, t, Some(&sous), task, false, false, false);
+        let gate =
+            kitchen::gates::check_spawn(&cfg, &ledger, t, Some(&sous), task, false, false, false);
         assert_eq!(gate.is_ok(), ok, "{task}: {gate:?}");
     }
     api.close_tab(&tab).unwrap();
@@ -574,17 +756,44 @@ fn lab_commis_row_from_worktree_cook() {
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     let git = |args: &[&str], cwd: &std::path::Path| {
-        let ok = std::process::Command::new("git").args(args).current_dir(cwd).status().unwrap().success();
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .status()
+            .unwrap()
+            .success();
         assert!(ok, "git {args:?}");
     };
     git(&["init", "-q"], &repo);
     std::fs::write(repo.join("a.txt"), "hi").unwrap();
     git(&["add", "."], &repo);
-    git(&["-c", "user.email=lab@example.com", "-c", "user.name=lab", "commit", "-qm", "init"], &repo);
+    git(
+        &[
+            "-c",
+            "user.email=lab@example.com",
+            "-c",
+            "user.name=lab",
+            "commit",
+            "-qm",
+            "init",
+        ],
+        &repo,
+    );
     let cfg = lab_cfg(&dir.path().join("home"), &repo);
-    kitchen::commands::hooks::install(&repo, std::path::Path::new(env!("CARGO_BIN_EXE_kitchen"))).unwrap();
+    kitchen::commands::hooks::install(&repo, std::path::Path::new(env!("CARGO_BIN_EXE_kitchen")))
+        .unwrap();
     let wt = dir.path().join("wt");
-    git(&["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "lab-commis"], &repo);
+    git(
+        &[
+            "worktree",
+            "add",
+            "-q",
+            wt.to_str().unwrap(),
+            "-b",
+            "lab-commis",
+        ],
+        &repo,
+    );
     kitchen::commands::hooks::copy_local_settings(&repo, &wt).unwrap();
 
     let (pane, tab) = lab_claude_in(&api, &wt, &home_env(&cfg));
@@ -598,13 +807,19 @@ fn lab_commis_row_from_worktree_cook() {
             ..Default::default()
         })
         .unwrap();
-    api.agent_prompt(&pane, "Use the Task tool with the general-purpose subagent to list the files here, then stop.")
-        .unwrap();
+    api.agent_prompt(
+        &pane,
+        "Use the Task tool with the general-purpose subagent to list the files here, then stop.",
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(150);
     loop {
         let commis = ledger.commis_of_live_cooks().unwrap();
         let done = |c: &&kitchen::ledger::Agent| c.parent_id == Some(cook) && c.closed_at.is_some();
-        if commis.iter().any(|c| done(&c) && c.name == "general-purpose") {
+        if commis
+            .iter()
+            .any(|c| done(&c) && c.name == "general-purpose")
+        {
             // Claude Code's own helper agents (empty type) must not show up as commis.
             assert!(commis.iter().all(|c| !c.name.is_empty()), "{commis:?}");
             break;
@@ -648,11 +863,17 @@ fn lab_image_paste() {
               $b = New-Object System.Drawing.Bitmap 64,64; \
               $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Red); $g.Dispose(); \
               [System.Windows.Forms.Clipboard]::SetImage($b)";
-    let ok = std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", ps]).status().unwrap();
+    let ok = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", ps])
+        .status()
+        .unwrap();
     assert!(ok.success(), "clipboard");
     let c = ctx(&api, &ledger, &cfg, None);
     let img = kitchen::clipboard::save_image(&dir.path().join("images")).unwrap();
-    let text = format!("[image: {}] what color is this image? answer in one word, upper case", img.display());
+    let text = format!(
+        "[image: {}] what color is this image? answer in one word, upper case",
+        img.display()
+    );
     message(&c, cook, &text).unwrap();
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -715,16 +936,24 @@ fn lab_multi_select_answer() {
     // Checked by hand in Herdr before the answer.
     api.send_keys(&pane, &["2"]).unwrap();
     screen_until(&|s| matches!(parse(s), Parsed::Dialog(d) if d.checked == vec![2]));
-    let q = ledger.open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s))).unwrap();
+    let q = ledger
+        .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
+        .unwrap();
     assert_eq!(ledger.question(q).unwrap().unwrap().kind, QKind::Multi);
-    let reply = Reply::Many { options: vec![1, 3], text: Some("delta".into()) };
+    let reply = Reply::Many {
+        options: vec![1, 3],
+        text: Some("delta".into()),
+    };
     let out = answer(&ctx(&api, &ledger, &cfg, None), q, reply).unwrap();
     assert!(out.contains("options 1, 3"), "{out}");
     // The tool result: `· <question, maybe translated> → alpha, gamma, delta`.
     let answered = |l: &str| l.contains(" → ") && l.contains("alpha");
     let s = screen_until(&|s| s.lines().any(answered));
     let line = s.lines().find(|l| answered(l)).unwrap();
-    assert!(line.contains("alpha") && line.contains("gamma") && line.contains("delta"), "{line}");
+    assert!(
+        line.contains("alpha") && line.contains("gamma") && line.contains("delta"),
+        "{line}"
+    );
     assert!(!line.contains("beta"), "{line}");
     api.close_tab(&tab).unwrap();
 }
@@ -768,14 +997,28 @@ fn lab_multi_select_tab_answer() {
         assert!(Instant::now() < deadline, "no multiselect tab:\n{s}");
         std::thread::sleep(Duration::from_millis(500));
     };
-    let q = ledger.open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s))).unwrap();
+    let q = ledger
+        .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
+        .unwrap();
     assert_eq!(ledger.question(q).unwrap().unwrap().kind, QKind::Multi);
-    let out = answer(&ctx(&api, &ledger, &cfg, None), q, Reply::Many { options: vec![1, 2], text: None }).unwrap();
+    let out = answer(
+        &ctx(&api, &ledger, &cfg, None),
+        q,
+        Reply::Many {
+            options: vec![1, 2],
+            text: None,
+        },
+    )
+    .unwrap();
     assert!(out.contains("asks next"), "{out}");
     let next = ledger.open_questions().unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].kind, QKind::Dialog, "{:?}", next[0]);
-    assert!(next[0].options.iter().any(|o| o.starts_with("small")), "{:?}", next[0].options);
+    assert!(
+        next[0].options.iter().any(|o| o.starts_with("small")),
+        "{:?}",
+        next[0].options
+    );
     api.close_tab(&tab).unwrap();
 }
 
@@ -791,10 +1034,19 @@ fn lab_paste_into_the_board() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = lab_cfg(&dir.path().join("home"), &lab_cwd());
     lab_pane(&api); // ensures the workspace
-    let ws = api.snapshot().unwrap().workspace_by_label("lab-probe").unwrap().workspace_id.clone();
-    let pane = api.tab_create(&ws, "lab-board", &cfg.home, &home_env(&cfg)).unwrap();
+    let ws = api
+        .snapshot()
+        .unwrap()
+        .workspace_by_label("lab-probe")
+        .unwrap()
+        .workspace_id
+        .clone();
+    let pane = api
+        .tab_create(&ws, "lab-board", &cfg.home, &home_env(&cfg))
+        .unwrap();
     let tab = api.snapshot().unwrap().pane(&pane).unwrap().tab_id.clone();
-    api.send_text(&pane, &format!("& '{}' tui", env!("CARGO_BIN_EXE_kitchen"))).unwrap();
+    api.send_text(&pane, &format!("& '{}' tui", env!("CARGO_BIN_EXE_kitchen")))
+        .unwrap();
     api.send_keys(&pane, &["enter"]).unwrap();
     let screen_until = |what: &str, want: &dyn Fn(&str) -> bool| {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -811,13 +1063,17 @@ fn lab_paste_into_the_board() {
     std::thread::sleep(Duration::from_secs(1));
     api.send_keys(&pane, &["i"]).unwrap();
     // The panel's hint `i write to the chef` gives way to the open box.
-    screen_until("no chef box", &|s| s.contains("to the chef") && !s.contains("i write to the chef"));
-    api.send_text(&pane, "Нік, доброго дня!\r\rПершій рядок листа.\rДякую!").unwrap();
+    screen_until("no chef box", &|s| {
+        s.contains("to the chef") && !s.contains("i write to the chef")
+    });
+    api.send_text(&pane, "Нік, доброго дня!\r\rПершій рядок листа.\rДякую!")
+        .unwrap();
     std::thread::sleep(Duration::from_secs(2));
     let s = api.read_visible(&pane, 60).unwrap();
     api.close_tab(&tab).unwrap();
     assert!(s.contains("to the chef"), "the box closed:\n{s}");
-    for line in ["Нік, доброго дня!", "Першій рядок листа.", "Дякую!"] {
+    for line in ["Нік, доброго дня!", "Першій рядок листа.", "Дякую!"]
+    {
         assert!(s.contains(line), "{line} not in the box:\n{s}");
     }
 }
@@ -865,15 +1121,23 @@ fn lab_image_path_in_a_dialog_answer() {
         }
     };
     let s = screen_until(&|s| matches!(parse(s), Parsed::Dialog(_)));
-    let q = ledger.open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s))).unwrap();
+    let q = ledger
+        .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
+        .unwrap();
     let ps = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; \
               $b = New-Object System.Drawing.Bitmap 64,64; \
               $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Red); $g.Dispose(); \
               [System.Windows.Forms.Clipboard]::SetImage($b)";
-    let ok = std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", ps]).status().unwrap();
+    let ok = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", ps])
+        .status()
+        .unwrap();
     assert!(ok.success(), "clipboard");
     let img = kitchen::clipboard::save_image(&dir.path().join("images")).unwrap();
-    let text = format!("[image: {}] what color is the image? one word", img.display());
+    let text = format!(
+        "[image: {}] what color is the image? one word",
+        img.display()
+    );
     answer(&ctx(&api, &ledger, &cfg, None), q, Reply::Text(text)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(90);
     loop {

@@ -11,7 +11,10 @@ use unicode_width::UnicodeWidthStr;
 use crate::config::Autonomy;
 use crate::tui::app::{App, Col, Columns, Hits, Target, VisRow, visible};
 use crate::tui::model::{Disp, Model, Node, NodeRole, Summary};
-use crate::tui::theme::{self, BORDER, DIM, GUIDE, PANEL_BG, QUESTION_BG, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit, pair};
+use crate::tui::theme::{
+    self, BORDER, DIM, GUIDE, PANEL_BG, QUESTION_BG, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit,
+    pair,
+};
 
 fn fg(c: ratatui::style::Color) -> St {
     St::default().fg(c)
@@ -39,7 +42,11 @@ pub fn guides(rows: &[VisRow]) -> Vec<String> {
                 s.push_str(if next_at(i, k) { "│ " } else { "  " });
             }
             if r.depth > 0 {
-                s.push_str(if next_at(i, r.depth) { "├─" } else { "└─" });
+                s.push_str(if next_at(i, r.depth) {
+                    "├─"
+                } else {
+                    "└─"
+                });
             }
             s
         })
@@ -152,7 +159,11 @@ const TOK_W: usize = 19;
 fn caret(r: &VisRow) -> &'static str {
     // The one-level head: `▴` goes up; the top level has nothing above.
     if r.head {
-        return if r.depth == 0 && r.node.key != crate::tui::model::NodeKey::Root { "▴" } else { " " };
+        return if r.depth == 0 && r.node.key != crate::tui::model::NodeKey::Root {
+            "▴"
+        } else {
+            " "
+        };
     }
     match (r.has_children, r.open) {
         (false, _) => " ",
@@ -163,8 +174,15 @@ fn caret(r: &VisRow) -> &'static str {
 
 /// `text` right-aligned in `w` columns, then `gap` spaces.
 fn rcell(text: &str, w: usize, gap: usize, style: St) -> Span<'static> {
-    let text = if text.width() > w { fit(text, w) } else { text.to_string() };
-    Span::styled(format!("{}{text}{}", " ".repeat(w - text.width()), " ".repeat(gap)), style)
+    let text = if text.width() > w {
+        fit(text, w)
+    } else {
+        text.to_string()
+    };
+    Span::styled(
+        format!("{}{text}{}", " ".repeat(w - text.width()), " ".repeat(gap)),
+        style,
+    )
 }
 
 /// Spans cut to `w` columns (the last kept one ends in `…`) and padded to exactly `w`.
@@ -194,8 +212,15 @@ fn clip(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
 /// Money and tokens of a row: `own / tree`; blank where a row has none of its own (an
 /// inspector, a tenant without a sous), `—` where an agent's is unknown.
 fn money_tok(n: &Node) -> (String, String) {
-    let none = n.cost_own.is_none() && n.cost_tree.is_none() && n.tok_own.is_none() && n.tok_tree.is_none();
-    if matches!(n.role, NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen) && none {
+    let none = n.cost_own.is_none()
+        && n.cost_tree.is_none()
+        && n.tok_own.is_none()
+        && n.tok_tree.is_none();
+    if matches!(
+        n.role,
+        NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen
+    ) && none
+    {
         return (String::new(), String::new());
     }
     (
@@ -232,7 +257,11 @@ fn row_progress(r: &VisRow, m: &Model) -> Option<Vec<Span<'static>>> {
     match (r.summary, r.tally) {
         (true, Some(t)) => {
             let (done, total) = t.prog?;
-            Some(bar_spans(crate::tui::model::Progress { done, skipped: 0, total }))
+            Some(bar_spans(crate::tui::model::Progress {
+                done,
+                skipped: 0,
+                total,
+            }))
         }
         _ => progress_spans(&r.node, m),
     }
@@ -243,14 +272,21 @@ fn bar_spans(p: crate::tui::model::Progress) -> Vec<Span<'static>> {
     let (done, total) = (p.done, p.total.max(1));
     let color = if done >= total { theme::GREEN } else { TEXT };
     let filled = (done * SUB_BAR).div_ceil(total).min(SUB_BAR);
-    let filled = if done < total { filled.min(SUB_BAR - 1) } else { filled };
+    let filled = if done < total {
+        filled.min(SUB_BAR - 1)
+    } else {
+        filled
+    };
     let mut out = vec![
         Span::styled("▰".repeat(filled), fg(color)),
         Span::styled("▱".repeat(SUB_BAR - filled), fg(GUIDE)),
         Span::styled(format!(" {}/{}", p.done, p.total), fg(color)),
     ];
     if p.skipped > 0 {
-        out.push(Span::styled(format!(" ·{} skip", p.skipped), fg(theme::WORKING)));
+        out.push(Span::styled(
+            format!(" ·{} skip", p.skipped),
+            fg(theme::WORKING),
+        ));
     }
     out
 }
@@ -258,9 +294,13 @@ fn bar_spans(p: crate::tui::model::Progress) -> Vec<Span<'static>> {
 /// The context column (canvas `Main`): `▰▱▱▱▱▱ 112k`, the bar over half the window, in the
 /// context's color; the number dim until it turns amber. Blank without a reading.
 fn ctx_spans(ctx_k: Option<i64>, window_k: Option<i64>) -> Vec<Span<'static>> {
-    let Some(k) = ctx_k else { return vec![Span::raw(" ".repeat(CTX_W))] };
+    let Some(k) = ctx_k else {
+        return vec![Span::raw(" ".repeat(CTX_W))];
+    };
     let color = theme::ctx_color(k, window_k);
-    let filled = ((theme::ctx_ratio(k, window_k).clamp(0.0, 1.0) * CTX_BAR as f64).round() as usize).min(CTX_BAR);
+    let filled = ((theme::ctx_ratio(k, window_k).clamp(0.0, 1.0) * CTX_BAR as f64).round()
+        as usize)
+        .min(CTX_BAR);
     let num = format!("{k}k");
     let num_color = if color == theme::BLUE { DIM } else { color };
     vec![
@@ -274,13 +314,20 @@ fn ctx_spans(ctx_k: Option<i64>, window_k: Option<i64>) -> Vec<Span<'static>> {
 /// A model id as the brigade shows it: `claude-opus-5-5` → `opus 5.5`, a dated id's date
 /// dropped (`claude-sonnet-4-5-20250929` → `sonnet 4.5`); anything else as it is.
 pub fn model_label(id: &str) -> String {
-    let Some(rest) = id.strip_prefix("claude-") else { return id.to_string() };
+    let Some(rest) = id.strip_prefix("claude-") else {
+        return id.to_string();
+    };
     let mut parts: Vec<&str> = rest.split('-').collect();
-    if parts.last().is_some_and(|p| p.len() == 8 && p.bytes().all(|b| b.is_ascii_digit())) {
+    if parts
+        .last()
+        .is_some_and(|p| p.len() == 8 && p.bytes().all(|b| b.is_ascii_digit()))
+    {
         parts.pop();
     }
     match parts.split_first() {
-        Some((name, ver)) if !ver.is_empty() && ver.iter().all(|v| v.bytes().all(|b| b.is_ascii_digit())) => {
+        Some((name, ver))
+            if !ver.is_empty() && ver.iter().all(|v| v.bytes().all(|b| b.is_ascii_digit())) =>
+        {
             format!("{name} {}", ver.join("."))
         }
         _ => rest.to_string(),
@@ -291,17 +338,29 @@ pub fn model_label(id: &str) -> String {
 /// the effort dim, xhigh and max (the costly ones) amber; `—` before an agent's first turn;
 /// blank on rows that are no agent. `w` is the column's width with its gap.
 fn model_spans(n: &Node, w: usize) -> Vec<Span<'static>> {
-    if matches!(n.role, NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen) {
+    if matches!(
+        n.role,
+        NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen
+    ) {
         return vec![Span::raw(" ".repeat(w))];
     }
-    let Some(model) = n.model.as_deref() else { return vec![cell("—", w, fg(DIM))] };
+    let Some(model) = n.model.as_deref() else {
+        return vec![cell("—", w, fg(DIM))];
+    };
     let mut spans = vec![Span::styled(model_label(model), fg(TEXT))];
     if let Some(e) = n.effort.as_deref().filter(|_| w >= MODEL_W) {
-        let color = if matches!(e, "xhigh" | "max") { theme::AMBER } else { DIM };
+        let color = if matches!(e, "xhigh" | "max") {
+            theme::AMBER
+        } else {
+            DIM
+        };
         spans.push(Span::raw(" "));
         spans.push(Span::styled(e.to_string(), fg(color)));
     }
-    clip(spans, w - 1).into_iter().chain([Span::raw(" ")]).collect()
+    clip(spans, w - 1)
+        .into_iter()
+        .chain([Span::raw(" ")])
+        .collect()
 }
 
 /// The progress column: bar, `done/total` and skips, or the count only when narrow.
@@ -309,11 +368,16 @@ fn prog_spans(r: &VisRow, m: &Model, w: usize) -> Vec<Span<'static>> {
     if w == 0 {
         return vec![];
     }
-    let Some(spans) = row_progress(r, m) else { return vec![Span::raw(" ".repeat(w))] };
+    let Some(spans) = row_progress(r, m) else {
+        return vec![Span::raw(" ".repeat(w))];
+    };
     if w < PROG_W {
         return vec![cell(spans[2].content.trim(), w, spans[2].style)];
     }
-    clip(spans, w - 1).into_iter().chain([Span::raw(" ")]).collect()
+    clip(spans, w - 1)
+        .into_iter()
+        .chain([Span::raw(" ")])
+        .collect()
 }
 
 /// Widths of the table's columns; 0 for a hidden one.
@@ -334,7 +398,14 @@ impl Widths {
             flow: 0,
             prog: prog_width(rows, m, cols, main_w),
             ctx: on(Col::Ctx, CTX_W),
-            model: on(Col::Model, if main_w < 100 { MODEL_W_NARROW } else { MODEL_W }),
+            model: on(
+                Col::Model,
+                if main_w < 100 {
+                    MODEL_W_NARROW
+                } else {
+                    MODEL_W
+                },
+            ),
             cost: on(Col::Cost, COST_W),
             tok: on(Col::Tok, TOK_W),
         };
@@ -357,7 +428,14 @@ fn lead_color(n: &Node) -> ratatui::style::Color {
 /// name (in its role's color, no role word; a tenant's chip instead) and title flow after
 /// them in one column; the task id, context, $ and tokens sit in fixed columns on the right.
 /// `draft`: a draft is kept for writing to it, `✎` after the name (canvas `Thread`).
-fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Model) -> Line<'static> {
+fn line(
+    r: &VisRow,
+    guide: &str,
+    selected: bool,
+    draft: bool,
+    w: Widths,
+    m: &Model,
+) -> Line<'static> {
     let n = &r.node;
     let (g, gc) = match n.role {
         NodeRole::Tenant | NodeRole::Kitchen => ("○", DIM),
@@ -369,7 +447,9 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
     };
     // No role word (canvas `Main`, 2026-12-07): the name is in its role's color.
     let name_style = match n.role {
-        NodeRole::Chef | NodeRole::Kitchen => fg(theme::role_color(n.role)).add_modifier(Modifier::BOLD),
+        NodeRole::Chef | NodeRole::Kitchen => {
+            fg(theme::role_color(n.role)).add_modifier(Modifier::BOLD)
+        }
         _ => fg(theme::role_color(n.role)),
     };
     let mut flow = vec![
@@ -379,14 +459,23 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
         Span::styled(format!("{g} "), fg(gc)),
     ];
     let chip = match n.role {
-        NodeRole::Sous | NodeRole::Tenant => theme::chip(n.tenant.as_ref().and_then(|t| m.badges.get(t))),
+        NodeRole::Sous | NodeRole::Tenant => {
+            theme::chip(n.tenant.as_ref().and_then(|t| m.badges.get(t)))
+        }
         _ => vec![],
     };
     if chip.is_empty() {
-        let name = if n.role == NodeRole::Inspector { "inspector" } else { n.name.as_str() };
+        let name = if n.role == NodeRole::Inspector {
+            "inspector"
+        } else {
+            n.name.as_str()
+        };
         // A cook's name leads with its task number (`ACME-2786 brute-force-logs`): the lead
         // in the state color, the rest in the cook's. Names from before have no space.
-        match name.split_once(' ').filter(|_| matches!(n.role, NodeRole::Cook)) {
+        match name
+            .split_once(' ')
+            .filter(|_| matches!(n.role, NodeRole::Cook))
+        {
             Some((lead, rest)) => {
                 flow.push(Span::styled(format!("{lead} "), fg(lead_color(n))));
                 flow.push(Span::styled(format!("{rest} "), name_style));
@@ -407,8 +496,15 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
     }
     // What waits on the author below a parent, right after its name or chip (spec
     // 2026-12-13): in red, before the title so a narrow column keeps it.
-    if matches!(n.role, NodeRole::Chef | NodeRole::Kitchen | NodeRole::Sous | NodeRole::Tenant) && n.needs_below > 0 {
-        flow.push(Span::styled(format!("● {} ", n.needs_below), fg(RED).add_modifier(Modifier::BOLD)));
+    if matches!(
+        n.role,
+        NodeRole::Chef | NodeRole::Kitchen | NodeRole::Sous | NodeRole::Tenant
+    ) && n.needs_below > 0
+    {
+        flow.push(Span::styled(
+            format!("● {} ", n.needs_below),
+            fg(RED).add_modifier(Modifier::BOLD),
+        ));
     }
     let summary = r.tally.filter(|_| r.summary);
     match summary {
@@ -421,10 +517,21 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
         }
         None => {
             let title = match n.role {
-                NodeRole::Sous | NodeRole::Tenant | NodeRole::Inspector | NodeRole::Kitchen | NodeRole::Chef => n.title.clone(),
+                NodeRole::Sous
+                | NodeRole::Tenant
+                | NodeRole::Inspector
+                | NodeRole::Kitchen
+                | NodeRole::Chef => n.title.clone(),
                 _ => title_of(n),
             };
-            flow.push(Span::styled(title, fg(if n.role == NodeRole::Inspector { DIM } else { TEXT })));
+            flow.push(Span::styled(
+                title,
+                fg(if n.role == NodeRole::Inspector {
+                    DIM
+                } else {
+                    TEXT
+                }),
+            ));
         }
     }
     // The canvas marks the selected row with a cream bar on its left edge, a row that needs
@@ -442,7 +549,11 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
         });
     }
     if w.model > 0 {
-        spans.extend(if summary.is_some() { vec![Span::raw(" ".repeat(w.model))] } else { model_spans(n, w.model) });
+        spans.extend(if summary.is_some() {
+            vec![Span::raw(" ".repeat(w.model))]
+        } else {
+            model_spans(n, w.model)
+        });
     }
     let (cost, tok) = money_tok(n);
     if w.cost > 0 {
@@ -453,7 +564,11 @@ fn line(r: &VisRow, guide: &str, selected: bool, draft: bool, w: Widths, m: &Mod
     }
     // The chip keeps its own colors; everything else takes the row's background, and a calm
     // row is dim (never the selected one).
-    let bg = if selected { Some(SELECTED_BG) } else { n.needs.then_some(QUESTION_BG) };
+    let bg = if selected {
+        Some(SELECTED_BG)
+    } else {
+        n.needs.then_some(QUESTION_BG)
+    };
     let dim = !selected && calm(r);
     for s in spans.iter_mut().filter(|s| s.style.bg.is_none()) {
         if let Some(bg) = bg {
@@ -473,7 +588,11 @@ fn path(app: &App, m: &Model) -> String {
         _ => n.name.clone(),
     };
     fn find<'a>(n: &'a Node, k: &crate::tui::model::NodeKey) -> Option<&'a Node> {
-        if &n.key == k { Some(n) } else { n.children.iter().find_map(|c| find(c, k)) }
+        if &n.key == k {
+            Some(n)
+        } else {
+            n.children.iter().find_map(|c| find(c, k))
+        }
     }
     std::iter::once(name(&m.tree))
         .chain(app.drill.iter().filter_map(|k| find(&m.tree, k)).map(name))
@@ -500,7 +619,9 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<StripLine> {
     let mut lines: Vec<StripLine> = vec![(vec![], None)];
     let mut x = 1u16;
     for (i, item) in strip_items(app, m).into_iter().enumerate() {
-        let Some(node) = strip_node(app, m, item.as_deref()) else { continue };
+        let Some(node) = strip_node(app, m, item.as_deref()) else {
+            continue;
+        };
         let (glyph, color) = match m.dot(&node) {
             Dot::Waiting => ("●", RED),
             Dot::Working => ("●", theme::WORKING),
@@ -509,21 +630,47 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<StripLine> {
             Dot::AllDone => ("✓", DIM),
         };
         let picked = item == app.toggles.strip_pick;
-        let wash = |s: St| if node.needs || node.needs_below > 0 { s.bg(QUESTION_BG) } else { s };
+        let wash = |s: St| {
+            if node.needs || node.needs_below > 0 {
+                s.bg(QUESTION_BG)
+            } else {
+                s
+            }
+        };
         // The chip: the chef's name (violet) or the tenant's chip, padded either way.
         let (text, chip_color) = match &item {
             None => (node.name.clone(), theme::CHEF),
             Some(t) => match m.badges.get(t) {
-                Some(b) => (if app.toggles.tenant_style == TenantStyle::Full { b.title.clone() } else { b.text.clone() }, b.color),
+                Some(b) => (
+                    if app.toggles.tenant_style == TenantStyle::Full {
+                        b.title.clone()
+                    } else {
+                        b.text.clone()
+                    },
+                    b.color,
+                ),
                 None => (t.clone(), SOUS),
             },
         };
         let chip = if picked {
-            Span::styled(format!(" {text} "), St::default().fg(theme::BG).bg(chip_color).add_modifier(Modifier::BOLD))
+            Span::styled(
+                format!(" {text} "),
+                St::default()
+                    .fg(theme::BG)
+                    .bg(chip_color)
+                    .add_modifier(Modifier::BOLD),
+            )
         } else {
-            Span::styled(format!(" {text} "), wash(fg(chip_color).add_modifier(Modifier::DIM)))
+            Span::styled(
+                format!(" {text} "),
+                wash(fg(chip_color).add_modifier(Modifier::DIM)),
+            )
         };
-        let spans = vec![Span::styled(format!("{glyph} "), wash(fg(color))), chip, Span::styled(" ", wash(St::default()))];
+        let spans = vec![
+            Span::styled(format!("{glyph} "), wash(fg(color))),
+            chip,
+            Span::styled(" ", wash(St::default())),
+        ];
         // The bar spans the chip only: not the dot, not the space after it.
         let dot_w = spans[0].width() as u16;
         let bar_w = spans[1].width() as u16;
@@ -568,7 +715,15 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
             for (x, item, s) in items {
                 if let Some(item) = item {
                     let width = s.iter().map(|s| s.width() as u16).sum();
-                    hits.add(Rect { x: main.x + x, y, width, height: 1 }, Target::Strip(item));
+                    hits.add(
+                        Rect {
+                            x: main.x + x,
+                            y,
+                            width,
+                            height: 1,
+                        },
+                        Target::Strip(item),
+                    );
                 }
                 spans.extend(s);
             }
@@ -576,13 +731,20 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
             // The picked chip's bar, on a line of its own under its line: `━` sits mid-cell,
             // so a gap stays between the fill and the bar (`▀` touched the fill).
             if let Some((x, w, color)) = bar {
-                out.push(Line::from(vec![Span::raw(" ".repeat(x as usize)), Span::styled("━".repeat(w as usize), fg(color))]));
+                out.push(Line::from(vec![
+                    Span::raw(" ".repeat(x as usize)),
+                    Span::styled("━".repeat(w as usize), fg(color)),
+                ]));
             }
         }
         let h = (out.len() as u16 + 1).min(main.height);
         out.push(Line::styled("─".repeat(main.width as usize), fg(BORDER)));
         f.render_widget(Paragraph::new(out), Rect { height: h, ..main });
-        Rect { y: main.y + h, height: main.height - h, ..main }
+        Rect {
+            y: main.y + h,
+            height: main.height - h,
+            ..main
+        }
     } else {
         main
     };
@@ -592,11 +754,25 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     // One level reads where it is (`orcha › acme`), like a folder's path.
     let first = match app.toggles.levels {
         crate::tui::app::Levels::One => path(app, m),
-        crate::tui::app::Levels::All | crate::tui::app::Levels::Tenants => "AGENT · TITLE".to_string(),
+        crate::tui::app::Levels::All | crate::tui::app::Levels::Tenants => {
+            "AGENT · TITLE".to_string()
+        }
     };
     let mut head = vec![
         Span::styled(format!(" {}", fit(&first, w.flow)), fg(DIM)),
-        Span::styled(fit(if w.prog >= PROG_W { "PROGRESS" } else if w.prog > 0 { "PROG" } else { "" }, w.prog), fg(DIM)),
+        Span::styled(
+            fit(
+                if w.prog >= PROG_W {
+                    "PROGRESS"
+                } else if w.prog > 0 {
+                    "PROG"
+                } else {
+                    ""
+                },
+                w.prog,
+            ),
+            fg(DIM),
+        ),
         Span::styled(fit("CTX", w.ctx), fg(DIM)),
         Span::styled(fit("MODEL", w.model), fg(DIM)),
     ];
@@ -607,19 +783,41 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         head.push(rcell("TOK OWN / SUBTREE", TOK_W - 1, 1, fg(DIM)));
     }
     let header = Line::from(head);
-    let sel = rows.iter().position(|r| Some(&r.node.key) == app.sel_brigade.as_ref()).unwrap_or(0);
+    let sel = rows
+        .iter()
+        .position(|r| Some(&r.node.key) == app.sel_brigade.as_ref())
+        .unwrap_or(0);
     let height = main.height.saturating_sub(1) as usize;
     let skip = sel.saturating_sub(height.saturating_sub(1));
     let mut lines = vec![header];
     for (i, r) in rows.iter().enumerate().skip(skip).take(height) {
         let y = main.y + 1 + (i - skip) as u16;
-        hits.add(Rect { x: main.x, y, width: main.width, height: 1 }, Target::Row(r.node.key.clone()));
+        hits.add(
+            Rect {
+                x: main.x,
+                y,
+                width: main.width,
+                height: 1,
+            },
+            Target::Row(r.node.key.clone()),
+        );
         let draft = super::thread::draft_of(&r.node, app).is_some();
-        lines.push(line(r, &gs[i], Some(&r.node.key) == app.sel_brigade.as_ref(), draft, w, m));
+        lines.push(line(
+            r,
+            &gs[i],
+            Some(&r.node.key) == app.sel_brigade.as_ref(),
+            draft,
+            w,
+            m,
+        ));
     }
     if rows.is_empty() {
         lines.push(Line::styled(" nothing matches the filter", fg(DIM)));
-    } else if app.toggles.focus && rows.iter().all(|r| !r.node.needs && r.node.needs_below == 0) {
+    } else if app.toggles.focus
+        && rows
+            .iter()
+            .all(|r| !r.node.needs && r.node.needs_below == 0)
+    {
         lines.push(Line::styled("      nothing needs you", fg(DIM)));
     }
     f.render_widget(Paragraph::new(lines), main);
@@ -631,7 +829,10 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
 /// The pass beside the table, as cards (canvas `Main`): the first, most urgent item framed in
 /// red. A click opens it on the pass tab.
 fn draw_side_pass(f: &mut Frame, area: Rect, m: &Model, hits: &mut Hits) {
-    let block = Block::default().borders(Borders::LEFT).border_style(fg(BORDER)).style(St::default().bg(SIDE_BG));
+    let block = Block::default()
+        .borders(Borders::LEFT)
+        .border_style(fg(BORDER))
+        .style(St::default().bg(SIDE_BG));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let w = inner.width as usize;
@@ -648,7 +849,14 @@ fn draw_side_pass(f: &mut Frame, area: Rect, m: &Model, hits: &mut Hits) {
     );
     let mut y = inner.y + 1;
     if m.pass.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled(" nothing waits for you", fg(DIM))), Rect { y, height: 1, ..inner });
+        f.render_widget(
+            Paragraph::new(Line::styled(" nothing waits for you", fg(DIM))),
+            Rect {
+                y,
+                height: 1,
+                ..inner
+            },
+        );
         return;
     }
     let card_w = inner.width.saturating_sub(2);
@@ -660,7 +868,12 @@ fn draw_side_pass(f: &mut Frame, area: Rect, m: &Model, hits: &mut Hits) {
         if y + h > inner.bottom() {
             break;
         }
-        let card = Rect { x: inner.x + 1, y, width: card_w, height: h };
+        let card = Rect {
+            x: inner.x + 1,
+            y,
+            width: card_w,
+            height: h,
+        };
         let first = i == 0;
         let frame = Block::default()
             .borders(Borders::ALL)
@@ -672,8 +885,12 @@ fn draw_side_pass(f: &mut Frame, area: Rect, m: &Model, hits: &mut Hits) {
         let head = format!("{} {}", r.task.as_deref().unwrap_or(""), r.age);
         let chip = theme::chip(m.badges.get(&r.tenant));
         let chip_w: usize = chip.iter().map(|s| s.content.width()).sum();
-        let who_w = (body.width as usize).saturating_sub(2 + chip_w + r.tenant.width() + 3 + head.width() + 1);
-        let mut first = vec![Span::styled("● ", fg(if r.undelivered { theme::AMBER } else { RED }))];
+        let who_w = (body.width as usize)
+            .saturating_sub(2 + chip_w + r.tenant.width() + 3 + head.width() + 1);
+        let mut first = vec![Span::styled(
+            "● ",
+            fg(if r.undelivered { theme::AMBER } else { RED }),
+        )];
         first.extend(chip);
         first.extend([
             Span::styled(r.tenant.clone(), fg(SOUS)),

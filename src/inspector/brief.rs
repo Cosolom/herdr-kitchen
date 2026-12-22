@@ -25,7 +25,11 @@ fn prod_line(job: &Job) -> &'static str {
 
 /// The brief of a job's own run (checkup or routine; a chef job has no run directory).
 pub fn job_brief(job: &Job, run_id: i64, run_dir: Option<&Path>, envelopes: bool) -> String {
-    let mut parts = vec![format!("Scheduled run of job `{}` ({}), run {run_id}.", job.id, job.kind().as_str())];
+    let mut parts = vec![format!(
+        "Scheduled run of job `{}` ({}), run {run_id}.",
+        job.id,
+        job.kind().as_str()
+    )];
     parts.extend(job.prompt.clone());
     parts.extend(job.skill.as_ref().map(|s| format!("Use the `{s}` skill.")));
     if let Some(dir) = run_dir {
@@ -40,7 +44,13 @@ pub fn job_brief(job: &Job, run_id: i64, run_dir: Option<&Path>, envelopes: bool
 }
 
 /// The brief of a cook hired (`create_task`) to investigate one failing check.
-pub fn check_brief(tenant: &str, job: &Job, r: &CheckResult, streak: u32, run_dir: &Path) -> String {
+pub fn check_brief(
+    tenant: &str,
+    job: &Job,
+    r: &CheckResult,
+    streak: u32,
+    run_dir: &Path,
+) -> String {
     [
         format!(
             "Check `{}` of job `{}` in tenant `{tenant}` is {} {streak} time(s) in a row: {}",
@@ -77,7 +87,12 @@ pub fn checks_brief(tenant: &str, job: &Job, bad: &[(CheckResult, u32)], run_dir
 /// Briefs are English (for the model); pass texts take the tenant's language.
 pub fn bad_lines(lang: crate::lang::Lang, bad: &[(CheckResult, u32)]) -> String {
     bad.iter()
-        .map(|(r, streak)| format!("- {}", lang.bad_check(&r.check, r.verdict.as_str(), *streak, &r.message)))
+        .map(|(r, streak)| {
+            format!(
+                "- {}",
+                lang.bad_check(&r.check, r.verdict.as_str(), *streak, &r.message)
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -102,13 +117,19 @@ mod tests {
     use chrono::TimeZone;
 
     fn job(extra: &str) -> Job {
-        parse_jobs(&format!("[[job]]\nid = \"daily-checkup\"\nschedule = \"0 9 * * *\"\n{extra}\n")).unwrap().remove(0)
+        parse_jobs(&format!(
+            "[[job]]\nid = \"daily-checkup\"\nschedule = \"0 9 * * *\"\n{extra}\n"
+        ))
+        .unwrap()
+        .remove(0)
     }
 
     #[test]
     fn job_brief_has_prod_line_only_when_approved() {
         let dir = Path::new("/r/.kitchen/runs/daily-checkup/20261123-090000-5");
-        let j = job("command = [\"c.sh\"]\nskill = \"daily-checkup\"\nprompt = \"Morning checkup.\"\nprod = \"read\"");
+        let j = job(
+            "command = [\"c.sh\"]\nskill = \"daily-checkup\"\nprompt = \"Morning checkup.\"\nprod = \"read\"",
+        );
         let b = job_brief(&j, 5, Some(dir), true);
         assert_eq!(
             b,
@@ -127,14 +148,25 @@ mod tests {
         let b = job_brief(&j, 6, None, false);
         assert_eq!(
             b,
-            ["Scheduled run of job `daily-checkup` (routine), run 6.", "Use the `daily-wrap` skill.", NO_PROD_LINE].join("\n\n")
+            [
+                "Scheduled run of job `daily-checkup` (routine), run 6.",
+                "Use the `daily-wrap` skill.",
+                NO_PROD_LINE
+            ]
+            .join("\n\n")
         );
     }
 
     #[test]
     fn check_brief_names_the_check_and_the_streak() {
         let j = job("command = [\"s.sh\"]");
-        let r = CheckResult { check: "disk".into(), verdict: Verdict::Fail, message: "93% used".into(), accepted: false, keys: None };
+        let r = CheckResult {
+            check: "disk".into(),
+            verdict: Verdict::Fail,
+            message: "93% used".into(),
+            accepted: false,
+            keys: None,
+        };
         let dir = Path::new("/r/run");
         assert_eq!(
             check_brief("nova", &j, &r, 2, dir),
@@ -152,18 +184,35 @@ mod tests {
     #[test]
     fn checks_brief_lists_every_bad_check() {
         let j = job("command = [\"s.sh\"]");
-        let r = |c: &str, m: &str| CheckResult { check: c.into(), verdict: Verdict::Fail, message: m.into(), accepted: false, keys: None };
+        let r = |c: &str, m: &str| CheckResult {
+            check: c.into(),
+            verdict: Verdict::Fail,
+            message: m.into(),
+            accepted: false,
+            keys: None,
+        };
         let dir = Path::new("/r/run");
         let one = [(r("disk", "93% used"), 2)];
-        assert_eq!(checks_brief("nova", &j, &one, dir), check_brief("nova", &j, &one[0].0, 2, dir));
-        let b = checks_brief("nova", &j, &[(r("CWT", "no banner"), 1), (r("HTB", "no banner"), 3)], dir);
+        assert_eq!(
+            checks_brief("nova", &j, &one, dir),
+            check_brief("nova", &j, &one[0].0, 2, dir)
+        );
+        let b = checks_brief(
+            "nova",
+            &j,
+            &[(r("CWT", "no banner"), 1), (r("HTB", "no banner"), 3)],
+            dir,
+        );
         assert!(
             b.starts_with(
                 "2 checks of job `daily-checkup` in tenant `nova` are bad:\n- `CWT` FAIL 1 time(s) in a row: no banner\n- `HTB` FAIL 3 time(s) in a row: no banner\n\n"
             ),
             "{b}"
         );
-        assert!(b.ends_with(&format!("{VERIFY_LINE}\n\n{NO_PROD_LINE}")), "{b}");
+        assert!(
+            b.ends_with(&format!("{VERIFY_LINE}\n\n{NO_PROD_LINE}")),
+            "{b}"
+        );
     }
 
     #[test]
@@ -171,6 +220,9 @@ mod tests {
         let at = Local.with_ymd_and_hms(2026, 11, 23, 9, 5, 0).unwrap();
         assert_eq!(task_id("daily-wrap", at), "daily-wrap-1123-0905");
         assert_eq!(title(&job("skill = \"daily-wrap\"")), "scheduled routine");
-        assert_eq!(title(&job("command = [\"c.sh\"]\nprompt = \"Look.\"")), "scheduled checkup");
+        assert_eq!(
+            title(&job("command = [\"c.sh\"]\nprompt = \"Look.\"")),
+            "scheduled checkup"
+        );
     }
 }

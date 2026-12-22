@@ -62,10 +62,15 @@ pub trait DialogOps: Sync {
     /// text is broken (the pane may have another width now). A permission prompt goes by its
     /// question line alone: what is above it is drawn to the pane's width.
     fn still(&self, screen: &str, q: &crate::ledger::Question) -> bool {
-        let crate::dialog::Parsed::Dialog(d) = self.parse(screen) else { return false };
+        let crate::dialog::Parsed::Dialog(d) = self.parse(screen) else {
+            return false;
+        };
         use crate::dialog::{same_text, without_draft};
         let same = if d.type_option.is_some() {
-            same_text(&without_draft(&q.text), &format!("{}{}", d.title, without_draft(&d.body)))
+            same_text(
+                &without_draft(&q.text),
+                &format!("{}{}", d.title, without_draft(&d.body)),
+            )
         } else {
             q.text.lines().next().unwrap_or_default() == d.title
         };
@@ -106,11 +111,20 @@ pub fn render_for(text: &str, kind_name: &str) -> String {
     if !text.contains("<!-- agent: ") {
         return text.to_string();
     }
-    let mine = if kind_name == "claude" { "claude" } else { "other" };
+    let mine = if kind_name == "claude" {
+        "claude"
+    } else {
+        "other"
+    };
     let mut keep = true;
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
-        match line.trim().strip_prefix("<!-- agent: ").and_then(|r| r.strip_suffix("-->")).map(str::trim) {
+        match line
+            .trim()
+            .strip_prefix("<!-- agent: ")
+            .and_then(|r| r.strip_suffix("-->"))
+            .map(str::trim)
+        {
             Some("end") => keep = true,
             Some(k) => keep = k == mine,
             None if keep => out.push_str(line),
@@ -128,16 +142,29 @@ pub fn role_text(role: Role) -> String {
         Role::Sous => "kitchen-sous",
         _ => "kitchen-cook",
     };
-    let body = crate::commands::setup::SKILLS.iter().find(|(n, _)| *n == skill).map_or("", |(_, b)| b);
-    let body = body.strip_prefix("---").and_then(|r| r.split_once("\n---").map(|(_, rest)| rest)).unwrap_or(body);
+    let body = crate::commands::setup::SKILLS
+        .iter()
+        .find(|(n, _)| *n == skill)
+        .map_or("", |(_, b)| b);
+    let body = body
+        .strip_prefix("---")
+        .and_then(|r| r.split_once("\n---").map(|(_, rest)| rest))
+        .unwrap_or(body);
     let body = body.trim_start_matches(['\r', '\n']);
-    let body = body.strip_prefix(crate::commands::setup::MANAGED).unwrap_or(body).trim_start_matches(['\r', '\n']);
+    let body = body
+        .strip_prefix(crate::commands::setup::MANAGED)
+        .unwrap_or(body)
+        .trim_start_matches(['\r', '\n']);
     render_for(body, "other")
 }
 
 /// Write a role's text for a non-Claude chef (`<state>/roles/chef.md`) or sous
 /// (`<state>/roles/<tenant>/sous.md`); kitchen's state, never the tenant's repo.
-pub fn role_file(state_dir: &std::path::Path, role: Role, tenant: Option<&str>) -> anyhow::Result<PathBuf> {
+pub fn role_file(
+    state_dir: &std::path::Path,
+    role: Role,
+    tenant: Option<&str>,
+) -> anyhow::Result<PathBuf> {
     let dir = state_dir.join("roles");
     let path = match tenant {
         Some(t) => dir.join(t).join(format!("{}.md", role.as_str())),
@@ -150,10 +177,18 @@ pub fn role_file(state_dir: &std::path::Path, role: Role, tenant: Option<&str>) 
 
 /// The first prompt that gives an agent its role: its skill (`/kitchen-sous`) where it has
 /// one, else "Read <role file> and follow it."
-pub fn role_opening(adapter: &dyn AgentKind, state_dir: &std::path::Path, role: Role, tenant: Option<&str>) -> anyhow::Result<String> {
+pub fn role_opening(
+    adapter: &dyn AgentKind,
+    state_dir: &std::path::Path,
+    role: Role,
+    tenant: Option<&str>,
+) -> anyhow::Result<String> {
     match adapter.role_prompt(role) {
         Some(p) => Ok(p.to_string()),
-        None => Ok(format!("Read {} and follow it.", role_file(state_dir, role, tenant)?.display())),
+        None => Ok(format!(
+            "Read {} and follow it.",
+            role_file(state_dir, role, tenant)?.display()
+        )),
     }
 }
 
@@ -176,7 +211,9 @@ pub fn kind(name: &str) -> &'static dyn AgentKind {
 /// The command a kind runs when the config names none: its adapter's, else the binary of an
 /// agent kitchen knows by name (`codex` before its adapter exists), else none.
 pub fn default_cmd(name: &str) -> Option<Vec<String>> {
-    kind(name).default_cmd().or_else(|| ["codex"].contains(&name).then(|| vec![name.to_string()]))
+    kind(name)
+        .default_cmd()
+        .or_else(|| ["codex"].contains(&name).then(|| vec![name.to_string()]))
 }
 
 /// The adapter of an agent row.
@@ -192,7 +229,9 @@ pub fn session_any(lk: &Lookup, id: &str) -> Option<SessionInfo> {
 /// The usage of an agent's session so far, read whole through its kind's adapter.
 pub fn usage(lk: &Lookup, kind_name: &str, session: &str) -> Option<crate::transcript::Usage> {
     let k = kind(kind_name);
-    k.usage_reader(k.session(lk, session)?.path)?.read_all().ok()
+    k.usage_reader(k.session(lk, session)?.path)?
+        .read_all()
+        .ok()
 }
 
 /// Where the agents keep their sessions on this machine.
@@ -245,14 +284,27 @@ mod tests {
         let proj = dir.path().join("C--repo");
         std::fs::create_dir_all(&proj).unwrap();
         std::fs::write(proj.join("s-1.jsonl"), "{\"cwd\":\"C:/repo\"}\n").unwrap();
-        let lk = Lookup { claude_projects: dir.path().to_path_buf() };
+        let lk = Lookup {
+            claude_projects: dir.path().to_path_buf(),
+        };
         let s = session_any(&lk, "s-1").expect("found");
-        assert_eq!((s.kind, s.path, s.cwd), ("claude", proj.join("s-1.jsonl"), Some(PathBuf::from("C:/repo"))));
+        assert_eq!(
+            (s.kind, s.path, s.cwd),
+            (
+                "claude",
+                proj.join("s-1.jsonl"),
+                Some(PathBuf::from("C:/repo"))
+            )
+        );
         assert_eq!(session_any(&lk, "s-9"), None);
         // A pre-v20 agent row reads `claude` (the migration's default), so its session is Claude's.
         let l = crate::ledger::Ledger::open_memory().unwrap();
         let id = l
-            .register_agent(crate::ledger::NewAgent { pane_id: "p1".into(), name: "seo".into(), ..Default::default() })
+            .register_agent(crate::ledger::NewAgent {
+                pane_id: "p1".into(),
+                name: "seo".into(),
+                ..Default::default()
+            })
             .unwrap();
         let a = l.agent(id).unwrap().unwrap();
         assert_eq!(of(&a).session(&lk, "s-1").map(|s| s.kind), Some("claude"));
@@ -262,9 +314,15 @@ mod tests {
     fn the_registry_knows_claude_and_falls_back_to_plain() {
         assert_eq!(kind("claude").name(), "claude");
         assert_eq!(kind("opencode").name(), "plain");
-        assert_eq!(kind("claude").default_cmd(), Some(vec!["claude".to_string()]));
+        assert_eq!(
+            kind("claude").default_cmd(),
+            Some(vec!["claude".to_string()])
+        );
         assert_eq!(kind("opencode").default_cmd(), None);
-        assert_eq!(kind("claude").role_prompt(Role::Sous), Some("/kitchen-sous"));
+        assert_eq!(
+            kind("claude").role_prompt(Role::Sous),
+            Some("/kitchen-sous")
+        );
         assert_eq!(kind("opencode").command(&PaneCommand::Compact), None);
     }
 }

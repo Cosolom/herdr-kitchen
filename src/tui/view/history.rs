@@ -21,26 +21,55 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let title_w = (area.width as usize).saturating_sub(fixed).max(10);
     let cols = |c: [&str; 10]| -> String {
         let ws = [W[0], W[1], title_w, W[3], W[4], W[5], W[6], W[7], W[8], 8];
-        c.iter().zip(ws).map(|(s, w)| fit(s, w)).collect::<Vec<_>>().join("")
+        c.iter()
+            .zip(ws)
+            .map(|(s, w)| fit(s, w))
+            .collect::<Vec<_>>()
+            .join("")
     };
     let mut lines = vec![Line::styled(
-        format!(" {}", cols(["tenant", "task", "title", "status", "$", "tokens", "ctx", "retro", "duration", "started"])),
+        format!(
+            " {}",
+            cols([
+                "tenant", "task", "title", "status", "$", "tokens", "ctx", "retro", "duration",
+                "started"
+            ])
+        ),
         fg(DIM),
     )];
     let q = app.filter.to_lowercase();
     let rows: Vec<_> = m
         .history
         .iter()
-        .filter(|r| q.is_empty() || [&r.tenant, &r.task_id, &r.title].iter().any(|s| s.to_lowercase().contains(&q)))
+        .filter(|r| {
+            q.is_empty()
+                || [&r.tenant, &r.task_id, &r.title]
+                    .iter()
+                    .any(|s| s.to_lowercase().contains(&q))
+        })
         .collect();
     let height = area.height.saturating_sub(1) as usize;
     let skip = app.sel_history.saturating_sub(height.saturating_sub(1));
     for (i, r) in rows.iter().enumerate().skip(skip).take(height) {
         let y = area.y + 1 + (i - skip) as u16;
-        hits.add(Rect { x: area.x, y, width: area.width, height: 1 }, Target::HistoryRow(i));
-        let ctx = r.ctx_peak_k.map(|k| format!("{k}k")).unwrap_or_else(|| "—".into());
+        hits.add(
+            Rect {
+                x: area.x,
+                y,
+                width: area.width,
+                height: 1,
+            },
+            Target::HistoryRow(i),
+        );
+        let ctx = r
+            .ctx_peak_k
+            .map(|k| format!("{k}k"))
+            .unwrap_or_else(|| "—".into());
         let chip = theme::chip(m.badges.get(&r.tenant));
-        let chip_w: usize = chip.iter().map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref())).sum();
+        let chip_w: usize = chip
+            .iter()
+            .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+            .sum();
         let mut spans = vec![Span::raw(" ")];
         spans.extend(chip);
         spans.extend([

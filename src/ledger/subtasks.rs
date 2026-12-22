@@ -21,9 +21,19 @@ pub struct SubtaskList {
 
 impl super::Ledger {
     /// Replace a task's list after a good run and clear its error.
-    pub fn subtasks_ok(&self, tenant: &str, task: &str, source: &str, items: &[SubtaskItem], at: DateTime<Utc>) -> anyhow::Result<()> {
+    pub fn subtasks_ok(
+        &self,
+        tenant: &str,
+        task: &str,
+        source: &str,
+        items: &[SubtaskItem],
+        at: DateTime<Utc>,
+    ) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM subtasks WHERE tenant = ?1 AND task_id = ?2", params![tenant, task])?;
+        tx.execute(
+            "DELETE FROM subtasks WHERE tenant = ?1 AND task_id = ?2",
+            params![tenant, task],
+        )?;
         {
             let mut ins = tx.prepare(
                 "INSERT INTO subtasks(tenant, task_id, idx, id, parent, title, state, spent_min, closed, url)
@@ -31,7 +41,16 @@ impl super::Ledger {
             )?;
             for (i, it) in items.iter().enumerate() {
                 ins.execute(params![
-                    tenant, task, i as i64, it.id, it.parent, it.title, it.state.as_str(), it.spent_min, it.closed, it.url
+                    tenant,
+                    task,
+                    i as i64,
+                    it.id,
+                    it.parent,
+                    it.title,
+                    it.state.as_str(),
+                    it.spent_min,
+                    it.closed,
+                    it.url
                 ])?;
             }
         }
@@ -46,7 +65,13 @@ impl super::Ledger {
     }
 
     /// Record a failed run; the stored items stay.
-    pub fn subtasks_failed(&self, tenant: &str, task: &str, error: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
+    pub fn subtasks_failed(
+        &self,
+        tenant: &str,
+        task: &str,
+        error: &str,
+        at: DateTime<Utc>,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT INTO subtask_lists(tenant, task_id, tried_at, error) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(tenant, task_id) DO UPDATE SET tried_at = ?3, error = ?4",
@@ -57,18 +82,29 @@ impl super::Ledger {
 
     /// Drop lists last tried before `before`, except the `keep` keys (tasks still polled).
     /// Returns how many lists went.
-    pub fn prune_subtasks(&self, before: DateTime<Utc>, keep: &[(String, String)]) -> anyhow::Result<usize> {
+    pub fn prune_subtasks(
+        &self,
+        before: DateTime<Utc>,
+        keep: &[(String, String)],
+    ) -> anyhow::Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
         let old: Vec<(String, String, String)> = {
             let mut st = tx.prepare("SELECT tenant, task_id, tried_at FROM subtask_lists")?;
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?
         };
         let mut n = 0;
         for (tenant, task, tried) in old {
             let stale = parse_time(&tried).map(|t| t < before).unwrap_or(true);
             if stale && !keep.iter().any(|(t, k)| *t == tenant && *k == task) {
-                tx.execute("DELETE FROM subtasks WHERE tenant = ?1 AND task_id = ?2", params![tenant, task])?;
-                tx.execute("DELETE FROM subtask_lists WHERE tenant = ?1 AND task_id = ?2", params![tenant, task])?;
+                tx.execute(
+                    "DELETE FROM subtasks WHERE tenant = ?1 AND task_id = ?2",
+                    params![tenant, task],
+                )?;
+                tx.execute(
+                    "DELETE FROM subtask_lists WHERE tenant = ?1 AND task_id = ?2",
+                    params![tenant, task],
+                )?;
                 n += 1;
             }
         }
@@ -85,7 +121,9 @@ impl super::Ledger {
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?)),
             )
             .optional()?;
-        let Some((source, ok_at, tried_at, error)) = head else { return Ok(None) };
+        let Some((source, ok_at, tried_at, error)) = head else {
+            return Ok(None);
+        };
         let mut st = self.conn.prepare(
             "SELECT id, parent, title, state, spent_min, closed, url FROM subtasks
              WHERE tenant = ?1 AND task_id = ?2 ORDER BY idx",
@@ -105,7 +143,13 @@ impl super::Ledger {
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(SubtaskList { source, ok_at: ok_at.as_deref().map(parse_time).transpose()?, tried_at: parse_time(&tried_at)?, error, items }))
+        Ok(Some(SubtaskList {
+            source,
+            ok_at: ok_at.as_deref().map(parse_time).transpose()?,
+            tried_at: parse_time(&tried_at)?,
+            error,
+            items,
+        }))
     }
 }
 
@@ -149,7 +193,8 @@ mod tests {
     #[test]
     fn ok_then_read_back() {
         let l = Ledger::open_memory().unwrap();
-        l.subtasks_ok("nova", "HRB-705", "youtrack", &items(), at(0)).unwrap();
+        l.subtasks_ok("nova", "HRB-705", "youtrack", &items(), at(0))
+            .unwrap();
         let s = l.subtask_list("nova", "HRB-705").unwrap().unwrap();
         assert_eq!(s.items, items());
         assert_eq!(s.source, "youtrack");
@@ -162,7 +207,8 @@ mod tests {
     #[test]
     fn first_failure_has_a_row_without_items() {
         let l = Ledger::open_memory().unwrap();
-        l.subtasks_failed("nova", "HRB-705", "exit 1: 401 Unauthorized", at(1)).unwrap();
+        l.subtasks_failed("nova", "HRB-705", "exit 1: 401 Unauthorized", at(1))
+            .unwrap();
         let s = l.subtask_list("nova", "HRB-705").unwrap().unwrap();
         assert_eq!(s.error.as_deref(), Some("exit 1: 401 Unauthorized"));
         assert_eq!(s.ok_at, None);
@@ -173,13 +219,16 @@ mod tests {
     #[test]
     fn failure_keeps_items_and_success_clears_error() {
         let l = Ledger::open_memory().unwrap();
-        l.subtasks_ok("nova", "HRB-705", "youtrack", &items(), at(0)).unwrap();
-        l.subtasks_failed("nova", "HRB-705", "timed out after 60s", at(5)).unwrap();
+        l.subtasks_ok("nova", "HRB-705", "youtrack", &items(), at(0))
+            .unwrap();
+        l.subtasks_failed("nova", "HRB-705", "timed out after 60s", at(5))
+            .unwrap();
         let s = l.subtask_list("nova", "HRB-705").unwrap().unwrap();
         assert_eq!(s.items.len(), 2);
         assert_eq!(s.error.as_deref(), Some("timed out after 60s"));
         assert_eq!((s.ok_at, s.tried_at), (Some(at(0)), at(5)));
-        l.subtasks_ok("nova", "HRB-705", "youtrack", &[], at(10)).unwrap();
+        l.subtasks_ok("nova", "HRB-705", "youtrack", &[], at(10))
+            .unwrap();
         let s = l.subtask_list("nova", "HRB-705").unwrap().unwrap();
         assert!(s.items.is_empty());
         assert_eq!(s.error, None);
@@ -190,12 +239,20 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         l.subtasks_ok("nova", "OLD", "s", &items(), at(0)).unwrap();
         l.subtasks_ok("nova", "KEEP", "s", &items(), at(0)).unwrap();
-        l.subtasks_ok("nova", "NEW", "s", &items(), at(60 * 24 * 40)).unwrap();
+        l.subtasks_ok("nova", "NEW", "s", &items(), at(60 * 24 * 40))
+            .unwrap();
         let keep = [("nova".to_string(), "KEEP".to_string())];
         let n = l.prune_subtasks(at(60 * 24 * 31), &keep).unwrap();
         assert_eq!(n, 1);
         assert_eq!(l.subtask_list("nova", "OLD").unwrap(), None);
-        let rows: i64 = l.conn.query_row("SELECT count(*) FROM subtasks WHERE task_id = 'OLD'", [], |r| r.get(0)).unwrap();
+        let rows: i64 = l
+            .conn
+            .query_row(
+                "SELECT count(*) FROM subtasks WHERE task_id = 'OLD'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(rows, 0, "its items go too");
         assert!(l.subtask_list("nova", "KEEP").unwrap().is_some());
         assert!(l.subtask_list("nova", "NEW").unwrap().is_some());
@@ -204,9 +261,13 @@ mod tests {
     #[test]
     fn lists_are_per_tenant() {
         let l = Ledger::open_memory().unwrap();
-        l.subtasks_ok("acme", "T-1", "youtrack", &items(), at(0)).unwrap();
+        l.subtasks_ok("acme", "T-1", "youtrack", &items(), at(0))
+            .unwrap();
         l.subtasks_failed("nova", "T-1", "boom", at(0)).unwrap();
-        assert_eq!(l.subtask_list("acme", "T-1").unwrap().unwrap().items.len(), 2);
+        assert_eq!(
+            l.subtask_list("acme", "T-1").unwrap().unwrap().items.len(),
+            2
+        );
         let v = l.subtask_list("nova", "T-1").unwrap().unwrap();
         assert!(v.items.is_empty() && v.error.is_some());
     }

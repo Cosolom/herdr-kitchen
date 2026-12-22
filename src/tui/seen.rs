@@ -24,7 +24,10 @@ pub struct Seen {
 
 impl Seen {
     pub fn load(state_dir: &Path) -> Self {
-        std::fs::read_to_string(state_dir.join(FILE)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(state_dir.join(FILE))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, state_dir: &Path) {
@@ -74,7 +77,10 @@ impl Seen {
 
 /// A snapshot's agents as `observe` and `unread` take them.
 pub fn agents_of(s: &crate::herdr::Snapshot) -> Vec<(String, Option<u64>)> {
-    s.agents.iter().map(|a| (a.pane_id.clone(), a.completion_seq)).collect()
+    s.agents
+        .iter()
+        .map(|a| (a.pane_id.clone(), a.completion_seq))
+        .collect()
 }
 
 /// How long the agent's pane keeps Herdr's focus before it goes back to the board, so Herdr's
@@ -117,9 +123,20 @@ mod tests {
         let mut s = Seen::default();
         s.observe(&agents(&[("p1", Some(10))]), None);
         let z = std::time::Duration::ZERO;
-        assert!(see_on_board(&api, &mut s, "p1", 12, Some("b"), Some("b"), z));
+        assert!(see_on_board(
+            &api,
+            &mut s,
+            "p1",
+            12,
+            Some("b"),
+            Some("b"),
+            z
+        ));
         assert_eq!(api.calls(), ["focus_pane p1", "focus_pane b"]);
-        assert!(!see_on_board(&api, &mut s, "p1", 12, Some("b"), Some("b"), z), "once");
+        assert!(
+            !see_on_board(&api, &mut s, "p1", 12, Some("b"), Some("b"), z),
+            "once"
+        );
         assert_eq!(api.count("focus_pane"), 2);
     }
 
@@ -129,7 +146,15 @@ mod tests {
         let mut s = Seen::default();
         s.observe(&agents(&[("p1", Some(10))]), None);
         let z = std::time::Duration::ZERO;
-        assert!(!see_on_board(&api, &mut s, "p1", 12, Some("b"), Some("other"), z));
+        assert!(!see_on_board(
+            &api,
+            &mut s,
+            "p1",
+            12,
+            Some("b"),
+            Some("other"),
+            z
+        ));
         assert_eq!(s.unread(&agents(&[("p1", Some(12))])).len(), 1);
         assert!(api.calls().is_empty(), "never pull the author's screen");
         // A board outside Herdr: seen, no focus to move.
@@ -145,10 +170,17 @@ mod tests {
     fn a_pane_met_first_is_seen_a_later_finish_is_unread() {
         let mut s = Seen::default();
         assert!(s.observe(&agents(&[("p1", Some(10)), ("p2", None)]), None));
-        assert!(s.unread(&agents(&[("p1", Some(10)), ("p2", None)])).is_empty(), "a new board lights nothing");
+        assert!(
+            s.unread(&agents(&[("p1", Some(10)), ("p2", None)]))
+                .is_empty(),
+            "a new board lights nothing"
+        );
         let now = agents(&[("p1", Some(12)), ("p2", Some(11))]);
         assert!(!s.observe(&now, None));
-        assert_eq!(s.unread(&now), [("p1".to_string(), 12), ("p2".to_string(), 11)].into());
+        assert_eq!(
+            s.unread(&now),
+            [("p1".to_string(), 12), ("p2".to_string(), 11)].into()
+        );
     }
 
     #[test]
@@ -167,7 +199,10 @@ mod tests {
         assert!(s.mark("p1", 12));
         assert!(!s.mark("p1", 12), "already seen: no second flick");
         assert!(s.unread(&agents(&[("p1", Some(12))])).is_empty());
-        assert_eq!(s.unread(&agents(&[("p1", Some(13))])), [("p1".to_string(), 13)].into());
+        assert_eq!(
+            s.unread(&agents(&[("p1", Some(13))])),
+            [("p1".to_string(), 13)].into()
+        );
     }
 
     #[test]
@@ -179,6 +214,10 @@ mod tests {
         s.save(dir.path());
         let back = Seen::load(dir.path());
         assert_eq!(back, s);
-        assert_eq!(back.unread(&agents(&[("p1", Some(11))])), [("p1".to_string(), 11)].into(), "a finish while the board was down");
+        assert_eq!(
+            back.unread(&agents(&[("p1", Some(11))])),
+            [("p1".to_string(), 11)].into(),
+            "a finish while the board was down"
+        );
     }
 }

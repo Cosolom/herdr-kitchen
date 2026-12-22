@@ -62,8 +62,12 @@ impl Scheduler {
             .collect();
         wanted.push((CHEF.into(), cfg.home.join("kitchen.toml"), cfg.home.clone()));
 
-        let gone: Vec<String> =
-            self.sources.keys().filter(|k| !wanted.iter().any(|(id, _, _)| id == *k)).cloned().collect();
+        let gone: Vec<String> = self
+            .sources
+            .keys()
+            .filter(|k| !wanted.iter().any(|(id, _, _)| id == *k))
+            .cloned()
+            .collect();
         for id in gone {
             self.sources.remove(&id);
             ledger.sync_jobs(&id, &[])?;
@@ -72,7 +76,10 @@ impl Scheduler {
 
         for (id, path, root) in wanted {
             let now = stamp(&path);
-            let known = self.sources.get(&id).is_some_and(|s| s.stamp == now && s.path == path);
+            let known = self
+                .sources
+                .get(&id)
+                .is_some_and(|s| s.stamp == now && s.path == path);
             if known {
                 continue;
             }
@@ -90,9 +97,15 @@ impl Scheduler {
                 src.jobs.clear();
                 ledger.drop_job_file(&id)?;
             } else {
-                let parsed = std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|text| {
-                    if id == CHEF { super::config::parse_home_jobs(&text) } else { super::config::parse_jobs(&text) }
-                });
+                let parsed = std::fs::read_to_string(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|text| {
+                        if id == CHEF {
+                            super::config::parse_home_jobs(&text)
+                        } else {
+                            super::config::parse_jobs(&text)
+                        }
+                    });
                 match parsed {
                     Ok(jobs) => {
                         src.jobs = jobs;
@@ -101,16 +114,25 @@ impl Scheduler {
                     Err(e) => ledger.set_job_file(&id, &shown, Some(&format!("{e:#}")))?,
                 }
             }
-            let rows: Vec<(String, &'static str, String)> =
-                src.jobs.iter().map(|j| (j.id.clone(), j.kind().as_str(), j.schedule.to_string())).collect();
-            let rows: Vec<(&str, &str, &str)> = rows.iter().map(|(a, b, c)| (a.as_str(), *b, c.as_str())).collect();
+            let rows: Vec<(String, &'static str, String)> = src
+                .jobs
+                .iter()
+                .map(|j| (j.id.clone(), j.kind().as_str(), j.schedule.to_string()))
+                .collect();
+            let rows: Vec<(&str, &str, &str)> = rows
+                .iter()
+                .map(|(a, b, c)| (a.as_str(), *b, c.as_str()))
+                .collect();
             ledger.sync_jobs(&id, &rows)?;
         }
         Ok(())
     }
 
     pub fn jobs(&self, tenant: &str) -> &[Job] {
-        self.sources.get(tenant).map(|s| s.jobs.as_slice()).unwrap_or_default()
+        self.sources
+            .get(tenant)
+            .map(|s| s.jobs.as_slice())
+            .unwrap_or_default()
     }
 
     pub fn job(&self, tenant: &str, id: &str) -> Option<&Job> {
@@ -124,7 +146,10 @@ impl Scheduler {
 
     /// Every known tenant (and the chef) with its root.
     pub fn roots(&self) -> Vec<(String, PathBuf)> {
-        self.sources.iter().map(|(id, s)| (id.clone(), s.root.clone())).collect()
+        self.sources
+            .iter()
+            .map(|(id, s)| (id.clone(), s.root.clone()))
+            .collect()
     }
 
     /// The jobs due at `now`. The only write is a cron job's first `next_due`.
@@ -134,7 +159,9 @@ impl Scheduler {
         let mut out = Vec::new();
         for (tenant, src) in &self.sources {
             for job in &src.jobs {
-                let Some(row) = rows.iter().find(|r| &r.tenant == tenant && r.id == job.id) else { continue };
+                let Some(row) = rows.iter().find(|r| &r.tenant == tenant && r.id == job.id) else {
+                    continue;
+                };
                 let due = |skipped, next_due, took_request| Due {
                     tenant: tenant.clone(),
                     job: job.clone(),
@@ -156,8 +183,12 @@ impl Scheduler {
                 }
                 let next = job.schedule.next_after(now);
                 match row.next_due.map(|t| t.with_timezone(&Local)) {
-                    None if job.schedule.is_every() && !busy => out.push(due(false, Some(next), false)),
-                    None => ledger.set_next_due(tenant, &job.id, next.with_timezone(&chrono::Utc))?,
+                    None if job.schedule.is_every() && !busy => {
+                        out.push(due(false, Some(next), false))
+                    }
+                    None => {
+                        ledger.set_next_due(tenant, &job.id, next.with_timezone(&chrono::Utc))?
+                    }
                     Some(d) if now >= d => {
                         let stale = now - d > GRACE && !job.catch_up;
                         out.push(due(busy || stale, Some(next), false));
@@ -188,7 +219,11 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().join("t");
             std::fs::create_dir_all(root.join(".kitchen")).unwrap();
-            let e = Env { dir, ledger: Ledger::open_memory().unwrap(), sched: Scheduler::default() };
+            let e = Env {
+                dir,
+                ledger: Ledger::open_memory().unwrap(),
+                sched: Scheduler::default(),
+            };
             e.write_home(&format!(
                 "{home_extra}\n[[tenant]]\nid = \"t\"\nworkspace = \"t\"\nroot = \"{}\"\n",
                 root.display().to_string().replace('\\', "/")
@@ -201,7 +236,15 @@ mod tests {
         }
 
         fn write_checks(&self, text: &str) {
-            std::fs::write(self.dir.path().join("t").join(".kitchen").join("checks.toml"), text).unwrap();
+            std::fs::write(
+                self.dir
+                    .path()
+                    .join("t")
+                    .join(".kitchen")
+                    .join("checks.toml"),
+                text,
+            )
+            .unwrap();
         }
 
         fn reload(&mut self) {
@@ -215,24 +258,45 @@ mod tests {
 
         /// Record a due run the way the bus does, then finish it.
         fn run(&self, d: &Due) {
-            let phase = if d.skipped { Phase::Skipped } else { Phase::Script };
+            let phase = if d.skipped {
+                Phase::Skipped
+            } else {
+                Phase::Script
+            };
             let id = self
                 .ledger
-                .begin_run(&d.tenant, &d.job.id, Purpose::Script, phase, d.next_due.map(|t| t.with_timezone(&Utc)), d.took_request)
+                .begin_run(
+                    &d.tenant,
+                    &d.job.id,
+                    Purpose::Script,
+                    phase,
+                    d.next_due.map(|t| t.with_timezone(&Utc)),
+                    d.took_request,
+                )
                 .unwrap();
             if !d.skipped {
-                self.ledger.finish_run(id, crate::inspector::envelope::Verdict::Pass, None).unwrap();
+                self.ledger
+                    .finish_run(id, crate::inspector::envelope::Verdict::Pass, None)
+                    .unwrap();
             }
         }
 
         fn next_due(&self, job: &str) -> Option<DateTime<Local>> {
-            let j = self.ledger.jobs(Some("t")).unwrap().into_iter().find(|j| j.id == job).unwrap();
+            let j = self
+                .ledger
+                .jobs(Some("t"))
+                .unwrap()
+                .into_iter()
+                .find(|j| j.id == job)
+                .unwrap();
             j.next_due.map(|t| t.with_timezone(&Local))
         }
     }
 
     fn job(id: &str, schedule: &str, extra: &str) -> String {
-        format!("[[job]]\nid = \"{id}\"\ncommand = [\"sh\", \"x.sh\"]\nschedule = \"{schedule}\"\n{extra}\n")
+        format!(
+            "[[job]]\nid = \"{id}\"\ncommand = [\"sh\", \"x.sh\"]\nschedule = \"{schedule}\"\n{extra}\n"
+        )
     }
 
     fn at(h: u32, m: u32) -> DateTime<Local> {
@@ -272,7 +336,13 @@ mod tests {
         let mut e = Env::new("");
         e.write_checks(&job("server", "every 15m", ""));
         e.reload();
-        e.ledger.set_next_due("t", "server", (at(20, 0) - Duration::hours(10)).with_timezone(&Utc)).unwrap();
+        e.ledger
+            .set_next_due(
+                "t",
+                "server",
+                (at(20, 0) - Duration::hours(10)).with_timezone(&Utc),
+            )
+            .unwrap();
         let d = e.due(at(20, 0));
         assert_eq!(d.len(), 1);
         assert!(!d[0].skipped);
@@ -286,11 +356,19 @@ mod tests {
         let mut e = Env::new("");
         e.write_checks(&job("server", "every 15m", "catch_up = false"));
         e.reload();
-        e.ledger.set_next_due("t", "server", (at(20, 0) - Duration::hours(10)).with_timezone(&Utc)).unwrap();
+        e.ledger
+            .set_next_due(
+                "t",
+                "server",
+                (at(20, 0) - Duration::hours(10)).with_timezone(&Utc),
+            )
+            .unwrap();
         let d = e.due(at(20, 0));
         assert!(d.len() == 1 && d[0].skipped);
         e.run(&d[0]);
-        e.ledger.set_next_due("t", "server", (at(20, 29)).with_timezone(&Utc)).unwrap();
+        e.ledger
+            .set_next_due("t", "server", (at(20, 29)).with_timezone(&Utc))
+            .unwrap();
         let d = e.due(at(20, 30));
         assert!(d.len() == 1 && !d[0].skipped, "a minute late is on time");
     }
@@ -300,8 +378,12 @@ mod tests {
         let mut e = Env::new("");
         e.write_checks(&job("server", "every 15m", ""));
         e.reload();
-        e.ledger.set_next_due("t", "server", at(10, 0).with_timezone(&Utc)).unwrap();
-        e.ledger.begin_run("t", "server", Purpose::Script, Phase::Script, None, false).unwrap();
+        e.ledger
+            .set_next_due("t", "server", at(10, 0).with_timezone(&Utc))
+            .unwrap();
+        e.ledger
+            .begin_run("t", "server", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
         let d = e.due(at(10, 0));
         assert!(d.len() == 1 && d[0].skipped);
         assert_eq!(d[0].next_due, Some(at(10, 15)));
@@ -314,9 +396,17 @@ mod tests {
         e.reload();
         e.due(at(8, 0));
         e.ledger.request_run("t", "daily").unwrap();
-        let busy = e.ledger.begin_run("t", "daily", Purpose::Script, Phase::Script, None, false).unwrap();
-        assert!(e.due(at(8, 1)).is_empty(), "a request waits for the running run");
-        e.ledger.finish_run(busy, crate::inspector::envelope::Verdict::Pass, None).unwrap();
+        let busy = e
+            .ledger
+            .begin_run("t", "daily", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
+        assert!(
+            e.due(at(8, 1)).is_empty(),
+            "a request waits for the running run"
+        );
+        e.ledger
+            .finish_run(busy, crate::inspector::envelope::Verdict::Pass, None)
+            .unwrap();
         let d = e.due(at(8, 2));
         assert_eq!(d.len(), 1);
         assert!(d[0].took_request && !d[0].skipped);
@@ -352,19 +442,32 @@ mod tests {
     #[test]
     fn bad_file_keeps_last_good_jobs() {
         let mut e = Env::new("");
-        e.write_checks(&format!("{}{}", job("a", "every 15m", ""), job("b", "every 1h", "")));
+        e.write_checks(&format!(
+            "{}{}",
+            job("a", "every 15m", ""),
+            job("b", "every 1h", "")
+        ));
         e.reload();
         e.write_checks("[[job");
         e.reload();
         assert_eq!(e.sched.jobs("t").len(), 2);
         assert_eq!(e.ledger.jobs(Some("t")).unwrap().len(), 2);
         let f = e.ledger.job_files().unwrap();
-        assert!(f.iter().any(|f| f.tenant == "t" && f.error.is_some()), "{f:?}");
+        assert!(
+            f.iter().any(|f| f.tenant == "t" && f.error.is_some()),
+            "{f:?}"
+        );
         assert_eq!(e.due(at(10, 0)).len(), 2, "the last good jobs still run");
         e.write_checks(&job("a", "every 15m", ""));
         e.reload();
         assert_eq!(e.sched.jobs("t").len(), 1);
-        assert!(e.ledger.job_files().unwrap().iter().all(|f| f.error.is_none()));
+        assert!(
+            e.ledger
+                .job_files()
+                .unwrap()
+                .iter()
+                .all(|f| f.error.is_none())
+        );
     }
 
     #[test]
@@ -375,14 +478,24 @@ mod tests {
         assert!(e.sched.jobs("t").is_empty());
         assert!(e.ledger.jobs(Some("t")).unwrap().is_empty());
         let f = e.ledger.job_files().unwrap();
-        let err = f.iter().find(|f| f.tenant == "t").unwrap().error.clone().unwrap();
+        let err = f
+            .iter()
+            .find(|f| f.tenant == "t")
+            .unwrap()
+            .error
+            .clone()
+            .unwrap();
         assert!(err.contains("schedule"), "{err}");
     }
 
     #[test]
     fn removed_job_and_tenant_leave_the_ledger() {
         let mut e = Env::new("");
-        e.write_checks(&format!("{}{}", job("a", "every 15m", ""), job("b", "every 1h", "")));
+        e.write_checks(&format!(
+            "{}{}",
+            job("a", "every 15m", ""),
+            job("b", "every 1h", "")
+        ));
         e.reload();
         e.write_checks(&job("a", "every 15m", "timeout = \"1m\""));
         e.reload();
@@ -391,7 +504,13 @@ mod tests {
         e.reload();
         assert!(e.ledger.jobs(Some("t")).unwrap().is_empty());
         assert!(e.sched.jobs("t").is_empty());
-        assert!(!e.ledger.job_files().unwrap().iter().any(|f| f.tenant == "t"));
+        assert!(
+            !e.ledger
+                .job_files()
+                .unwrap()
+                .iter()
+                .any(|f| f.tenant == "t")
+        );
     }
 
     #[test]
@@ -404,7 +523,9 @@ mod tests {
 
     #[test]
     fn chef_jobs_come_from_kitchen_toml() {
-        let mut e = Env::new("[[job]]\nid = \"drift\"\nprompt = \"Weekly drift.\"\nschedule = \"0 9 * * 1\"\n");
+        let mut e = Env::new(
+            "[[job]]\nid = \"drift\"\nprompt = \"Weekly drift.\"\nschedule = \"0 9 * * 1\"\n",
+        );
         e.reload();
         assert_eq!(e.sched.jobs(CHEF).len(), 1);
         assert_eq!(e.ledger.jobs(Some(CHEF)).unwrap().len(), 1);
@@ -417,6 +538,14 @@ mod tests {
         e.reload();
         assert!(e.sched.jobs(CHEF).is_empty());
         let f = e.ledger.job_files().unwrap();
-        assert!(f.iter().find(|f| f.tenant == CHEF).unwrap().error.as_deref().unwrap().contains("not allowed"));
+        assert!(
+            f.iter()
+                .find(|f| f.tenant == CHEF)
+                .unwrap()
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("not allowed")
+        );
     }
 }

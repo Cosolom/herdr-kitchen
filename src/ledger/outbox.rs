@@ -59,42 +59,58 @@ impl Ledger {
 
     /// Texts of rows not settled (`queued`, `sending`, `unknown`): their images are kept.
     pub fn pending_outbox_texts(&self) -> anyhow::Result<Vec<String>> {
-        let mut st = self.conn.prepare("SELECT text FROM outbox WHERE state IN ('queued', 'sending', 'unknown')")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT text FROM outbox WHERE state IN ('queued', 'sending', 'unknown')")?;
         let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// About to hand the row to Herdr: a bus that dies now leaves it `sending`.
     pub fn mark_sending(&self, id: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE outbox SET state = 'sending' WHERE id = ?1 AND state = 'queued'", [id])?;
+        self.conn.execute(
+            "UPDATE outbox SET state = 'sending' WHERE id = ?1 AND state = 'queued'",
+            [id],
+        )?;
         Ok(())
     }
 
     /// Herdr refused the row (the pane went blocked): it waits again.
     pub fn requeue_prompt(&self, id: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE outbox SET state = 'queued' WHERE id = ?1 AND state = 'sending'", [id])?;
+        self.conn.execute(
+            "UPDATE outbox SET state = 'queued' WHERE id = ?1 AND state = 'sending'",
+            [id],
+        )?;
         Ok(())
     }
 
     pub fn mark_prompt_delivered(&self, id: i64) -> anyhow::Result<()> {
-        self.conn
-            .execute("UPDATE outbox SET delivered_at = ?2, state = 'delivered' WHERE id = ?1", params![id, now()])?;
+        self.conn.execute(
+            "UPDATE outbox SET delivered_at = ?2, state = 'delivered' WHERE id = ?1",
+            params![id, now()],
+        )?;
         Ok(())
     }
 
     /// The message will never be sent (its agent is gone, or its answer goes back to the pass).
     pub fn drop_queued_prompt(&self, id: i64) -> anyhow::Result<()> {
-        self.conn
-            .execute("UPDATE outbox SET dropped_at = ?2, state = 'dropped' WHERE id = ?1", params![id, now()])?;
+        self.conn.execute(
+            "UPDATE outbox SET dropped_at = ?2, state = 'dropped' WHERE id = ?1",
+            params![id, now()],
+        )?;
         Ok(())
     }
 
     /// At bus start: rows left `sending` by a bus that died may or may not have arrived. They
     /// become `unknown`; returns the questions they answer (plain messages are only logged).
     pub fn sending_to_unknown(&self) -> anyhow::Result<Vec<i64>> {
-        let mut st = self.conn.prepare("UPDATE outbox SET state = 'unknown' WHERE state = 'sending' RETURNING question_id")?;
+        let mut st = self.conn.prepare(
+            "UPDATE outbox SET state = 'unknown' WHERE state = 'sending' RETURNING question_id",
+        )?;
         let rows = st.query_map([], |r| r.get::<_, Option<i64>>(0))?;
-        Ok(rows.filter_map(|r| r.transpose()).collect::<Result<_, _>>()?)
+        Ok(rows
+            .filter_map(|r| r.transpose())
+            .collect::<Result<_, _>>()?)
     }
 }
 
@@ -109,12 +125,21 @@ mod tests {
         let b = l.queue_prompt(7, "human", "second").unwrap();
         let c = l.queue_prompt(8, "chef", "other").unwrap();
         let texts = |v: Vec<Queued>| v.into_iter().map(|q| q.text).collect::<Vec<_>>();
-        assert_eq!(texts(l.queued_prompts(Some(7)).unwrap()), ["first", "second"]);
-        assert_eq!(texts(l.queued_prompts(None).unwrap()), ["first", "second", "other"]);
+        assert_eq!(
+            texts(l.queued_prompts(Some(7)).unwrap()),
+            ["first", "second"]
+        );
+        assert_eq!(
+            texts(l.queued_prompts(None).unwrap()),
+            ["first", "second", "other"]
+        );
         l.mark_prompt_delivered(a).unwrap();
         l.drop_queued_prompt(c).unwrap();
         let left = l.queued_prompts(None).unwrap();
         assert_eq!(left.len(), 1);
-        assert_eq!((left[0].id, left[0].agent_id, left[0].sender.as_str()), (b, 7, "human"));
+        assert_eq!(
+            (left[0].id, left[0].agent_id, left[0].sender.as_str()),
+            (b, 7, "human")
+        );
     }
 }

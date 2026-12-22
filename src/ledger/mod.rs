@@ -16,14 +16,14 @@ mod outbox;
 mod steps;
 mod subtasks;
 mod worktrees;
+pub use ask::{NewAsk, Recipient};
 pub use holds::{Hold, Holds};
-pub use steps::{Step, StepIn, StepList};
 pub use jobs::{CheckState, JobFile, JobRow, Phase, Purpose, RunRow, Triage, TriageDecision};
+pub use migrate::SCHEMA_VERSION;
+pub use outbox::Queued;
+pub use steps::{Step, StepIn, StepList};
 pub use subtasks::SubtaskList;
 pub use worktrees::{NewWorktree, WorktreeRow};
-pub use migrate::SCHEMA_VERSION;
-pub use ask::{NewAsk, Recipient};
-pub use outbox::Queued;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -163,7 +163,8 @@ pub struct Handoff {
     pub steps: Option<String>,
 }
 
-const HANDOFF_COLS: &str = "h.id, h.tenant, h.agent_id, h.task_id, h.title, h.brief, h.sender, h.ref, h.short, h.steps";
+const HANDOFF_COLS: &str =
+    "h.id, h.tenant, h.agent_id, h.task_id, h.title, h.brief, h.sender, h.ref, h.short, h.steps";
 
 fn handoff_row(r: &rusqlite::Row) -> rusqlite::Result<Handoff> {
     Ok(Handoff {
@@ -294,7 +295,8 @@ fn set_wal(conn: &Connection, busy: std::time::Duration) -> rusqlite::Result<()>
         match conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0)) {
             Ok(_) => return Ok(()),
             Err(rusqlite::Error::SqliteFailure(e, _))
-                if e.code == rusqlite::ErrorCode::DatabaseBusy && std::time::Instant::now() < deadline =>
+                if e.code == rusqlite::ErrorCode::DatabaseBusy
+                    && std::time::Instant::now() < deadline =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
@@ -333,7 +335,9 @@ pub struct TaskRow {
 /// What `accept_task` found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Accept {
-    Accepted { agent_id: Option<i64> },
+    Accepted {
+        agent_id: Option<i64>,
+    },
     NoTask,
     /// The task's newest row is not `done` (its status).
     NotDone(String),
@@ -363,8 +367,7 @@ pub struct FixEnded {
     pub agent_id: Option<i64>,
 }
 
-const TASK_COLS: &str =
-    "tenant, task_id, title, status, agent_id, retro, started_at, ended_at, cost_usd, tokens, ctx_peak_k, ref, short, accepted_at";
+const TASK_COLS: &str = "tenant, task_id, title, status, agent_id, retro, started_at, ended_at, cost_usd, tokens, ctx_peak_k, ref, short, accepted_at";
 
 fn task_row(r: &rusqlite::Row) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
@@ -510,7 +513,11 @@ impl Ledger {
 
     /// Mirror the configured tenants (priority, autonomy) so processes without the config
     /// (the bus) can read them.
-    pub fn sync_tenants(&self, tenants: &[Tenant], defaults: &crate::config::Defaults) -> anyhow::Result<()> {
+    pub fn sync_tenants(
+        &self,
+        tenants: &[Tenant],
+        defaults: &crate::config::Defaults,
+    ) -> anyhow::Result<()> {
         for t in tenants {
             self.conn.execute(
                 "INSERT INTO tenants(id, priority, autonomy) VALUES (?1, ?2, ?3)
@@ -528,10 +535,15 @@ impl Ledger {
         }
         let s: Option<String> = self
             .conn
-            .query_row("SELECT autonomy FROM tenants WHERE id = ?1", [tenant], |r| r.get(0))
+            .query_row(
+                "SELECT autonomy FROM tenants WHERE id = ?1",
+                [tenant],
+                |r| r.get(0),
+            )
             .optional()?
             .flatten();
-        Ok(s.and_then(|s| s.parse().ok()).unwrap_or(crate::config::Autonomy::Command))
+        Ok(s.and_then(|s| s.parse().ok())
+            .unwrap_or(crate::config::Autonomy::Command))
     }
 
     pub fn has_open_plan(&self, tenant: &str) -> anyhow::Result<bool> {
@@ -565,7 +577,9 @@ impl Ledger {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT {AGENT_COLS} FROM agents WHERE pane_id = ?1 AND closed_at IS NULL"),
+                &format!(
+                    "SELECT {AGENT_COLS} FROM agents WHERE pane_id = ?1 AND closed_at IS NULL"
+                ),
                 [pane_id],
                 agent_row,
             )
@@ -575,7 +589,11 @@ impl Ledger {
     pub fn agent(&self, id: i64) -> anyhow::Result<Option<Agent>> {
         Ok(self
             .conn
-            .query_row(&format!("SELECT {AGENT_COLS} FROM agents WHERE id = ?1"), [id], agent_row)
+            .query_row(
+                &format!("SELECT {AGENT_COLS} FROM agents WHERE id = ?1"),
+                [id],
+                agent_row,
+            )
             .optional()?)
     }
 
@@ -584,7 +602,9 @@ impl Ledger {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT {AGENT_COLS} FROM agents WHERE session_id = ?1 AND closed_at IS NULL"),
+                &format!(
+                    "SELECT {AGENT_COLS} FROM agents WHERE session_id = ?1 AND closed_at IS NULL"
+                ),
                 [session_id],
                 agent_row,
             )
@@ -592,10 +612,12 @@ impl Ledger {
     }
 
     pub fn live_agents(&self) -> anyhow::Result<Vec<Agent>> {
-        let mut st = self
-            .conn
-            .prepare(&format!("SELECT {AGENT_COLS} FROM agents WHERE closed_at IS NULL ORDER BY id"))?;
-        let rows = st.query_map([], agent_row)?.collect::<Result<Vec<_>, _>>()?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {AGENT_COLS} FROM agents WHERE closed_at IS NULL ORDER BY id"
+        ))?;
+        let rows = st
+            .query_map([], agent_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
@@ -637,18 +659,26 @@ impl Ledger {
     }
 
     pub fn set_state(&self, id: i64, state: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET state = ?2 WHERE id = ?1", params![id, state])?;
+        self.conn.execute(
+            "UPDATE agents SET state = ?2 WHERE id = ?1",
+            params![id, state],
+        )?;
         Ok(())
     }
 
     pub fn set_session(&self, id: i64, session_id: &str) -> anyhow::Result<()> {
-        self.conn
-            .execute("UPDATE agents SET session_id = ?2 WHERE id = ?1", params![id, session_id])?;
+        self.conn.execute(
+            "UPDATE agents SET session_id = ?2 WHERE id = ?1",
+            params![id, session_id],
+        )?;
         Ok(())
     }
 
     pub fn set_cost(&self, id: i64, usd: f64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET cost_usd = ?2 WHERE id = ?1", params![id, usd])?;
+        self.conn.execute(
+            "UPDATE agents SET cost_usd = ?2 WHERE id = ?1",
+            params![id, usd],
+        )?;
         Ok(())
     }
 
@@ -667,7 +697,11 @@ impl Ledger {
     fn commis_row(&self, pane: &str) -> anyhow::Result<Option<i64>> {
         Ok(self
             .conn
-            .query_row("SELECT id FROM agents WHERE pane_id = ?1 ORDER BY id DESC", [pane], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM agents WHERE pane_id = ?1 ORDER BY id DESC",
+                [pane],
+                |r| r.get(0),
+            )
             .optional()?)
     }
 
@@ -692,7 +726,13 @@ impl Ledger {
 
     /// A subagent of `cook` stopped: record its tokens and close it. A Stop without a
     /// Start (hook missed or reordered) inserts the row closed.
-    pub fn commis_stop(&self, cook: &Agent, key: &str, name: &str, tokens: Option<u64>) -> anyhow::Result<()> {
+    pub fn commis_stop(
+        &self,
+        cook: &Agent,
+        key: &str,
+        name: &str,
+        tokens: Option<u64>,
+    ) -> anyhow::Result<()> {
         let pane = Self::commis_pane(cook, key);
         self.immediate(|l| {
             let id = match l.commis_row(&pane)? {
@@ -708,7 +748,10 @@ impl Ledger {
                 })?,
             };
             if let Some(t) = tokens {
-                l.conn.execute("UPDATE agents SET tokens = ?2 WHERE id = ?1", params![id, t as i64])?;
+                l.conn.execute(
+                    "UPDATE agents SET tokens = ?2 WHERE id = ?1",
+                    params![id, t as i64],
+                )?;
             }
             l.close_agent(id, "done")
         })
@@ -721,14 +764,24 @@ impl Ledger {
                  (SELECT id FROM agents WHERE role = 'cook' AND closed_at IS NULL)
              ORDER BY id"
         ))?;
-        let rows = st.query_map([], agent_row)?.collect::<Result<Vec<_>, _>>()?;
+        let rows = st
+            .query_map([], agent_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
     #[cfg(test)]
     pub(crate) fn all_commis_for_test(&self) -> Vec<Agent> {
-        let mut st = self.conn.prepare(&format!("SELECT {AGENT_COLS} FROM agents WHERE role = 'commis'")).unwrap();
-        st.query_map([], agent_row).unwrap().map(Result::unwrap).collect()
+        let mut st = self
+            .conn
+            .prepare(&format!(
+                "SELECT {AGENT_COLS} FROM agents WHERE role = 'commis'"
+            ))
+            .unwrap();
+        st.query_map([], agent_row)
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
     }
 
     /// Close the live commis of a cook; returns how many.
@@ -752,24 +805,44 @@ impl Ledger {
     }
 
     /// Runtime autonomy set from the TUI or `kitchen autonomy`; beats `kitchen.toml`.
-    pub fn autonomy_override(&self, tenant: &str) -> anyhow::Result<Option<crate::config::Autonomy>> {
+    pub fn autonomy_override(
+        &self,
+        tenant: &str,
+    ) -> anyhow::Result<Option<crate::config::Autonomy>> {
         let s: Option<String> = self
             .conn
-            .query_row("SELECT autonomy FROM tenant_overrides WHERE tenant = ?1", [tenant], |r| r.get(0))
+            .query_row(
+                "SELECT autonomy FROM tenant_overrides WHERE tenant = ?1",
+                [tenant],
+                |r| r.get(0),
+            )
             .optional()?;
         s.map(|s| s.parse()).transpose()
     }
 
-    pub fn set_autonomy_override(&self, tenant: &str, mode: crate::config::Autonomy) -> anyhow::Result<()> {
+    pub fn set_autonomy_override(
+        &self,
+        tenant: &str,
+        mode: crate::config::Autonomy,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT INTO tenant_overrides(tenant, autonomy, set_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(tenant) DO UPDATE SET autonomy = excluded.autonomy, set_at = excluded.set_at",
             params![tenant, mode.as_str(), now()],
         )?;
-        self.log_event("autonomy_changed", &serde_json::json!({"tenant": tenant, "autonomy": mode.as_str()}))
+        self.log_event(
+            "autonomy_changed",
+            &serde_json::json!({"tenant": tenant, "autonomy": mode.as_str()}),
+        )
     }
 
-    pub fn set_usage(&self, id: i64, tokens: u64, ctx_k: u32, ctx_peak_k: u32) -> anyhow::Result<()> {
+    pub fn set_usage(
+        &self,
+        id: i64,
+        tokens: u64,
+        ctx_k: u32,
+        ctx_peak_k: u32,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "UPDATE agents SET tokens = ?2, ctx_k = ?3, ctx_peak_k = ?4 WHERE id = ?1",
             params![id, tokens as i64, ctx_k, ctx_peak_k],
@@ -779,19 +852,28 @@ impl Ledger {
 
     /// The model and effort of the agent's newest turn (the bus writes them on a change).
     pub fn set_model(&self, id: i64, model: &str, effort: Option<&str>) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET model = ?2, effort = ?3 WHERE id = ?1", params![id, model, effort])?;
+        self.conn.execute(
+            "UPDATE agents SET model = ?2, effort = ?3 WHERE id = ?1",
+            params![id, model, effort],
+        )?;
         Ok(())
     }
 
     /// The agent's kind, once its launch resolved it (a cook's row is reserved before).
     pub fn set_kind(&self, id: i64, kind: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET kind = ?2 WHERE id = ?1", params![id, kind])?;
+        self.conn.execute(
+            "UPDATE agents SET kind = ?2 WHERE id = ?1",
+            params![id, kind],
+        )?;
         Ok(())
     }
 
     /// The context window the agent's transcript reports (tokens), `None` when it reports none.
     pub fn set_ctx_window(&self, id: i64, window: Option<i64>) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET ctx_window = ?2 WHERE id = ?1", params![id, window])?;
+        self.conn.execute(
+            "UPDATE agents SET ctx_window = ?2 WHERE id = ?1",
+            params![id, window],
+        )?;
         Ok(())
     }
 
@@ -811,7 +893,13 @@ impl Ledger {
 
     /// Set the agent's baseline for `day` outright: an adopted session counts only what it
     /// spends after the adoption.
-    pub fn set_spend_baseline(&self, agent_id: i64, day: &str, cost_start: f64, tokens_start: i64) -> anyhow::Result<()> {
+    pub fn set_spend_baseline(
+        &self,
+        agent_id: i64,
+        day: &str,
+        cost_start: f64,
+        tokens_start: i64,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO spend_days(agent_id, day, cost_start, tokens_start) VALUES (?1, ?2, ?3, ?4)",
             params![agent_id, day, cost_start, tokens_start],
@@ -833,11 +921,22 @@ impl Ledger {
 
     pub fn tokens_today(&self, tenant: &str, day: &str) -> anyhow::Result<Option<i64>> {
         Ok(self
-            .today(tenant, day, "MAX(a.tokens - COALESCE(s.tokens_start, 0), 0)", "a.tokens")?
+            .today(
+                tenant,
+                day,
+                "MAX(a.tokens - COALESCE(s.tokens_start, 0), 0)",
+                "a.tokens",
+            )?
             .map(|v| v as i64))
     }
 
-    fn today(&self, tenant: &str, day: &str, delta: &str, known: &str) -> anyhow::Result<Option<f64>> {
+    fn today(
+        &self,
+        tenant: &str,
+        day: &str,
+        delta: &str,
+        known: &str,
+    ) -> anyhow::Result<Option<f64>> {
         let (n, sum): (i64, Option<f64>) = self.conn.query_row(
             &format!(
                 "SELECT COUNT(*), SUM({delta}) FROM agents a
@@ -848,13 +947,22 @@ impl Ledger {
             params![tenant, day],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        Ok(if n == 0 { None } else { Some(sum.unwrap_or(0.0)) })
+        Ok(if n == 0 {
+            None
+        } else {
+            Some(sum.unwrap_or(0.0))
+        })
     }
 
     #[cfg(test)]
     pub(crate) fn backdate_for_test(&self, id: i64) {
         let y = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
-        self.conn.execute("UPDATE agents SET created_at = ?2 WHERE id = ?1", params![id, y]).unwrap();
+        self.conn
+            .execute(
+                "UPDATE agents SET created_at = ?2 WHERE id = ?1",
+                params![id, y],
+            )
+            .unwrap();
     }
 
     // ----- questions -----
@@ -989,7 +1097,9 @@ impl Ledger {
              WHERE q.status IN ('open', 'delivery_failed') AND {filter}
              ORDER BY COALESCE(t.priority, 1000), q.asked_at, q.id"
         ))?;
-        let rows = st.query_map([now()], question_row)?.collect::<Result<Vec<_>, _>>()?;
+        let rows = st
+            .query_map([now()], question_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
@@ -1020,17 +1130,28 @@ impl Ledger {
     pub fn question(&self, id: i64) -> anyhow::Result<Option<Question>> {
         Ok(self
             .conn
-            .query_row(&format!("SELECT {Q_COLS} FROM questions q WHERE q.id = ?1"), [id], question_row)
+            .query_row(
+                &format!("SELECT {Q_COLS} FROM questions q WHERE q.id = ?1"),
+                [id],
+                question_row,
+            )
             .optional()?)
     }
 
     /// Open human questions not yet notified (and not snoozed): the bus notifies these.
     pub fn to_notify(&self) -> anyhow::Result<Vec<Question>> {
-        Ok(self.human_queue()?.into_iter().filter(|q| q.notified_at.is_none()).collect())
+        Ok(self
+            .human_queue()?
+            .into_iter()
+            .filter(|q| q.notified_at.is_none())
+            .collect())
     }
 
     pub fn mark_notified(&self, qid: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE questions SET notified_at = ?2 WHERE id = ?1", params![qid, now()])?;
+        self.conn.execute(
+            "UPDATE questions SET notified_at = ?2 WHERE id = ?1",
+            params![qid, now()],
+        )?;
         Ok(())
     }
 
@@ -1053,7 +1174,10 @@ impl Ledger {
             }
             m
         };
-        Ok(PassCounts { human: count(self.human_queue()?), sous: count(self.sous_queue()?) })
+        Ok(PassCounts {
+            human: count(self.human_queue()?),
+            sous: count(self.sous_queue()?),
+        })
     }
 
     pub fn mark_answered(&self, id: i64, answer: &str) -> anyhow::Result<()> {
@@ -1119,7 +1243,12 @@ impl Ledger {
     #[cfg(test)]
     pub(crate) fn backdate_answer_for_test(&self, id: i64, secs: i64) {
         let t = (chrono::Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339();
-        self.conn.execute("UPDATE questions SET answered_at = ?2 WHERE id = ?1", params![id, t]).unwrap();
+        self.conn
+            .execute(
+                "UPDATE questions SET answered_at = ?2 WHERE id = ?1",
+                params![id, t],
+            )
+            .unwrap();
     }
 
     pub fn mark_delivery_failed(&self, id: i64) -> anyhow::Result<()> {
@@ -1132,13 +1261,18 @@ impl Ledger {
 
     pub fn snooze(&self, id: i64, minutes: i64) -> anyhow::Result<()> {
         let until = (chrono::Utc::now() + chrono::Duration::minutes(minutes)).to_rfc3339();
-        self.conn
-            .execute("UPDATE questions SET snooze_until = ?2 WHERE id = ?1", params![id, until])?;
+        self.conn.execute(
+            "UPDATE questions SET snooze_until = ?2 WHERE id = ?1",
+            params![id, until],
+        )?;
         Ok(())
     }
 
     pub fn set_owner(&self, id: i64, owner: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE questions SET owner = ?2 WHERE id = ?1", params![id, owner])?;
+        self.conn.execute(
+            "UPDATE questions SET owner = ?2 WHERE id = ?1",
+            params![id, owner],
+        )?;
         Ok(())
     }
 
@@ -1242,7 +1376,11 @@ impl Ledger {
     pub fn close_reason(&self, qid: i64) -> anyhow::Result<Option<String>> {
         Ok(self
             .conn
-            .query_row("SELECT closed_reason FROM questions WHERE id = ?1", [qid], |r| r.get(0))
+            .query_row(
+                "SELECT closed_reason FROM questions WHERE id = ?1",
+                [qid],
+                |r| r.get(0),
+            )
             .optional()?
             .flatten())
     }
@@ -1260,7 +1398,10 @@ impl Ledger {
     }
 
     pub fn release_decision_delivery(&self, qid: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE questions SET decision_delivered_at = NULL WHERE id = ?1", [qid])?;
+        self.conn.execute(
+            "UPDATE questions SET decision_delivered_at = NULL WHERE id = ?1",
+            [qid],
+        )?;
         Ok(())
     }
 
@@ -1272,7 +1413,9 @@ impl Ledger {
                AND COALESCE(q.closed_reason, '') != 'superseded' AND q.decision_delivered_at IS NULL
              ORDER BY q.id"
         ))?;
-        let rows = st.query_map([], question_row)?.collect::<Result<Vec<_>, _>>()?;
+        let rows = st
+            .query_map([], question_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
@@ -1315,7 +1458,9 @@ impl Ledger {
             "SELECT task_id FROM assignments WHERE tenant = ?1 AND task_id LIKE 'intake-%'
              UNION SELECT task_id FROM tasks WHERE tenant = ?1 AND task_id LIKE 'intake-%'",
         )?;
-        let ids = st.query_map(params![tenant], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        let ids = st
+            .query_map(params![tenant], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
         let max = ids
             .iter()
             .filter(|id| crate::intake::is_intake(id))
@@ -1344,7 +1489,11 @@ impl Ledger {
     }
 
     /// The oldest unconsumed assignment of the task that carries a session.
-    pub fn session_assignment(&self, tenant: &str, task_id: &str) -> anyhow::Result<Option<SessionAssignment>> {
+    pub fn session_assignment(
+        &self,
+        tenant: &str,
+        task_id: &str,
+    ) -> anyhow::Result<Option<SessionAssignment>> {
         Ok(self
             .conn
             .query_row(
@@ -1398,7 +1547,12 @@ impl Ledger {
     }
 
     /// Plain assignments only: a row carrying a session is staffed by `spawn --resume`.
-    pub fn has_assignment(&self, tenant: &str, task_id: &str, source: &str) -> anyhow::Result<bool> {
+    pub fn has_assignment(
+        &self,
+        tenant: &str,
+        task_id: &str,
+        source: &str,
+    ) -> anyhow::Result<bool> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM assignments
              WHERE tenant = ?1 AND task_id = ?2 AND source = ?3 AND consumed_by IS NULL
@@ -1433,11 +1587,19 @@ impl Ledger {
     }
 
     /// The plan item `agent_id` consumed for `task_id` (a cook may have consumed several).
-    pub fn reserved_plan_item_for(&self, agent_id: i64, task_id: &str) -> anyhow::Result<Option<PlanItem>> {
+    pub fn reserved_plan_item_for(
+        &self,
+        agent_id: i64,
+        task_id: &str,
+    ) -> anyhow::Result<Option<PlanItem>> {
         self.plan_item_where(agent_id, Some(task_id))
     }
 
-    fn plan_item_where(&self, agent_id: i64, task_id: Option<&str>) -> anyhow::Result<Option<PlanItem>> {
+    fn plan_item_where(
+        &self,
+        agent_id: i64,
+        task_id: Option<&str>,
+    ) -> anyhow::Result<Option<PlanItem>> {
         let qid: Option<(i64, i64)> = self
             .conn
             .query_row(
@@ -1454,7 +1616,10 @@ impl Ledger {
     }
 
     pub fn set_pane(&self, agent_id: i64, pane_id: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET pane_id = ?2 WHERE id = ?1", params![agent_id, pane_id])?;
+        self.conn.execute(
+            "UPDATE agents SET pane_id = ?2 WHERE id = ?1",
+            params![agent_id, pane_id],
+        )?;
         Ok(())
     }
 
@@ -1466,7 +1631,9 @@ impl Ledger {
             "SELECT id FROM agents
              WHERE state = 'starting' AND pane_id LIKE 'starting:%' AND closed_at IS NULL AND created_at < ?1",
         )?;
-        let ids: Vec<i64> = st.query_map([before], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let ids: Vec<i64> = st
+            .query_map([before], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         for id in &ids {
             self.delete_starting_agent(*id)?;
         }
@@ -1494,14 +1661,23 @@ impl Ledger {
         })
     }
 
-    pub fn create_task(&self, tenant: &str, task_id: &str, title: &str, agent_id: i64) -> anyhow::Result<()> {
+    pub fn create_task(
+        &self,
+        tenant: &str,
+        task_id: &str,
+        title: &str,
+        agent_id: i64,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT INTO tasks(tenant, task_id, title, status, agent_id, started_at)
              VALUES (?1, ?2, ?3, 'in progress', ?4, ?5)",
             params![tenant, task_id, title, agent_id, now()],
         )?;
         // SQLite may reuse a deleted row's id: a new task starts without steps.
-        self.conn.execute("DELETE FROM steps WHERE task_row = ?1", [self.conn.last_insert_rowid()])?;
+        self.conn.execute(
+            "DELETE FROM steps WHERE task_row = ?1",
+            [self.conn.last_insert_rowid()],
+        )?;
         Ok(())
     }
 
@@ -1515,7 +1691,11 @@ impl Ledger {
     ) -> anyhow::Result<()> {
         let cost: f64 = self
             .conn
-            .query_row("SELECT cost_usd FROM agents WHERE id = ?1", [agent_id], |r| r.get(0))
+            .query_row(
+                "SELECT cost_usd FROM agents WHERE id = ?1",
+                [agent_id],
+                |r| r.get(0),
+            )
             .optional()?
             .unwrap_or(0.0);
         // A cook may carry several tasks in turn: this task gets what the earlier ones did not.
@@ -1558,7 +1738,11 @@ impl Ledger {
         else {
             return Ok(false);
         };
-        let cost: f64 = self.conn.query_row("SELECT cost_usd FROM agents WHERE id = ?1", [agent_id], |r| r.get(0))?;
+        let cost: f64 = self.conn.query_row(
+            "SELECT cost_usd FROM agents WHERE id = ?1",
+            [agent_id],
+            |r| r.get(0),
+        )?;
         // The agent's other finished tasks keep what they recorded.
         let (cost_before, tokens_before): (f64, i64) = self.conn.query_row(
             "SELECT COALESCE(SUM(cost_usd), 0), COALESCE(SUM(tokens), 0) FROM tasks
@@ -1585,11 +1769,16 @@ impl Ledger {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((row, status, agent_id)) = found else { return Ok(Accept::NoTask) };
+        let Some((row, status, agent_id)) = found else {
+            return Ok(Accept::NoTask);
+        };
         if status != "done" {
             return Ok(Accept::NotDone(status));
         }
-        self.conn.execute("UPDATE tasks SET accepted_at = ?2 WHERE id = ?1", params![row, now()])?;
+        self.conn.execute(
+            "UPDATE tasks SET accepted_at = ?2 WHERE id = ?1",
+            params![row, now()],
+        )?;
         Ok(Accept::Accepted { agent_id })
     }
 
@@ -1703,7 +1892,11 @@ impl Ledger {
             .collect::<Result<Vec<Finished>, _>>()?;
         rows.into_iter()
             .map(|mut f| {
-                f.worktrees = self.task_worktrees(&f.tenant, &f.task_id)?.into_iter().map(|w| w.path).collect();
+                f.worktrees = self
+                    .task_worktrees(&f.tenant, &f.task_id)?
+                    .into_iter()
+                    .map(|w| w.path)
+                    .collect();
                 Ok(f)
             })
             .collect()
@@ -1718,7 +1911,13 @@ impl Ledger {
         )?;
         let rows = st
             .query_map([], |r| {
-                Ok(FixEnded { row: r.get(0)?, tenant: r.get(1)?, task_id: r.get(2)?, status: r.get(3)?, agent_id: r.get(4)? })
+                Ok(FixEnded {
+                    row: r.get(0)?,
+                    tenant: r.get(1)?,
+                    task_id: r.get(2)?,
+                    status: r.get(3)?,
+                    agent_id: r.get(4)?,
+                })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
@@ -1726,14 +1925,20 @@ impl Ledger {
 
     /// A finished fix task was looked at: it never asks for a verification run again.
     pub fn mark_fix_checked(&self, row: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE tasks SET fix_checked_at = ?2 WHERE id = ?1", params![row, now()])?;
+        self.conn.execute(
+            "UPDATE tasks SET fix_checked_at = ?2 WHERE id = ?1",
+            params![row, now()],
+        )?;
         Ok(())
     }
 
     /// The sous has been told of these finished tasks.
     pub fn mark_reported(&self, rows: &[i64]) -> anyhow::Result<()> {
         for row in rows {
-            self.conn.execute("UPDATE tasks SET reported_at = ?2 WHERE id = ?1", params![row, now()])?;
+            self.conn.execute(
+                "UPDATE tasks SET reported_at = ?2 WHERE id = ?1",
+                params![row, now()],
+            )?;
         }
         Ok(())
     }
@@ -1746,7 +1951,9 @@ impl Ledger {
                AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.agent_id = h.agent_id AND t.ended_at IS NULL)
              ORDER BY h.id"
         ))?;
-        let rows = st.query_map([], handoff_row)?.collect::<Result<Vec<_>, _>>()?;
+        let rows = st
+            .query_map([], handoff_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
@@ -1767,9 +1974,14 @@ impl Ledger {
                 "SELECT {HANDOFF_COLS} FROM handoffs h
                  WHERE h.agent_id = ?1 AND h.delivered_at IS NULL AND h.dropped_at IS NULL"
             ))?;
-            let queued = st.query_map([agent_id], handoff_row)?.collect::<Result<Vec<_>, _>>()?;
+            let queued = st
+                .query_map([agent_id], handoff_row)?
+                .collect::<Result<Vec<_>, _>>()?;
             for h in &queued {
-                l.conn.execute("UPDATE handoffs SET dropped_at = ?2 WHERE id = ?1", params![h.id, now()])?;
+                l.conn.execute(
+                    "UPDATE handoffs SET dropped_at = ?2 WHERE id = ?1",
+                    params![h.id, now()],
+                )?;
                 l.conn.execute(
                     "UPDATE assignments SET consumed_by = NULL
                      WHERE tenant = ?1 AND task_id = ?2 AND consumed_by = ?3",
@@ -1784,8 +1996,16 @@ impl Ledger {
     /// current task: the board, the pass and `kitchen done` read `agents.task_id`.
     pub fn start_next_task(&self, agent_id: i64, task_id: &str, title: &str) -> anyhow::Result<()> {
         let tenant: Option<String> =
-            self.conn.query_row("SELECT tenant FROM agents WHERE id = ?1", [agent_id], |r| r.get(0))?;
-        self.create_task(tenant.as_deref().unwrap_or_default(), task_id, title, agent_id)?;
+            self.conn
+                .query_row("SELECT tenant FROM agents WHERE id = ?1", [agent_id], |r| {
+                    r.get(0)
+                })?;
+        self.create_task(
+            tenant.as_deref().unwrap_or_default(),
+            task_id,
+            title,
+            agent_id,
+        )?;
         self.conn.execute(
             "UPDATE agents SET task_id = ?2, title = ?3 WHERE id = ?1",
             params![agent_id, task_id, title],
@@ -1796,7 +2016,11 @@ impl Ledger {
     pub fn task_of(&self, agent_id: i64) -> anyhow::Result<Option<TaskRow>> {
         Ok(self
             .conn
-            .query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE agent_id = ?1 ORDER BY id DESC"), [agent_id], task_row)
+            .query_row(
+                &format!("SELECT {TASK_COLS} FROM tasks WHERE agent_id = ?1 ORDER BY id DESC"),
+                [agent_id],
+                task_row,
+            )
             .optional()?)
     }
 
@@ -1814,8 +2038,12 @@ impl Ledger {
 
     /// The newest `limit` tasks, newest first (history view).
     pub fn tasks_recent(&self, limit: u32) -> anyhow::Result<Vec<TaskRow>> {
-        let mut st = self.conn.prepare(&format!("SELECT {TASK_COLS} FROM tasks ORDER BY id DESC LIMIT ?1"))?;
-        let rows = st.query_map([limit], task_row)?.collect::<Result<Vec<_>, _>>()?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {TASK_COLS} FROM tasks ORDER BY id DESC LIMIT ?1"
+        ))?;
+        let rows = st
+            .query_map([limit], task_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
@@ -1859,7 +2087,10 @@ impl Ledger {
              WHERE kind = 'prompt' AND json_extract(detail, '$.agent') = ?1 ORDER BY id",
         )?;
         let rows = st.query_map(params![agent], |r| {
-            Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, Option<String>>(1)?.unwrap_or_default()))
+            Ok((
+                r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            ))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -1867,8 +2098,12 @@ impl Ledger {
     /// Details of every event of `kind`, oldest first (tests).
     #[cfg(test)]
     pub fn events_of_kind(&self, kind: &str) -> anyhow::Result<Vec<String>> {
-        let mut st = self.conn.prepare("SELECT detail FROM events WHERE kind = ?1 ORDER BY id")?;
-        let rows = st.query_map([kind], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+        let mut st = self
+            .conn
+            .prepare("SELECT detail FROM events WHERE kind = ?1 ORDER BY id")?;
+        let rows = st
+            .query_map([kind], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
         Ok(rows)
     }
 
@@ -1902,11 +2137,23 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let cook = cook_on(&l, "p1");
         l.create_task("t", "T-1", "one", cook).unwrap();
-        assert_eq!(l.accept_task("t", "T-1").unwrap(), Accept::NotDone("in progress".into()));
+        assert_eq!(
+            l.accept_task("t", "T-1").unwrap(),
+            Accept::NotDone("in progress".into())
+        );
         assert_eq!(l.accept_task("t", "T-9").unwrap(), Accept::NoTask);
         l.finish_task(cook, "done", None, None, "—").unwrap();
-        assert_eq!(l.task_of(cook).unwrap().unwrap().accepted_at, None, "done is not accepted");
-        assert_eq!(l.accept_task("t", "T-1").unwrap(), Accept::Accepted { agent_id: Some(cook) });
+        assert_eq!(
+            l.task_of(cook).unwrap().unwrap().accepted_at,
+            None,
+            "done is not accepted"
+        );
+        assert_eq!(
+            l.accept_task("t", "T-1").unwrap(),
+            Accept::Accepted {
+                agent_id: Some(cook)
+            }
+        );
         assert!(l.task_of(cook).unwrap().unwrap().accepted_at.is_some());
         assert!(l.lift_acceptance(cook).unwrap());
         assert_eq!(l.task_of(cook).unwrap().unwrap().accepted_at, None);
@@ -1917,20 +2164,34 @@ mod tests {
     fn a_second_done_hands_the_task_in_again() {
         let l = Ledger::open_memory().unwrap();
         let cook = cook_on(&l, "p1");
-        assert!(!l.refinish_task(cook, "done", None, None, "—").unwrap(), "no task");
+        assert!(
+            !l.refinish_task(cook, "done", None, None, "—").unwrap(),
+            "no task"
+        );
         l.create_task("t", "T-1", "one", cook).unwrap();
         l.set_cost(cook, 2.0).unwrap();
-        l.finish_task(cook, "done", Some(50), Some(100), "—").unwrap();
+        l.finish_task(cook, "done", Some(50), Some(100), "—")
+            .unwrap();
         let row = l.finished_unreported().unwrap()[0].row;
         l.mark_reported(&[row]).unwrap();
         l.accept_task("t", "T-1").unwrap();
         // More work in chat, then `kitchen done` again.
         l.set_cost(cook, 5.0).unwrap();
-        assert!(l.refinish_task(cook, "done", Some(80), Some(300), "skipped <200k").unwrap());
+        assert!(
+            l.refinish_task(cook, "done", Some(80), Some(300), "skipped <200k")
+                .unwrap()
+        );
         let t = l.task_of(cook).unwrap().unwrap();
-        assert_eq!((t.status.as_str(), t.cost_usd, t.tokens, t.ctx_peak_k), ("done", Some(5.0), Some(300), Some(80)));
+        assert_eq!(
+            (t.status.as_str(), t.cost_usd, t.tokens, t.ctx_peak_k),
+            ("done", Some(5.0), Some(300), Some(80))
+        );
         assert_eq!(t.accepted_at, None, "to be accepted again");
-        assert_eq!(l.finished_unreported().unwrap().len(), 1, "the sous hears of it again");
+        assert_eq!(
+            l.finished_unreported().unwrap().len(),
+            1,
+            "the sous hears of it again"
+        );
     }
 
     fn tenant(id: &str, priority: u32) -> Tenant {
@@ -1994,10 +2255,19 @@ mod tests {
     fn a_multi_question_reads_back_and_counts_as_the_agents_dialog() {
         let l = Ledger::open_memory().unwrap();
         let a = cook(&l, "t", "p1");
-        let id = l.open_question(NewQuestion { kind: QKind::Multi, ..q("t", a) }).unwrap();
+        let id = l
+            .open_question(NewQuestion {
+                kind: QKind::Multi,
+                ..q("t", a)
+            })
+            .unwrap();
         let got = l.question(id).unwrap().unwrap();
         assert_eq!((got.kind, got.raw), (QKind::Multi, None));
-        assert_eq!(l.open_question(q("t", a)).unwrap(), id, "one open dialog per agent");
+        assert_eq!(
+            l.open_question(q("t", a)).unwrap(),
+            id,
+            "one open dialog per agent"
+        );
         assert!(l.has_open_question(a).unwrap());
     }
 
@@ -2029,7 +2299,11 @@ mod tests {
     #[test]
     fn queues_split_by_owner_and_snooze() {
         let l = Ledger::open_memory().unwrap();
-        let (a, b, c) = (cook(&l, "t", "p1"), cook(&l, "t", "p2"), cook(&l, "t", "p3"));
+        let (a, b, c) = (
+            cook(&l, "t", "p1"),
+            cook(&l, "t", "p2"),
+            cook(&l, "t", "p3"),
+        );
         l.open_question(q("t", a)).unwrap();
         let delegated = l.open_question(q("t", b)).unwrap();
         l.set_owner(delegated, "sous").unwrap();
@@ -2057,8 +2331,17 @@ mod tests {
         })
         .unwrap();
         cook(&l, "t", "starting:123");
-        let panes: Vec<_> = l.pane_agents().unwrap().into_iter().map(|a| a.pane_id).collect();
-        assert_eq!(panes, vec!["p1".to_string()], "no commis, no cook still being spawned");
+        let panes: Vec<_> = l
+            .pane_agents()
+            .unwrap()
+            .into_iter()
+            .map(|a| a.pane_id)
+            .collect();
+        assert_eq!(
+            panes,
+            vec!["p1".to_string()],
+            "no commis, no cook still being spawned"
+        );
     }
 
     #[test]
@@ -2108,7 +2391,8 @@ mod tests {
     #[test]
     fn ordering_by_priority_then_age() {
         let l = Ledger::open_memory().unwrap();
-        l.sync_tenants(&[tenant("a", 2), tenant("b", 1)], &Default::default()).unwrap();
+        l.sync_tenants(&[tenant("a", 2), tenant("b", 1)], &Default::default())
+            .unwrap();
         let ca = cook(&l, "a", "pa");
         let cb = cook(&l, "b", "pb");
         let qa = l.open_question(q("a", ca)).unwrap();
@@ -2125,7 +2409,11 @@ mod tests {
         l.snooze(id, 30).unwrap();
         assert!(l.open_questions().unwrap().is_empty());
         assert_eq!(l.snoozed_count().unwrap(), 1);
-        assert_eq!(l.pass_counts().unwrap().human.get("t"), None, "snoozed: not waiting now");
+        assert_eq!(
+            l.pass_counts().unwrap().human.get("t"),
+            None,
+            "snoozed: not waiting now"
+        );
     }
 
     #[test]
@@ -2154,7 +2442,10 @@ mod tests {
     fn assignment_consumed_once() {
         let l = Ledger::open_memory().unwrap();
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert!(!l.reserve_assignment("t", "T-1", "plan", 7).unwrap(), "source must match");
+        assert!(
+            !l.reserve_assignment("t", "T-1", "plan", 7).unwrap(),
+            "source must match"
+        );
         assert!(l.reserve_assignment("t", "T-1", "human", 7).unwrap());
         assert!(!l.reserve_assignment("t", "T-1", "human", 8).unwrap());
         assert!(!l.reserve_assignment("t", "T-2", "human", 8).unwrap());
@@ -2177,7 +2468,12 @@ mod tests {
 
     fn yesterday(l: &Ledger, id: i64) {
         let y = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
-        l.conn.execute("UPDATE agents SET created_at = ?2 WHERE id = ?1", params![id, y]).unwrap();
+        l.conn
+            .execute(
+                "UPDATE agents SET created_at = ?2 WHERE id = ?1",
+                params![id, y],
+            )
+            .unwrap();
     }
 
     #[test]
@@ -2189,7 +2485,10 @@ mod tests {
         l.set_usage(a, 166_000, 56, 60).unwrap();
         assert!(l.cancel_open_task(a).unwrap());
         let t = l.task_of(a).unwrap().unwrap();
-        assert_eq!((t.status.as_str(), t.cost_usd, t.tokens, t.ctx_peak_k), ("canceled", Some(0.75), Some(166_000), Some(60)));
+        assert_eq!(
+            (t.status.as_str(), t.cost_usd, t.tokens, t.ctx_peak_k),
+            ("canceled", Some(0.75), Some(166_000), Some(60))
+        );
     }
 
     #[test]
@@ -2230,9 +2529,15 @@ mod tests {
         let a = |l: &Ledger| l.agent(s).unwrap().unwrap();
         assert_eq!((a(&l).model, a(&l).effort), (None, None));
         l.set_model(s, "claude-opus-5-5", Some("xhigh")).unwrap();
-        assert_eq!((a(&l).model.as_deref(), a(&l).effort.as_deref()), (Some("claude-opus-5-5"), Some("xhigh")));
+        assert_eq!(
+            (a(&l).model.as_deref(), a(&l).effort.as_deref()),
+            (Some("claude-opus-5-5"), Some("xhigh"))
+        );
         l.set_model(s, "claude-haiku-5-5", None).unwrap();
-        assert_eq!((a(&l).model.as_deref(), a(&l).effort), (Some("claude-haiku-5-5"), None));
+        assert_eq!(
+            (a(&l).model.as_deref(), a(&l).effort),
+            (Some("claude-haiku-5-5"), None)
+        );
     }
 
     #[test]
@@ -2270,9 +2575,15 @@ mod tests {
         l.start_next_task(a, "T-2", "y").unwrap();
         assert_eq!(l.active_cooks("t").unwrap(), 1);
         let ag = l.agent(a).unwrap().unwrap();
-        assert_eq!((ag.task_id.as_deref(), ag.title.as_deref()), (Some("T-2"), Some("y")));
+        assert_eq!(
+            (ag.task_id.as_deref(), ag.title.as_deref()),
+            (Some("T-2"), Some("y"))
+        );
         let t = l.task_of(a).unwrap().unwrap();
-        assert_eq!((t.tenant.as_str(), t.task_id.as_str(), t.status.as_str()), ("t", "T-2", "in progress"));
+        assert_eq!(
+            (t.tenant.as_str(), t.task_id.as_str(), t.status.as_str()),
+            ("t", "T-2", "in progress")
+        );
     }
 
     #[test]
@@ -2325,7 +2636,13 @@ mod tests {
     fn reserved_plan_item_for_reads_the_item_of_that_task() {
         let l = Ledger::open_memory().unwrap();
         let sous = l
-            .register_agent(NewAgent { tenant: Some("t".into()), role: Some(Role::Sous), pane_id: "ps".into(), name: "sous".into(), ..Default::default() })
+            .register_agent(NewAgent {
+                tenant: Some("t".into()),
+                role: Some(Role::Sous),
+                pane_id: "ps".into(),
+                name: "sous".into(),
+                ..Default::default()
+            })
             .unwrap();
         let item = |task: &str, name: &str| crate::plan::PlanItemIn {
             task: task.into(),
@@ -2334,13 +2651,21 @@ mod tests {
             model: None,
             note: None,
         };
-        let (qid, _) = l.submit_plan("t", sous, &[item("T-1", "fixer"), item("T-2", "other")]).unwrap();
+        let (qid, _) = l
+            .submit_plan("t", sous, &[item("T-1", "fixer"), item("T-2", "other")])
+            .unwrap();
         l.decide_plan(qid, &Decision::Approve(vec![])).unwrap();
         let a = cook(&l, "t", "p1");
         assert!(l.reserve_assignment("t", "T-1", "plan", a).unwrap());
         assert!(l.reserve_assignment("t", "T-2", "plan", a).unwrap());
-        assert_eq!(l.reserved_plan_item_for(a, "T-1").unwrap().unwrap().name, "fixer");
-        assert_eq!(l.reserved_plan_item_for(a, "T-2").unwrap().unwrap().name, "other");
+        assert_eq!(
+            l.reserved_plan_item_for(a, "T-1").unwrap().unwrap().name,
+            "fixer"
+        );
+        assert_eq!(
+            l.reserved_plan_item_for(a, "T-2").unwrap().unwrap().name,
+            "other"
+        );
         assert!(l.reserved_plan_item_for(a, "T-3").unwrap().is_none());
     }
 
@@ -2351,7 +2676,15 @@ mod tests {
         l.add_handoff("t", a, "T-2", "y", "b.md", "sous t").unwrap();
         assert!(l.add_handoff("t", a, "T-3", "z", "c.md", "sous t").is_err());
         let h = l.queued_handoff(a).unwrap().unwrap();
-        assert_eq!((h.task_id.as_str(), h.title.as_str(), h.brief.as_str(), h.sender.as_str()), ("T-2", "y", "b.md", "sous t"));
+        assert_eq!(
+            (
+                h.task_id.as_str(),
+                h.title.as_str(),
+                h.brief.as_str(),
+                h.sender.as_str()
+            ),
+            ("T-2", "y", "b.md", "sous t")
+        );
     }
 
     #[test]
@@ -2384,9 +2717,21 @@ mod tests {
         assert!(l.reserve_assignment("t", "T-9", "human", b).unwrap());
         l.add_handoff("t", a, "T-2", "y", "b.md", "sous t").unwrap();
         let dropped = l.drop_handoffs(a).unwrap();
-        assert_eq!(dropped.iter().map(|h| h.task_id.as_str()).collect::<Vec<_>>(), vec!["T-2"]);
-        assert!(l.has_assignment("t", "T-2", "human").unwrap(), "back to the sous");
-        assert!(!l.has_assignment("t", "T-9", "human").unwrap(), "another cook's assignment untouched");
+        assert_eq!(
+            dropped
+                .iter()
+                .map(|h| h.task_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["T-2"]
+        );
+        assert!(
+            l.has_assignment("t", "T-2", "human").unwrap(),
+            "back to the sous"
+        );
+        assert!(
+            !l.has_assignment("t", "T-9", "human").unwrap(),
+            "another cook's assignment untouched"
+        );
         assert!(l.queued_handoff(a).unwrap().is_none());
         assert!(l.drop_handoffs(a).unwrap().is_empty());
     }
@@ -2400,7 +2745,11 @@ mod tests {
         l.create_task("t", "T-2", "y", b).unwrap();
         assert_eq!(l.active_cooks("t").unwrap(), 2);
         l.finish_task(a, "done", None, None, "—").unwrap();
-        assert_eq!(l.active_cooks("t").unwrap(), 1, "a finished cook frees its slot");
+        assert_eq!(
+            l.active_cooks("t").unwrap(),
+            1,
+            "a finished cook frees its slot"
+        );
     }
 
     #[test]
@@ -2446,7 +2795,8 @@ mod tests {
         assert!(!l.retro_recorded(a).unwrap());
         l.set_retro(a, "C:/r.md").unwrap();
         assert!(l.retro_recorded(a).unwrap());
-        l.finish_task(a, "done", Some(12), Some(34_000), "✓").unwrap();
+        l.finish_task(a, "done", Some(12), Some(34_000), "✓")
+            .unwrap();
         let t = l.task_of(a).unwrap().unwrap();
         assert_eq!(t.status, "done");
         assert_eq!(t.retro.as_deref(), Some("✓"));
@@ -2485,7 +2835,10 @@ mod tests {
         l.close_open_questions(c, "unblocked").unwrap();
         for id in [a, b] {
             let q = l.question(id).unwrap().unwrap();
-            assert_eq!((q.kind, q.status, q.type_option), (QKind::Ask, QStatus::Open, Some(3)));
+            assert_eq!(
+                (q.kind, q.status, q.type_option),
+                (QKind::Ask, QStatus::Open, Some(3))
+            );
         }
         assert_eq!(l.open_asks_of(None).unwrap(), vec![c]);
     }
@@ -2498,14 +2851,24 @@ mod tests {
         l.create_task("t", "T-1", "title", c).unwrap();
         let id = ask(&l, c, "one?");
         let to = l.recipient_now(c).unwrap();
-        assert_eq!((to.session_id.as_deref(), to.task_id.as_deref()), (Some("s1"), Some("T-1")));
-        l.answer_ask(id, "option 2: b", "Answer to #1: b", &to).unwrap();
+        assert_eq!(
+            (to.session_id.as_deref(), to.task_id.as_deref()),
+            (Some("s1"), Some("T-1"))
+        );
+        l.answer_ask(id, "option 2: b", "Answer to #1: b", &to)
+            .unwrap();
         assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Answered);
         let rows = l.queued_prompts(None).unwrap();
         assert_eq!(rows.len(), 1);
         let r = &rows[0];
-        assert_eq!((r.question_id, r.session_id.as_deref(), r.task_id.as_deref()), (Some(id), Some("s1"), Some("T-1")));
-        assert_eq!((r.state.as_str(), r.text.as_str()), ("queued", "Answer to #1: b"));
+        assert_eq!(
+            (r.question_id, r.session_id.as_deref(), r.task_id.as_deref()),
+            (Some(id), Some("s1"), Some("T-1"))
+        );
+        assert_eq!(
+            (r.state.as_str(), r.text.as_str()),
+            ("queued", "Answer to #1: b")
+        );
         // Back on the pass, answered again: the same row, the new text.
         l.drop_queued_prompt(r.id).unwrap();
         l.mark_delivery_failed(id).unwrap();
@@ -2519,7 +2882,8 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let c = cook(&l, "t", "p1");
         let id = ask(&l, c, "one?");
-        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap()).unwrap();
+        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap())
+            .unwrap();
         l.withdraw_ask(id, "withdrawn").unwrap();
         assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Closed);
         assert!(l.queued_prompts(None).unwrap().is_empty());
@@ -2531,7 +2895,8 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let c = cook(&l, "t", "p1");
         let id = ask(&l, c, "one?");
-        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap()).unwrap();
+        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap())
+            .unwrap();
         let row = l.queued_prompts(None).unwrap()[0].id;
         l.mark_sending(row).unwrap();
         assert!(l.queued_prompts(None).unwrap().is_empty());
@@ -2542,10 +2907,23 @@ mod tests {
     #[test]
     fn session_assignment_roundtrip() {
         let l = Ledger::open_memory().unwrap();
-        l.add_session_assignment("t", "T-1", "sess-1", "claude", "umbrella", Path::new("C:/repo")).unwrap();
+        l.add_session_assignment(
+            "t",
+            "T-1",
+            "sess-1",
+            "claude",
+            "umbrella",
+            Path::new("C:/repo"),
+        )
+        .unwrap();
         let a = l.session_assignment("t", "T-1").unwrap().expect("row");
         assert_eq!(
-            (a.tenant.as_str(), a.task_id.as_str(), a.session_id.as_str(), a.cook_name.as_str()),
+            (
+                a.tenant.as_str(),
+                a.task_id.as_str(),
+                a.session_id.as_str(),
+                a.cook_name.as_str()
+            ),
             ("t", "T-1", "sess-1", "umbrella")
         );
         assert_eq!(a.cwd, std::path::PathBuf::from("C:/repo"));
@@ -2558,12 +2936,23 @@ mod tests {
     #[test]
     fn plain_assignment_queries_ignore_session_rows() {
         let l = Ledger::open_memory().unwrap();
-        l.add_session_assignment("t", "T-1", "sess-1", "claude", "umbrella", Path::new("C:/repo")).unwrap();
+        l.add_session_assignment(
+            "t",
+            "T-1",
+            "sess-1",
+            "claude",
+            "umbrella",
+            Path::new("C:/repo"),
+        )
+        .unwrap();
         assert!(!l.has_assignment("t", "T-1", "human").unwrap());
         let c = cook(&l, "t", "p1");
         assert!(!l.reserve_assignment("t", "T-1", "human", c).unwrap());
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert!(l.session_assignment("t", "T-1").unwrap().is_some(), "a plain row is not a session row");
+        assert!(
+            l.session_assignment("t", "T-1").unwrap().is_some(),
+            "a plain row is not a session row"
+        );
     }
 
     #[test]
@@ -2571,7 +2960,10 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let a = cook(&l, "t", "p1");
         l.set_session(a, "s-1").unwrap();
-        assert_eq!(l.live_agent_by_session("s-1").unwrap().map(|x| x.id), Some(a));
+        assert_eq!(
+            l.live_agent_by_session("s-1").unwrap().map(|x| x.id),
+            Some(a)
+        );
         l.close_agent(a, "done").unwrap();
         assert!(l.live_agent_by_session("s-1").unwrap().is_none());
     }

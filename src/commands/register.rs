@@ -15,7 +15,10 @@ pub fn register(ctx: &Ctx, role: &str, tenant: Option<&str>) -> anyhow::Result<S
                 .cfg
                 .tenant_for_dir(&ctx.cwd)
                 .ok_or_else(|| {
-                    anyhow::anyhow!("no tenant root contains {}; pass --tenant", ctx.cwd.display())
+                    anyhow::anyhow!(
+                        "no tenant root contains {}; pass --tenant",
+                        ctx.cwd.display()
+                    )
                 })?
                 .id
                 .clone(),

@@ -15,32 +15,54 @@ use crate::config::Tenant;
 /// A `cook` also starts with prompt suggestions off, whatever the sources say (`--settings`
 /// outranks them): nobody types in a cook's pane, and the sous reading it would take the
 /// greyed suggestion on the input line for text someone typed.
-pub(crate) fn with_settings(ctx: &Ctx, argv: &[String], tenant: Option<&Tenant>, dir: &Path, cook: bool) -> anyhow::Result<String> {
+pub(crate) fn with_settings(
+    ctx: &Ctx,
+    argv: &[String],
+    tenant: Option<&Tenant>,
+    dir: &Path,
+    cook: bool,
+) -> anyhow::Result<String> {
     let line = argv.join(" ");
-    if argv.iter().any(|a| a == "--settings" || a.starts_with("--settings=")) {
+    if argv
+        .iter()
+        .any(|a| a == "--settings" || a.starts_with("--settings="))
+    {
         return Ok(line);
     }
     let mut wanted = ctx.cfg.agent_settings(tenant);
     let taken = taken_keys(&sources(ctx, argv, dir));
     wanted.retain(|k, _| !taken.contains(k));
     if cook {
-        wanted.insert("promptSuggestionEnabled".into(), serde_json::Value::Bool(false));
+        wanted.insert(
+            "promptSuggestionEnabled".into(),
+            serde_json::Value::Bool(false),
+        );
     }
     if wanted.is_empty() {
         return Ok(line);
     }
     let file = write_settings(&ctx.state_dir, &serde_json::to_string_pretty(&wanted)?)?;
-    Ok(format!("{line} --settings {}", shell_quote(&file.display().to_string())))
+    Ok(format!(
+        "{line} --settings {}",
+        shell_quote(&file.display().to_string())
+    ))
 }
 
 /// The settings files Claude will load for this launch: `--setting-sources` limits them.
 fn sources(ctx: &Ctx, argv: &[String], dir: &Path) -> Vec<PathBuf> {
-    let listed = argv.iter().enumerate().find_map(|(i, a)| match a.strip_prefix("--setting-sources") {
-        Some("") => argv.get(i + 1).cloned(),
-        Some(rest) => rest.strip_prefix('=').map(String::from),
-        None => None,
-    });
-    let on = |s: &str| listed.as_deref().is_none_or(|l| l.split(',').any(|x| x.trim() == s));
+    let listed =
+        argv.iter()
+            .enumerate()
+            .find_map(|(i, a)| match a.strip_prefix("--setting-sources") {
+                Some("") => argv.get(i + 1).cloned(),
+                Some(rest) => rest.strip_prefix('=').map(String::from),
+                None => None,
+            });
+    let on = |s: &str| {
+        listed
+            .as_deref()
+            .is_none_or(|l| l.split(',').any(|x| x.trim() == s))
+    };
     let mut files = Vec::new();
     if on("user")
         && let Some(user) = &ctx.cfg.claude_dir
@@ -115,11 +137,27 @@ mod tests {
         let home = k.cfg.home.clone();
         let line = with_settings(&k.ctx(None), &argv(&["claude"]), None, &home, false).unwrap();
         let f = file_of(&line);
-        assert_eq!(line, format!("claude --settings {}", shell_quote(&f.display().to_string())));
-        assert!(f.is_absolute() && f.starts_with(std::path::absolute(k.dir.path().join("state/agent-settings")).unwrap()), "{f:?}");
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(
+            line,
+            format!(
+                "claude --settings {}",
+                shell_quote(&f.display().to_string())
+            )
+        );
+        assert!(
+            f.is_absolute()
+                && f.starts_with(
+                    std::path::absolute(k.dir.path().join("state/agent-settings")).unwrap()
+                ),
+            "{f:?}"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
         assert_eq!(v, serde_json::json!({"outputStyle": "Concise"}));
-        assert_eq!(with_settings(&k.ctx(None), &argv(&["claude"]), None, &home, false).unwrap(), line);
+        assert_eq!(
+            with_settings(&k.ctx(None), &argv(&["claude"]), None, &home, false).unwrap(),
+            line
+        );
     }
 
     #[test]
@@ -128,7 +166,14 @@ mod tests {
             let k = Kit::new();
             let root = k.cfg.tenants[0].root.clone();
             put(&root, name, r#"{"outputStyle":"Explanatory"}"#);
-            let line = with_settings(&k.ctx(None), &argv(&["claude"]), Some(&k.cfg.tenants[0]), &root, false).unwrap();
+            let line = with_settings(
+                &k.ctx(None),
+                &argv(&["claude"]),
+                Some(&k.cfg.tenants[0]),
+                &root,
+                false,
+            )
+            .unwrap();
             assert_eq!(line, "claude", "{name}");
         }
         let mut k = Kit::new();
@@ -137,7 +182,10 @@ mod tests {
         std::fs::write(user.join("settings.json"), r#"{"outputStyle":"X"}"#).unwrap();
         k.cfg.claude_dir = Some(user);
         let root = k.cfg.tenants[0].root.clone();
-        assert_eq!(with_settings(&k.ctx(None), &argv(&["claude"]), None, &root, false).unwrap(), "claude");
+        assert_eq!(
+            with_settings(&k.ctx(None), &argv(&["claude"]), None, &root, false).unwrap(),
+            "claude"
+        );
     }
 
     #[test]
@@ -153,7 +201,10 @@ mod tests {
             argv(&["claude", "--setting-sources=project,local"]),
         ] {
             let line = with_settings(&k.ctx(None), &a, None, &root, false).unwrap();
-            assert!(line.starts_with(&format!("{} --settings ", a.join(" "))), "{line}");
+            assert!(
+                line.starts_with(&format!("{} --settings ", a.join(" "))),
+                "{line}"
+            );
         }
     }
 
@@ -171,8 +222,14 @@ mod tests {
     fn an_own_settings_flag_leaves_the_command() {
         let k = Kit::new();
         let root = k.cfg.tenants[0].root.clone();
-        for a in [argv(&["claude", "--settings", "lean.json"]), argv(&["claude", "--settings=x.json"])] {
-            assert_eq!(with_settings(&k.ctx(None), &a, None, &root, false).unwrap(), a.join(" "));
+        for a in [
+            argv(&["claude", "--settings", "lean.json"]),
+            argv(&["claude", "--settings=x.json"]),
+        ] {
+            assert_eq!(
+                with_settings(&k.ctx(None), &a, None, &root, false).unwrap(),
+                a.join(" ")
+            );
         }
     }
 
@@ -182,20 +239,33 @@ mod tests {
         k.cfg.defaults.agent_settings = toml::Table::new();
         let root = k.cfg.tenants[0].root.clone();
         let a = argv(&["claude", "--model", "haiku"]);
-        assert_eq!(with_settings(&k.ctx(None), &a, None, &root, false).unwrap(), "claude --model haiku");
+        assert_eq!(
+            with_settings(&k.ctx(None), &a, None, &root, false).unwrap(),
+            "claude --model haiku"
+        );
         assert!(!k.dir.path().join("state/agent-settings").exists());
     }
 
     #[test]
     fn different_settings_get_different_files() {
         let mut k = Kit::new();
-        k.cfg.tenants[0].agent_settings =
-            Some(toml::Table::from_iter([("outputStyle".to_string(), toml::Value::String("E".into()))]));
+        k.cfg.tenants[0].agent_settings = Some(toml::Table::from_iter([(
+            "outputStyle".to_string(),
+            toml::Value::String("E".into()),
+        )]));
         let root = k.cfg.tenants[0].root.clone();
         let chef = with_settings(&k.ctx(None), &argv(&["claude"]), None, &root, false).unwrap();
-        let t = with_settings(&k.ctx(None), &argv(&["claude"]), Some(&k.cfg.tenants[0]), &root, false).unwrap();
+        let t = with_settings(
+            &k.ctx(None),
+            &argv(&["claude"]),
+            Some(&k.cfg.tenants[0]),
+            &root,
+            false,
+        )
+        .unwrap();
         assert_ne!(file_of(&chef), file_of(&t));
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file_of(&t)).unwrap()).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file_of(&t)).unwrap()).unwrap();
         assert_eq!(v, serde_json::json!({"outputStyle": "E"}));
     }
 
@@ -204,17 +274,29 @@ mod tests {
         let mut k = Kit::new();
         let root = k.cfg.tenants[0].root.clone();
         let t = k.cfg.tenants[0].clone();
-        let read = |line: &str| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(file_of(line)).unwrap()).unwrap() };
+        let read = |line: &str| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(file_of(line)).unwrap()).unwrap()
+        };
         let cook = with_settings(&k.ctx(None), &argv(&["claude"]), Some(&t), &root, true).unwrap();
-        assert_eq!(read(&cook), serde_json::json!({"outputStyle": "Concise", "promptSuggestionEnabled": false}));
+        assert_eq!(
+            read(&cook),
+            serde_json::json!({"outputStyle": "Concise", "promptSuggestionEnabled": false})
+        );
         // The sous and the chef keep them: the human types there.
         let sous = with_settings(&k.ctx(None), &argv(&["claude"]), Some(&t), &root, false).unwrap();
         assert_eq!(read(&sous), serde_json::json!({"outputStyle": "Concise"}));
         // Not a preference: a source that sets the key, or agent settings off, keep it for cooks.
-        put(&root, "settings.json", r#"{"promptSuggestionEnabled":true}"#);
+        put(
+            &root,
+            "settings.json",
+            r#"{"promptSuggestionEnabled":true}"#,
+        );
         k.cfg.defaults.agent_settings = toml::Table::new();
         let cook = with_settings(&k.ctx(None), &argv(&["claude"]), Some(&t), &root, true).unwrap();
-        assert_eq!(read(&cook), serde_json::json!({"promptSuggestionEnabled": false}));
+        assert_eq!(
+            read(&cook),
+            serde_json::json!({"promptSuggestionEnabled": false})
+        );
     }
 
     #[test]

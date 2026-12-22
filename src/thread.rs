@@ -41,7 +41,12 @@ const TAIL: u64 = 4 << 20;
 
 impl Thread {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, offset: 0, lines: vec![], tail: TAIL }
+        Self {
+            path,
+            offset: 0,
+            lines: vec![],
+            tail: TAIL,
+        }
     }
 
     pub fn lines(&self) -> &[Line] {
@@ -60,7 +65,10 @@ impl Thread {
             let mut buf = Vec::new();
             f.read_to_end(&mut buf)?;
             let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-            let first = buf[..complete].iter().position(|&b| b == b'\n').map_or(complete, |i| i + 1);
+            let first = buf[..complete]
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(complete, |i| i + 1);
             let mut lines = vec![];
             for raw in buf[first..complete].split(|&b| b == b'\n') {
                 lines.extend(parse(raw));
@@ -82,7 +90,10 @@ impl Thread {
         let mut f = std::fs::File::open(&self.path)?;
         let len = f.metadata()?.len();
         if len < self.offset {
-            *self = Self { tail: self.tail, ..Self::new(self.path.clone()) };
+            *self = Self {
+                tail: self.tail,
+                ..Self::new(self.path.clone())
+            };
         }
         if self.offset == 0 {
             self.read_tail(&mut f, len)?;
@@ -106,7 +117,9 @@ impl Thread {
 /// thinking and tool-result lines).
 fn parse(raw: &[u8]) -> Vec<Line> {
     use serde_json::Value;
-    let Ok(v) = serde_json::from_slice::<Value>(raw) else { return vec![] };
+    let Ok(v) = serde_json::from_slice::<Value>(raw) else {
+        return vec![];
+    };
     let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
     if flag("isSidechain") || flag("isMeta") {
         return vec![];
@@ -117,7 +130,11 @@ fn parse(raw: &[u8]) -> Vec<Line> {
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
         .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
         .unwrap_or_default();
-    let line = |turn, text: String| Line { turn, text, at: at.clone() };
+    let line = |turn, text: String| Line {
+        turn,
+        text,
+        at: at.clone(),
+    };
     let content = v.pointer("/message/content");
     let texts = |content: Option<&Value>| -> Vec<String> {
         match content {
@@ -131,7 +148,10 @@ fn parse(raw: &[u8]) -> Vec<Line> {
         }
     };
     let incoming = |ts: Vec<String>| -> Vec<Line> {
-        ts.into_iter().filter_map(|t| user_text(&t)).map(|t| line(Turn::In, t)).collect()
+        ts.into_iter()
+            .filter_map(|t| user_text(&t))
+            .map(|t| line(Turn::In, t))
+            .collect()
     };
     match v.get("type").and_then(Value::as_str) {
         Some("user") => incoming(texts(content)),
@@ -140,7 +160,9 @@ fn parse(raw: &[u8]) -> Vec<Line> {
         Some("attachment") => {
             let a = v.get("attachment");
             let field = |k: &str| a.and_then(|a| a.get(k)).and_then(Value::as_str);
-            if field("type") != Some("queued_command") || field("commandMode").is_some_and(|m| m != "prompt") {
+            if field("type") != Some("queued_command")
+                || field("commandMode").is_some_and(|m| m != "prompt")
+            {
                 return vec![];
             }
             incoming(texts(a.and_then(|a| a.get("prompt"))))
@@ -171,7 +193,9 @@ fn user_text(t: &str) -> Option<String> {
     let t = unwrapped.trim();
     if let Some(start) = t.find("<command-name>") {
         let rest = &t[start + "<command-name>".len()..];
-        return rest.find("</command-name>").map(|end| rest[..end].trim().to_string());
+        return rest
+            .find("</command-name>")
+            .map(|end| rest[..end].trim().to_string());
     }
     if t.is_empty() || t.starts_with('<') {
         return None;
@@ -194,15 +218,36 @@ fn unwrap_pastes(t: &str) -> String {
 
 /// `Name · first line of its main argument`, cut to a readable length.
 fn tool_summary(item: &serde_json::Value) -> String {
-    let name = item.get("name").and_then(serde_json::Value::as_str).unwrap_or("tool");
+    let name = item
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("tool");
     let input = item.get("input");
-    let arg = ["command", "file_path", "pattern", "url", "description", "prompt", "query", "path", "skill"]
-        .iter()
-        .find_map(|k| input.and_then(|i| i.get(k)).and_then(serde_json::Value::as_str))
-        .map(|s| s.lines().next().unwrap_or("").trim().to_string())
-        .unwrap_or_default();
+    let arg = [
+        "command",
+        "file_path",
+        "pattern",
+        "url",
+        "description",
+        "prompt",
+        "query",
+        "path",
+        "skill",
+    ]
+    .iter()
+    .find_map(|k| {
+        input
+            .and_then(|i| i.get(k))
+            .and_then(serde_json::Value::as_str)
+    })
+    .map(|s| s.lines().next().unwrap_or("").trim().to_string())
+    .unwrap_or_default();
     let arg: String = arg.chars().take(160).collect();
-    if arg.is_empty() { name.to_string() } else { format!("{name} · {arg}") }
+    if arg.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} · {arg}")
+    }
 }
 
 /// Who wrote each incoming turn: the sender of the logged prompt with the same text (each
@@ -217,7 +262,10 @@ pub fn senders(lines: &[Line], prompts: &[(String, String)]) -> Vec<Option<Strin
                 return None;
             }
             let text = l.text.trim();
-            let hit = prompts.iter().enumerate().position(|(i, (_, p))| !used[i] && p.trim() == text);
+            let hit = prompts
+                .iter()
+                .enumerate()
+                .position(|(i, (_, p))| !used[i] && p.trim() == text);
             Some(match hit {
                 Some(i) => {
                     used[i] = true;
@@ -258,19 +306,37 @@ mod tests {
         for k in 0..(KEEP + 300) {
             lines.push(user(json!(format!("turn {k}"))));
             // Bulk the thread does not show: it makes the window grow.
-            lines.push(user(json!([{"type": "tool_result", "content": "x".repeat(300)}])));
+            lines.push(user(
+                json!([{"type": "tool_result", "content": "x".repeat(300)}]),
+            ));
         }
         write(&p, &lines, "");
-        let whole: Vec<String> = Thread::new(p.clone()).advance().unwrap().iter().map(|l| l.text.clone()).collect();
-        let mut t = Thread { tail: 1024, ..Thread::new(p.clone()) };
-        let tail: Vec<String> = t.advance().unwrap().iter().map(|l| l.text.clone()).collect();
+        let whole: Vec<String> = Thread::new(p.clone())
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
+        let mut t = Thread {
+            tail: 1024,
+            ..Thread::new(p.clone())
+        };
+        let tail: Vec<String> = t
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
         assert_eq!(tail.len(), KEEP);
         assert_eq!(tail, whole);
         assert_eq!(tail.first().map(String::as_str), Some("turn 300"));
         // Appended after: read as before.
         lines.push(user(json!("one more")));
         write(&p, &lines, "");
-        assert_eq!(t.advance().unwrap().last().map(|l| l.text.as_str()), Some("one more"));
+        assert_eq!(
+            t.advance().unwrap().last().map(|l| l.text.as_str()),
+            Some("one more")
+        );
     }
 
     #[test]
@@ -294,13 +360,20 @@ mod tests {
                 ])),
                 user(json!([{"type": "tool_result", "content": "1263"}])),
                 side,
-                assistant(json!([{"type": "tool_use", "name": "Read", "input": {"file_path": "C:\\app\\README.md"}}])),
+                assistant(
+                    json!([{"type": "tool_use", "name": "Read", "input": {"file_path": "C:\\app\\README.md"}}]),
+                ),
                 user(json!([{"type": "text", "text": "and the error log"}])),
             ],
             "",
         );
         let mut t = Thread::new(p);
-        let got: Vec<(Turn, String)> = t.advance().unwrap().iter().map(|l| (l.turn, l.text.clone())).collect();
+        let got: Vec<(Turn, String)> = t
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| (l.turn, l.text.clone()))
+            .collect();
         assert_eq!(
             got,
             vec![
@@ -321,13 +394,20 @@ mod tests {
         write(
             &p,
             &[
-                user(json!("<command-message>kitchen-chef</command-message>\n<command-name>/kitchen-chef</command-name>")),
+                user(json!(
+                    "<command-message>kitchen-chef</command-message>\n<command-name>/kitchen-chef</command-name>"
+                )),
                 user(json!("<local-command-stdout>ok</local-command-stdout>")),
                 user(json!([{"type": "text", "text": "<system-reminder>x</system-reminder>"}])),
             ],
             "",
         );
-        let got: Vec<String> = Thread::new(p).advance().unwrap().iter().map(|l| l.text.clone()).collect();
+        let got: Vec<String> = Thread::new(p)
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
         assert_eq!(got, vec!["/kitchen-chef".to_string()]);
     }
 
@@ -340,15 +420,27 @@ mod tests {
         write(
             &p,
             &[
-                user(json!("\n\n<pasted_content id=\"da82\">\nis it not in the docs?\nHi team,\n\n* one\n</pasted_content id=\"da82\">\n")),
-                user(json!("before\n<pasted_content id=\"a1\">\npasted\n</pasted_content id=\"a1\">\nafter")),
+                user(json!(
+                    "\n\n<pasted_content id=\"da82\">\nis it not in the docs?\nHi team,\n\n* one\n</pasted_content id=\"da82\">\n"
+                )),
+                user(json!(
+                    "before\n<pasted_content id=\"a1\">\npasted\n</pasted_content id=\"a1\">\nafter"
+                )),
             ],
             "",
         );
-        let got: Vec<String> = Thread::new(p).advance().unwrap().iter().map(|l| l.text.clone()).collect();
+        let got: Vec<String> = Thread::new(p)
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
         assert_eq!(
             got,
-            vec!["is it not in the docs?\nHi team,\n\n* one".to_string(), "before\npasted\nafter".to_string()]
+            vec![
+                "is it not in the docs?\nHi team,\n\n* one".to_string(),
+                "before\npasted\nafter".to_string()
+            ]
         );
     }
 
@@ -367,15 +459,32 @@ mod tests {
             &p,
             &[
                 json!({"type": "queue-operation", "operation": "remove", "content": "weekly 25 then 20"}),
-                queued(json!([{"type": "text", "text": "weekly 25 then 20"}]), "prompt"),
+                queued(
+                    json!([{"type": "text", "text": "weekly 25 then 20"}]),
+                    "prompt",
+                ),
                 queued(json!("and the spec"), "prompt"),
-                queued(json!("<task-notification>done</task-notification>"), "task-notification"),
+                queued(
+                    json!("<task-notification>done</task-notification>"),
+                    "task-notification",
+                ),
                 json!({"type": "attachment", "attachment": {"type": "edited_text_file", "filename": "a.md"}}),
             ],
             "",
         );
-        let got: Vec<(Turn, String)> = Thread::new(p).advance().unwrap().iter().map(|l| (l.turn, l.text.clone())).collect();
-        assert_eq!(got, vec![(Turn::In, "weekly 25 then 20".into()), (Turn::In, "and the spec".into())]);
+        let got: Vec<(Turn, String)> = Thread::new(p)
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| (l.turn, l.text.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Turn::In, "weekly 25 then 20".into()),
+                (Turn::In, "and the spec".into())
+            ]
+        );
     }
 
     #[test]
@@ -389,7 +498,12 @@ mod tests {
         write(&p, &[user(json!("first")), user(json!("second"))], "");
         assert_eq!(t.advance().unwrap().len(), 2);
         write(&p, &[user(json!("new"))], "");
-        let got: Vec<String> = t.advance().unwrap().iter().map(|l| l.text.clone()).collect();
+        let got: Vec<String> = t
+            .advance()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
         assert_eq!(got, vec!["new".to_string()], "shorter file: read again");
     }
 
@@ -397,7 +511,9 @@ mod tests {
     fn keeps_only_the_newest_lines() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("s.jsonl");
-        let many: Vec<_> = (0..KEEP + 20).map(|i| user(json!(format!("m{i}")))).collect();
+        let many: Vec<_> = (0..KEEP + 20)
+            .map(|i| user(json!(format!("m{i}"))))
+            .collect();
         write(&p, &many, "");
         let mut t = Thread::new(p);
         let lines = t.advance().unwrap();
@@ -407,20 +523,36 @@ mod tests {
 
     #[test]
     fn labels_match_logged_prompts_in_order_and_the_rest_is_you() {
-        let line = |t: &str| Line { turn: Turn::In, text: t.into(), at: String::new() };
+        let line = |t: &str| Line {
+            turn: Turn::In,
+            text: t.into(),
+            at: String::new(),
+        };
         let lines = vec![
             line("Read C:\\b\\1.md and follow it."),
-            Line { turn: Turn::Out, text: "ok".into(), at: String::new() },
+            Line {
+                turn: Turn::Out,
+                text: "ok".into(),
+                at: String::new(),
+            },
             line("typed in the pane"),
             line("from the board"),
         ];
         let prompts = vec![
-            ("sous t".to_string(), "Read C:\\b\\1.md and follow it.".to_string()),
+            (
+                "sous t".to_string(),
+                "Read C:\\b\\1.md and follow it.".to_string(),
+            ),
             ("you".to_string(), "from the board".to_string()),
         ];
         assert_eq!(
             senders(&lines, &prompts),
-            vec![Some("sous t".to_string()), None, Some("you".to_string()), Some("you".to_string())]
+            vec![
+                Some("sous t".to_string()),
+                None,
+                Some("you".to_string()),
+                Some("you".to_string())
+            ]
         );
     }
 }

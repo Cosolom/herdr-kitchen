@@ -20,15 +20,32 @@ pub fn fix_job(task: &str) -> Option<&str> {
 /// Hand the job's bad checks that are not handed yet to the sous: mark them handed, add the
 /// `fix-<job>` assignment the tenant's autonomy needs to hire (unless one is pending), prompt
 /// the sous. Without a sous: a notification, as `escalate` does.
-pub fn hand(ctx: &Ctx, tenant: &str, job: &Job, run: &RunRow, bad: &[CheckState]) -> anyhow::Result<()> {
+pub fn hand(
+    ctx: &Ctx,
+    tenant: &str,
+    job: &Job,
+    run: &RunRow,
+    bad: &[CheckState],
+) -> anyhow::Result<()> {
     hand_by(ctx, tenant, &job.id, run, bad, "ladder").map(|_| ())
 }
 
 /// `hand`, recording who handed the checks: `ladder`, or `you` / `chef` (`kitchen jobs hand`,
 /// the inspector's `→ sous`). Returns the checks handed now.
-pub fn hand_by(ctx: &Ctx, tenant: &str, job: &str, run: &RunRow, bad: &[CheckState], by: &str) -> anyhow::Result<Vec<String>> {
+pub fn hand_by(
+    ctx: &Ctx,
+    tenant: &str,
+    job: &str,
+    run: &RunRow,
+    bad: &[CheckState],
+    by: &str,
+) -> anyhow::Result<Vec<String>> {
     let l = ctx.ledger;
-    let fresh: Vec<CheckState> = bad.iter().filter(|s| s.handed_at.is_none()).cloned().collect();
+    let fresh: Vec<CheckState> = bad
+        .iter()
+        .filter(|s| s.handed_at.is_none())
+        .cloned()
+        .collect();
     if fresh.is_empty() {
         return Ok(Vec::new());
     }
@@ -37,8 +54,15 @@ pub fn hand_by(ctx: &Ctx, tenant: &str, job: &str, run: &RunRow, bad: &[CheckSta
     let lines = super::brief::bad_lines(lang, &results);
     let checks: Vec<String> = fresh.iter().map(|s| s.check.clone()).collect();
     let Some(sous) = l.sous_of(tenant)? else {
-        super::exec::notify(ctx, &format!("{tenant} › {job}"), &format!("{lines} {}", lang.no_sous()));
-        l.log_event("reaction", &json!({"tenant": tenant, "job": job, "fire": "sous", "fallback": "no sous", "by": by}))?;
+        super::exec::notify(
+            ctx,
+            &format!("{tenant} › {job}"),
+            &format!("{lines} {}", lang.no_sous()),
+        );
+        l.log_event(
+            "reaction",
+            &json!({"tenant": tenant, "job": job, "fire": "sous", "fallback": "no sous", "by": by}),
+        )?;
         return Ok(Vec::new());
     };
     let now = chrono::Utc::now();
@@ -46,7 +70,9 @@ pub fn hand_by(ctx: &Ctx, tenant: &str, job: &str, run: &RunRow, bad: &[CheckSta
     for s in &fresh {
         // The stored row, not the caller's copy: an escalation in the same run may have set
         // `question_id` since it was read.
-        let mut s = l.check_state(tenant, job, &s.check)?.unwrap_or_else(|| s.clone());
+        let mut s = l
+            .check_state(tenant, job, &s.check)?
+            .unwrap_or_else(|| s.clone());
         s.handed_at = Some(now);
         l.put_check_state(&s)?;
         handed.push(s);
@@ -58,20 +84,44 @@ pub fn hand_by(ctx: &Ctx, tenant: &str, job: &str, run: &RunRow, bad: &[CheckSta
         && !l.has_assignment(tenant, &task, source)?
     {
         l.add_assignment(tenant, &task, source)?;
-        l.log_event("assigned", &json!({"tenant": tenant, "task": task, "source": by, "as": source, "checks": checks}))?;
+        l.log_event(
+            "assigned",
+            &json!({"tenant": tenant, "task": task, "source": by, "as": source, "checks": checks}),
+        )?;
     }
     l.log_event("reaction", &json!({"tenant": tenant, "job": job, "fire": "sous", "checks": checks, "run": run.id, "by": by}))?;
     // A sous busy with a dialog refuses the prompt: the bus tries again every tick (`untold`).
-    if let Err(e) = tell(ctx, &sous, tenant, job, run.path.as_deref().unwrap_or(""), &handed, Some(by)) {
-        super::exec::log(format!("sous {tenant}/{job}: not told yet ({e:#}); retrying"));
+    if let Err(e) = tell(
+        ctx,
+        &sous,
+        tenant,
+        job,
+        run.path.as_deref().unwrap_or(""),
+        &handed,
+        Some(by),
+    ) {
+        super::exec::log(format!(
+            "sous {tenant}/{job}: not told yet ({e:#}); retrying"
+        ));
     }
     Ok(checks)
 }
 
 /// Prompt the sous with handed checks of one job and mark them told.
-fn tell(ctx: &Ctx, sous: &crate::ledger::Agent, tenant: &str, job: &str, dir: &str, handed: &[CheckState], by: Option<&str>) -> anyhow::Result<()> {
+fn tell(
+    ctx: &Ctx,
+    sous: &crate::ledger::Agent,
+    tenant: &str,
+    job: &str,
+    dir: &str,
+    handed: &[CheckState],
+    by: Option<&str>,
+) -> anyhow::Result<()> {
     let l = ctx.ledger;
-    let lines = super::brief::bad_lines(ctx.cfg.lang(tenant), &super::exec::last_results(l, tenant, job, handed)?);
+    let lines = super::brief::bad_lines(
+        ctx.cfg.lang(tenant),
+        &super::exec::last_results(l, tenant, job, handed)?,
+    );
     let task = fix_task(job);
     let who = match by {
         Some("ladder") => "the ladder hands",
@@ -108,15 +158,31 @@ fn tell(ctx: &Ctx, sous: &crate::ledger::Agent, tenant: &str, job: &str, dir: &s
 /// per job. Still bad checks only; a tenant without a sous waits.
 pub fn retell(ctx: &Ctx) -> anyhow::Result<()> {
     let l = ctx.ledger;
-    let mut by_job: std::collections::BTreeMap<(String, String), Vec<CheckState>> = Default::default();
+    let mut by_job: std::collections::BTreeMap<(String, String), Vec<CheckState>> =
+        Default::default();
     for s in l.check_states(None)? {
-        if s.handed_at.is_some() && s.told_at.is_none() && s.question_id.is_none() && s.streak > 0 && s.acked_at.is_none() {
-            by_job.entry((s.tenant.clone(), s.job.clone())).or_default().push(s);
+        if s.handed_at.is_some()
+            && s.told_at.is_none()
+            && s.question_id.is_none()
+            && s.streak > 0
+            && s.acked_at.is_none()
+        {
+            by_job
+                .entry((s.tenant.clone(), s.job.clone()))
+                .or_default()
+                .push(s);
         }
     }
     for ((tenant, job), handed) in by_job {
-        let Some(sous) = l.sous_of(&tenant)? else { continue };
-        let dir = l.runs(&tenant, &job, 1)?.into_iter().next().and_then(|r| r.path).unwrap_or_default();
+        let Some(sous) = l.sous_of(&tenant)? else {
+            continue;
+        };
+        let dir = l
+            .runs(&tenant, &job, 1)?
+            .into_iter()
+            .next()
+            .and_then(|r| r.path)
+            .unwrap_or_default();
         match tell(ctx, &sous, &tenant, &job, &dir, &handed, None) {
             Ok(()) => l.log_event("sous_told", &json!({"tenant": tenant, "job": job}))?,
             Err(e) => super::exec::log(format!("sous {tenant}/{job}: still not told ({e:#})")),

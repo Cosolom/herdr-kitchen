@@ -40,7 +40,8 @@ fn norm(p: &str) -> String {
     crate::config::normalize(std::path::Path::new(p))
 }
 
-const COLS: &str = "id, tenant, task_id, agent_id, repo, path, branch, created_oid, is_cwd, created_at";
+const COLS: &str =
+    "id, tenant, task_id, agent_id, repo, path, branch, created_oid, is_cwd, created_at";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<WorktreeRow> {
     let at: String = r.get(9)?;
@@ -54,7 +55,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<WorktreeRow> {
         branch: r.get(6)?,
         created_oid: r.get(7)?,
         is_cwd: r.get::<_, i64>(8)? != 0,
-        created_at: DateTime::parse_from_rfc3339(&at).map_or_else(|_| Utc::now(), |t| t.with_timezone(&Utc)),
+        created_at: DateTime::parse_from_rfc3339(&at)
+            .map_or_else(|_| Utc::now(), |t| t.with_timezone(&Utc)),
     })
 }
 
@@ -78,15 +80,23 @@ impl Ledger {
         Ok(self.conn.last_insert_rowid())
     }
 
-    fn worktrees_where(&self, cond: &str, args: &[&dyn rusqlite::ToSql]) -> anyhow::Result<Vec<WorktreeRow>> {
-        let sql = format!("SELECT {COLS} FROM worktrees WHERE removed_at IS NULL AND {cond} ORDER BY id");
+    fn worktrees_where(
+        &self,
+        cond: &str,
+        args: &[&dyn rusqlite::ToSql],
+    ) -> anyhow::Result<Vec<WorktreeRow>> {
+        let sql =
+            format!("SELECT {COLS} FROM worktrees WHERE removed_at IS NULL AND {cond} ORDER BY id");
         let mut st = self.conn.prepare(&sql)?;
         Ok(st.query_map(args, row)?.collect::<Result<_, _>>()?)
     }
 
     /// The live worktree recorded at `path` (compared normalized).
     pub fn worktree_at(&self, path: &str) -> anyhow::Result<Option<WorktreeRow>> {
-        Ok(self.worktrees_where("path = ?1", &[&norm(path)])?.into_iter().next())
+        Ok(self
+            .worktrees_where("path = ?1", &[&norm(path)])?
+            .into_iter()
+            .next())
     }
 
     pub fn task_worktrees(&self, tenant: &str, task_id: &str) -> anyhow::Result<Vec<WorktreeRow>> {
@@ -115,7 +125,10 @@ impl Ledger {
             "UPDATE worktrees SET removed_at = ?2, removed_reason = ?3 WHERE id = ?1",
             params![id, Utc::now().to_rfc3339(), reason],
         )?;
-        self.log_event("worktree_removed", &serde_json::json!({"id": id, "reason": reason}))
+        self.log_event(
+            "worktree_removed",
+            &serde_json::json!({"id": id, "reason": reason}),
+        )
     }
 }
 
@@ -139,25 +152,51 @@ mod tests {
     #[test]
     fn worktrees_round_trip() {
         let l = Ledger::open_memory().unwrap();
-        let a = l.add_worktree(&new("T-1", "C:/code/.claude/worktrees/t-1")).unwrap();
-        l.add_worktree(&new("T-2", "C:/code/.claude/worktrees/t-2")).unwrap();
+        let a = l
+            .add_worktree(&new("T-1", "C:/code/.claude/worktrees/t-1"))
+            .unwrap();
+        l.add_worktree(&new("T-2", "C:/code/.claude/worktrees/t-2"))
+            .unwrap();
         let rows = l.task_worktrees("t", "T-1").unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].id, rows[0].branch.as_str(), rows[0].is_cwd, rows[0].agent_id), (a, "kitchen/t-1", false, 7));
+        assert_eq!(
+            (
+                rows[0].id,
+                rows[0].branch.as_str(),
+                rows[0].is_cwd,
+                rows[0].agent_id
+            ),
+            (a, "kitchen/t-1", false, 7)
+        );
         // Case is ignored only where the file system ignores it (`config::normalize`).
-        let probe = if cfg!(any(windows, target_os = "macos")) { r"c:\code\.claude\worktrees\T-1\" } else { r"C:\code\.claude\worktrees\t-1\" };
-        let found = l.worktree_at(probe).unwrap().expect("slash insensitive, case where the fs ignores it");
+        let probe = if cfg!(any(windows, target_os = "macos")) {
+            r"c:\code\.claude\worktrees\T-1\"
+        } else {
+            r"C:\code\.claude\worktrees\t-1\"
+        };
+        let found = l
+            .worktree_at(probe)
+            .unwrap()
+            .expect("slash insensitive, case where the fs ignores it");
         assert_eq!(found.id, a);
         assert_eq!(l.live_worktrees(Some("t")).unwrap().len(), 2);
         assert_eq!(l.live_worktrees(Some("other")).unwrap().len(), 0);
         assert_eq!(l.live_worktrees(None).unwrap().len(), 2);
         l.worktree_removed(a, "merged").unwrap();
         assert!(l.task_worktrees("t", "T-1").unwrap().is_empty());
-        assert!(l.worktree_at("C:/code/.claude/worktrees/t-1").unwrap().is_none());
+        assert!(
+            l.worktree_at("C:/code/.claude/worktrees/t-1")
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(l.live_worktrees(None).unwrap().len(), 1);
         let n: i64 = l
             .conn
-            .query_row("SELECT count(*) FROM events WHERE kind = 'worktree_removed'", [], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM events WHERE kind = 'worktree_removed'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n, 1);
     }

@@ -9,13 +9,13 @@ pub mod ask;
 pub mod assign;
 pub mod autonomy;
 pub mod decline;
-pub mod propose;
 pub mod done;
 pub mod handoff;
 pub mod hooks;
 pub mod jobs;
 pub mod pass;
 pub mod plan;
+pub mod propose;
 pub mod register;
 pub mod rename;
 pub mod setup;
@@ -42,7 +42,11 @@ pub struct ExitError {
 }
 
 pub fn exit(code: i32, msg: impl Into<String>) -> anyhow::Error {
-    ExitError { code, msg: msg.into() }.into()
+    ExitError {
+        code,
+        msg: msg.into(),
+    }
+    .into()
 }
 
 pub struct Ctx<'a> {
@@ -61,7 +65,12 @@ pub struct Ctx<'a> {
 impl<'a> Ctx<'a> {
     /// The bus acting on its own (inspector): no pane, so it acts as the human would, and
     /// signs what it sends itself.
-    pub fn for_bus(api: &'a dyn HerdrApi, ledger: &'a Ledger, cfg: &'a Config, state_dir: PathBuf) -> Ctx<'a> {
+    pub fn for_bus(
+        api: &'a dyn HerdrApi,
+        ledger: &'a Ledger,
+        cfg: &'a Config,
+        state_dir: PathBuf,
+    ) -> Ctx<'a> {
         Ctx {
             api,
             ledger,
@@ -70,7 +79,9 @@ impl<'a> Ctx<'a> {
             state_dir,
             projects_dir: crate::transcript::default_projects_dir(),
             cwd: cfg.home.clone(),
-            exe_dir: std::env::current_exe().ok().and_then(|p| p.parent().map(Into::into)),
+            exe_dir: std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(Into::into)),
         }
     }
 }
@@ -78,7 +89,9 @@ impl<'a> Ctx<'a> {
 impl Ctx<'_> {
     /// Where the agents' sessions are found.
     pub fn lookup(&self) -> crate::agent::Lookup {
-        crate::agent::Lookup { claude_projects: self.projects_dir.clone() }
+        crate::agent::Lookup {
+            claude_projects: self.projects_dir.clone(),
+        }
     }
 
     /// The live kitchen agent bound to the calling pane.
@@ -104,7 +117,12 @@ impl Ctx<'_> {
     pub fn prompt(&self, to: &Agent, from: &str, text: &str) -> anyhow::Result<()> {
         if to.session_id.is_some() && agent::asleep(self, to)? == Some(true) {
             agent::wake(self, to.id)?;
-            crate::herdr::wait_agent_ready(self.api, &to.pane_id, agent::WAKE_WAIT, std::time::Duration::from_millis(500))?;
+            crate::herdr::wait_agent_ready(
+                self.api,
+                &to.pane_id,
+                agent::WAKE_WAIT,
+                std::time::Duration::from_millis(500),
+            )?;
         }
         self.api.agent_prompt(&to.pane_id, text)?;
         log_prompt(self.ledger, to.id, from, text)
@@ -115,7 +133,10 @@ impl Ctx<'_> {
     /// Behind an earlier queued message it queues too, so they arrive in order.
     pub fn prompt_or_queue(&self, to: &Agent, from: &str, text: &str) -> anyhow::Result<Delivery> {
         let blocked = || {
-            self.api.snapshot().ok().and_then(|s| s.pane(&to.pane_id).map(|p| p.agent_status))
+            self.api
+                .snapshot()
+                .ok()
+                .and_then(|s| s.pane(&to.pane_id).map(|p| p.agent_status))
                 == Some(crate::herdr::AgentStatus::Blocked)
         };
         if self.ledger.queued_prompts(Some(to.id))?.is_empty() && !blocked() {
@@ -126,7 +147,10 @@ impl Ctx<'_> {
             }
         }
         self.ledger.queue_prompt(to.id, from, text)?;
-        self.ledger.log_event("prompt_queued", &serde_json::json!({"agent": to.id, "from": from}))?;
+        self.ledger.log_event(
+            "prompt_queued",
+            &serde_json::json!({"agent": to.id, "from": from}),
+        )?;
         Ok(Delivery::Queued)
     }
 
@@ -134,7 +158,11 @@ impl Ctx<'_> {
     /// `HERDR_PANE_ID` or a pane that is not a live kitchen agent (the board, a plain shell).
     pub fn require_human(&self) -> anyhow::Result<()> {
         match self.caller()? {
-            Some(a) => anyhow::bail!("only the human can do this (called from {} {})", a.role.as_str(), a.name),
+            Some(a) => anyhow::bail!(
+                "only the human can do this (called from {} {})",
+                a.role.as_str(),
+                a.name
+            ),
             None => Ok(()),
         }
     }
@@ -143,7 +171,11 @@ impl Ctx<'_> {
     pub fn require_human_or_chef(&self) -> anyhow::Result<()> {
         match self.caller()? {
             Some(a) if a.role != crate::ledger::Role::Chef => {
-                anyhow::bail!("only the human can do this (called from {} {})", a.role.as_str(), a.name)
+                anyhow::bail!(
+                    "only the human can do this (called from {} {})",
+                    a.role.as_str(),
+                    a.name
+                )
             }
             _ => Ok(()),
         }
@@ -186,13 +218,27 @@ pub fn session_name(a: &Agent) -> Option<String> {
 
 /// A launch line with the session's display name (`--name`), unless it names one already.
 pub(crate) fn with_name(line: String, name: &str) -> String {
-    let has = line.split_whitespace().any(|w| w == "-n" || w == "--name" || w.starts_with("--name="));
-    if has { line } else { format!("{line} --name {}", shell_quote(name)) }
+    let has = line
+        .split_whitespace()
+        .any(|w| w == "-n" || w == "--name" || w.starts_with("--name="));
+    if has {
+        line
+    } else {
+        format!("{line} --name {}", shell_quote(name))
+    }
 }
 
 /// Record a prompt that reached an agent (see `Ctx::prompt`).
-pub fn log_prompt(ledger: &crate::ledger::Ledger, agent: i64, from: &str, text: &str) -> anyhow::Result<()> {
-    ledger.log_event("prompt", &serde_json::json!({"agent": agent, "from": from, "text": text}))
+pub fn log_prompt(
+    ledger: &crate::ledger::Ledger,
+    agent: i64,
+    from: &str,
+    text: &str,
+) -> anyhow::Result<()> {
+    ledger.log_event(
+        "prompt",
+        &serde_json::json!({"agent": agent, "from": from, "text": text}),
+    )
 }
 
 /// Environment for a pane kitchen opens: kitchen home, tenant, and `kitchen` on PATH.
@@ -243,12 +289,16 @@ pub fn shell_quote(s: &str) -> String {
 
 /// A value that is safe to type unquoted into a shell (model names and the like).
 pub fn safe_token(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._:".contains(c))
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:".contains(c))
 }
 
 /// Replace `{key}` placeholders.
 pub fn render(template: &str, vars: &[(&str, &str)]) -> String {
-    vars.iter().fold(template.to_string(), |acc, (k, v)| acc.replace(&format!("{{{k}}}"), v))
+    vars.iter().fold(template.to_string(), |acc, (k, v)| {
+        acc.replace(&format!("{{{k}}}"), v)
+    })
 }
 
 #[cfg(test)]
@@ -306,7 +356,12 @@ pub(crate) mod testkit {
             };
             let api = FakeHerdr::new();
             api.add_workspace("w1", "ws-t");
-            Self { api, ledger: Ledger::open_memory().unwrap(), cfg, dir }
+            Self {
+                api,
+                ledger: Ledger::open_memory().unwrap(),
+                cfg,
+                dir,
+            }
         }
 
         pub fn ctx(&self, pane: Option<&str>) -> Ctx<'_> {
@@ -323,7 +378,8 @@ pub(crate) mod testkit {
         }
 
         pub fn agent(&self, role: Role, pane: &str) -> i64 {
-            self.api.add_pane(pane, "w1", crate::herdr::AgentStatus::Idle);
+            self.api
+                .add_pane(pane, "w1", crate::herdr::AgentStatus::Idle);
             self.ledger
                 .register_agent(NewAgent {
                     tenant: Some("t".into()),
@@ -346,14 +402,21 @@ pub(crate) mod testkit {
         let k = Kit::new();
         let mut c = k.ctx(None);
         let env = pane_env(&c, None);
-        assert_eq!(env.get("KITCHEN_STATE_DIR").map(String::as_str), Some(c.state_dir.display().to_string().as_str()));
+        assert_eq!(
+            env.get("KITCHEN_STATE_DIR").map(String::as_str),
+            Some(c.state_dir.display().to_string().as_str())
+        );
         // Always set, even for the default (a server env must not override it), and absolute
         // (the pane starts in another directory).
         c.state_dir = crate::config::state_dir_from(&c.cfg.home, None);
         assert!(pane_env(&c, None).contains_key("KITCHEN_STATE_DIR"));
         c.state_dir = PathBuf::from("rel-state");
         let got = PathBuf::from(pane_env(&c, None)["KITCHEN_STATE_DIR"].clone());
-        assert!(got.is_absolute() && got.ends_with("rel-state"), "{}", got.display());
+        assert!(
+            got.is_absolute() && got.ends_with("rel-state"),
+            "{}",
+            got.display()
+        );
     }
 
     #[test]
@@ -363,7 +426,10 @@ pub(crate) mod testkit {
         let env = pane_env(&c, Some("t"));
         assert_eq!(env.get("KITCHEN_TENANT").map(String::as_str), Some("t"));
         assert!(env.contains_key("KITCHEN_HOME"));
-        assert!(!env.contains_key("PATH"), "no exe dir known → PATH untouched");
+        assert!(
+            !env.contains_key("PATH"),
+            "no exe dir known → PATH untouched"
+        );
         c.exe_dir = Some(PathBuf::from("C:/kitchen/bin"));
         let env = pane_env(&c, None);
         let path = env.get("PATH").unwrap();

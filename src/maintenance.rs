@@ -25,7 +25,9 @@ pub fn set(state_dir: &Path) -> anyhow::Result<()> {
 pub fn since(state_dir: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
     let path = state_dir.join(FILE);
     let text = std::fs::read_to_string(&path).ok()?;
-    let at = chrono::DateTime::parse_from_rfc3339(text.trim()).ok().map(|t| t.with_timezone(&chrono::Utc));
+    let at = chrono::DateTime::parse_from_rfc3339(text.trim())
+        .ok()
+        .map(|t| t.with_timezone(&chrono::Utc));
     match at {
         Some(t) if chrono::Utc::now() - t < TTL => Some(t),
         _ => {

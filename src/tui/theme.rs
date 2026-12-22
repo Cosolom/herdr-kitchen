@@ -79,7 +79,13 @@ pub fn chip(b: Option<&super::model::Badge>) -> Vec<ratatui::text::Span<'static>
     match b {
         Some(b) => vec![
             // Padded like the canvas chip, so the code reads as a tag, not as text.
-            ratatui::text::Span::styled(format!(" {} ", b.text), Style::default().fg(BG).bg(b.color).add_modifier(Modifier::BOLD)),
+            ratatui::text::Span::styled(
+                format!(" {} ", b.text),
+                Style::default()
+                    .fg(BG)
+                    .bg(b.color)
+                    .add_modifier(Modifier::BOLD),
+            ),
             ratatui::text::Span::raw(" "),
         ],
         None => vec![],
@@ -171,7 +177,11 @@ pub fn tokens(v: Option<i64>) -> String {
 
 /// `own / tree`, or just `own` when they are equal (a leaf).
 pub fn pair(own: &str, tree: &str) -> String {
-    if own == tree { own.to_string() } else { format!("{own} / {tree}") }
+    if own == tree {
+        own.to_string()
+    } else {
+        format!("{own} / {tree}")
+    }
 }
 
 /// The end of `s` that fits in `w` columns, led by `…` when the start is cut: an input line
@@ -326,7 +336,13 @@ mod tests {
         // Today: a 1000k window, the bar over 500k, amber from 150k, red from 250k.
         assert_eq!(ctx_scale_k(None), 500);
         for k in [0, 100, 149, 150, 249, 250, 500, 1200] {
-            let color = if k >= 250 { RED } else if k >= 150 { AMBER } else { BLUE };
+            let color = if k >= 250 {
+                RED
+            } else if k >= 150 {
+                AMBER
+            } else {
+                BLUE
+            };
             assert_eq!(ctx_color(k, None), color, "{k}");
             assert_eq!(ctx_ratio(k, None), k as f64 / 500.0, "{k}");
         }
@@ -374,7 +390,11 @@ mod tests {
         assert_eq!(glyph(Disp::Waiting), ("●", RED));
         assert_eq!(glyph(Disp::Done), ("✓", BLUE));
         assert_eq!(glyph(Disp::Idle), ("○", GREEN));
-        assert_eq!(glyph(Disp::Unread), ("●", BLUE), "a finished turn not yet looked at, as Herdr draws it");
+        assert_eq!(
+            glyph(Disp::Unread),
+            ("●", BLUE),
+            "a finished turn not yet looked at, as Herdr draws it"
+        );
         assert_eq!(status_color("in progress"), WORKING);
         assert_eq!(status_color("done"), DONE);
         assert_ne!(status_color("scheduled"), WORKING);

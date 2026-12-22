@@ -15,7 +15,9 @@ use crate::ledger::{Phase, Purpose, QKind, RunRow};
 use crate::tui::app::{App, Hits, Target};
 use crate::tui::inspector::clock;
 use crate::tui::model::{Model, Node, NodeKey, PassRow};
-use crate::tui::theme::{self, AMBER, BORDER, COOK, DIM, GREEN, PANEL_BG, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit};
+use crate::tui::theme::{
+    self, AMBER, BORDER, COOK, DIM, GREEN, PANEL_BG, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit,
+};
 
 use super::inspector::{Btn, button, buttons_left};
 
@@ -38,7 +40,10 @@ fn card_head(r: &PassRow, n: usize, w: usize, m: &Model) -> Line<'static> {
         Span::styled("● ", fg(if r.undelivered { AMBER } else { RED })),
     ];
     a.extend(theme::chip(m.badges.get(&r.tenant)));
-    a.extend([Span::styled(r.tenant.clone(), fg(SOUS)), Span::styled(" › ", fg(DIM))]);
+    a.extend([
+        Span::styled(r.tenant.clone(), fg(SOUS)),
+        Span::styled(" › ", fg(DIM)),
+    ]);
     let mut end = vec![Span::styled(format!(" {}", r.age), fg(DIM))];
     if let Some((g, c)) = question_run(m, r.qid).map(|q| run_mark(&q)) {
         end.push(Span::styled(format!(" {g}"), fg(c)));
@@ -48,7 +53,12 @@ fn card_head(r: &PassRow, n: usize, w: usize, m: &Model) -> Line<'static> {
     // A cook's name starts with its task's number: the id is not said twice.
     let first = r.who.split(' ').next().unwrap_or_default();
     let said = |t: &str| first == t || t.rsplit_once('-').is_some_and(|(_, n)| first == n);
-    let task = r.task.as_deref().filter(|t| !said(t)).map(|t| format!(" {t}")).unwrap_or_default();
+    let task = r
+        .task
+        .as_deref()
+        .filter(|t| !said(t))
+        .map(|t| format!(" {t}"))
+        .unwrap_or_default();
     let who_w = r.who.width().min(room);
     a.push(Span::styled(fit(&r.who, who_w), fg(COOK)));
     a.push(Span::styled(fit(&task, room - who_w), fg(DIM)));
@@ -61,26 +71,51 @@ fn card_text(r: &PassRow, w: usize, m: &Model) -> Vec<String> {
     let q = m.questions.get(&r.qid);
     let multi = q.is_some_and(|q| q.shown_as() == QKind::Multi);
     let text = q.map_or(r.first_line.as_str(), |q| q.text.as_str());
-    let text = if multi { format!("☑ {text}") } else { text.to_string() };
-    let mut rows: Vec<String> = text.lines().filter(|l| !l.trim().is_empty()).flat_map(|l| theme::wrap(l, w)).collect();
+    let text = if multi {
+        format!("☑ {text}")
+    } else {
+        text.to_string()
+    };
+    let mut rows: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .flat_map(|l| theme::wrap(l, w))
+        .collect();
     if rows.len() > 2 {
         rows.truncate(2);
-        rows[1] = fit(&format!("{} …", fit(&rows[1], rows[1].width().min(w.saturating_sub(2)))), w);
+        rows[1] = fit(
+            &format!(
+                "{} …",
+                fit(&rows[1], rows[1].width().min(w.saturating_sub(2)))
+            ),
+            w,
+        );
     }
     rows
 }
 
 /// The queue. Cards in frames; when they do not all fit, two plain lines each.
 fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
-    let block = Block::default().borders(Borders::RIGHT).border_style(fg(BORDER)).style(St::default().bg(SIDE_BG));
+    let block = Block::default()
+        .borders(Borders::RIGHT)
+        .border_style(fg(BORDER))
+        .style(St::default().bg(SIDE_BG));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let w = inner.width as usize;
     let mut foot: Vec<Line> = vec![];
     if !m.delegated.is_empty() {
-        foot.push(Line::styled(" sous deciding", fg(DIM).add_modifier(Modifier::BOLD)));
+        foot.push(Line::styled(
+            " sous deciding",
+            fg(DIM).add_modifier(Modifier::BOLD),
+        ));
         for r in &m.delegated {
-            let text = format!("    {} › {} {} · sous deciding", r.tenant, r.who, r.task.as_deref().unwrap_or(""));
+            let text = format!(
+                "    {} › {} {} · sous deciding",
+                r.tenant,
+                r.who,
+                r.task.as_deref().unwrap_or("")
+            );
             foot.push(Line::styled(fit(&text, w), fg(DIM)));
         }
     }
@@ -89,23 +124,44 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
     }
     let put = |f: &mut Frame, y: u16, lines: Vec<Line<'static>>| {
         let h = (lines.len() as u16).min(inner.bottom().saturating_sub(y));
-        f.render_widget(Paragraph::new(lines), Rect { y, height: h, ..inner });
+        f.render_widget(
+            Paragraph::new(lines),
+            Rect {
+                y,
+                height: h,
+                ..inner
+            },
+        );
         y + h
     };
-    let mut y = put(f, inner.y, vec![Line::styled(fit(" order: tenant priority → age", w), fg(DIM))]);
+    let mut y = put(
+        f,
+        inner.y,
+        vec![Line::styled(
+            fit(" order: tenant priority → age", w),
+            fg(DIM),
+        )],
+    );
     if m.pass.is_empty() {
         y = put(f, y, vec![Line::styled(" nothing waits for you", fg(DIM))]);
     }
     let text_w = w.saturating_sub(6);
     let texts: Vec<Vec<String>> = m.pass.iter().map(|r| card_text(r, text_w, m)).collect();
-    let framed = texts.iter().map(|t| t.len() + 3).sum::<usize>() + foot.len() <= usize::from(inner.bottom().saturating_sub(y));
+    let framed = texts.iter().map(|t| t.len() + 3).sum::<usize>() + foot.len()
+        <= usize::from(inner.bottom().saturating_sub(y));
     for (i, (r, text)) in m.pass.iter().zip(texts).enumerate() {
         let selected = Some(r.qid) == app.sel_pass;
-        let h = if framed { text.len() as u16 + 3 } else { 2 }.min(inner.bottom().saturating_sub(y));
+        let h =
+            if framed { text.len() as u16 + 3 } else { 2 }.min(inner.bottom().saturating_sub(y));
         if h == 0 {
             break;
         }
-        let card = Rect { x: inner.x + 1, y, width: inner.width.saturating_sub(2), height: h };
+        let card = Rect {
+            x: inner.x + 1,
+            y,
+            width: inner.width.saturating_sub(2),
+            height: h,
+        };
         let bg = if selected {
             SELECTED_BG
         } else if framed {
@@ -113,7 +169,9 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
         } else {
             SIDE_BG
         };
-        let mut block = Block::default().padding(Padding::horizontal(1)).style(St::default().bg(bg));
+        let mut block = Block::default()
+            .padding(Padding::horizontal(1))
+            .style(St::default().bg(bg));
         if framed {
             block = block
                 .borders(Borders::ALL)
@@ -122,7 +180,11 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
         }
         let body = block.inner(card);
         let mut lines = vec![card_head(r, i + 1, body.width as usize, m)];
-        lines.extend(text.into_iter().take(if framed { 2 } else { 1 }).map(|t| Line::styled(t, fg(if framed { TEXT } else { DIM }))));
+        lines.extend(
+            text.into_iter()
+                .take(if framed { 2 } else { 1 })
+                .map(|t| Line::styled(t, fg(if framed { TEXT } else { DIM }))),
+        );
         f.render_widget(block, card);
         f.render_widget(Paragraph::new(lines), body);
         hits.add(card, Target::PassRow(r.qid));
@@ -143,18 +205,38 @@ struct Fit {
 }
 
 pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
-    let [left, right] = Layout::horizontal([Constraint::Percentage(34), Constraint::Percentage(66)]).areas(area);
+    let [left, right] =
+        Layout::horizontal([Constraint::Percentage(34), Constraint::Percentage(66)]).areas(area);
     draw_queue(f, left, app, m, hits);
-    let inner = Rect { x: right.x + 1, width: right.width.saturating_sub(2), ..right };
-    let Some(r) = m.pass.iter().find(|r| Some(r.qid) == app.sel_pass) else { return };
+    let inner = Rect {
+        x: right.x + 1,
+        width: right.width.saturating_sub(2),
+        ..right
+    };
+    let Some(r) = m.pass.iter().find(|r| Some(r.qid) == app.sel_pass) else {
+        return;
+    };
     let w = inner.width as usize;
     let height = |d: &Detail| {
         // The buttons' rows are counted by laying them out for nothing.
         d.rows.len() + buttons_left(d.buttons.clone(), inner, 0, &mut Hits::default()).len()
     };
     let room = usize::from(inner.height);
-    let whole = Fit { term: 8, compact: false, text: usize::MAX };
-    let steps = [whole, Fit { term: 4, ..whole }, Fit { term: 0, ..whole }, Fit { term: 0, compact: true, ..whole }];
+    let whole = Fit {
+        term: 8,
+        compact: false,
+        text: usize::MAX,
+    };
+    let steps = [
+        whole,
+        Fit { term: 4, ..whole },
+        Fit { term: 0, ..whole },
+        Fit {
+            term: 0,
+            compact: true,
+            ..whole
+        },
+    ];
     let mut d = detail(r, app, m, w, whole);
     for s in steps {
         d = detail(r, app, m, w, s);
@@ -164,7 +246,17 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     }
     let over = height(&d).saturating_sub(room);
     if over > 0 {
-        d = detail(r, app, m, w, Fit { term: 0, compact: true, text: d.text_rows.saturating_sub(over).max(2) });
+        d = detail(
+            r,
+            app,
+            m,
+            w,
+            Fit {
+                term: 0,
+                compact: true,
+                text: d.text_rows.saturating_sub(over).max(2),
+            },
+        );
     }
     // One entry per screen row (wrapped here, not by the widget), so a row's target is exactly
     // where it is drawn; the rows of one target are one area.
@@ -174,29 +266,64 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
             i += 1;
             continue;
         };
-        let n = d.rows[i..].iter().take_while(|(_, x)| x.as_ref() == Some(&t)).count();
+        let n = d.rows[i..]
+            .iter()
+            .take_while(|(_, x)| x.as_ref() == Some(&t))
+            .count();
         let y = inner.y + i as u16;
         if y < inner.bottom() {
-            hits.add(Rect { x: inner.x, y, width: inner.width, height: (n as u16).min(inner.bottom() - y) }, t);
+            hits.add(
+                Rect {
+                    x: inner.x,
+                    y,
+                    width: inner.width,
+                    height: (n as u16).min(inner.bottom() - y),
+                },
+                t,
+            );
         }
         i += n;
     }
     let mut lines: Vec<Line> = d.rows.into_iter().map(|(l, _)| l).collect();
     let y = inner.y + lines.len() as u16;
     if y + 3 <= inner.bottom() {
-        lines.extend(buttons_left(d.buttons, Rect { x: inner.x.saturating_sub(1), ..inner }, y, hits).into_iter().map(|mut l| {
-            // `buttons_left` starts one column in; here the frames stand flush with the rest.
-            l.spans.remove(0);
-            l
-        }));
+        lines.extend(
+            buttons_left(
+                d.buttons,
+                Rect {
+                    x: inner.x.saturating_sub(1),
+                    ..inner
+                },
+                y,
+                hits,
+            )
+            .into_iter()
+            .map(|mut l| {
+                // `buttons_left` starts one column in; here the frames stand flush with the rest.
+                l.spans.remove(0);
+                l
+            }),
+        );
     }
     f.render_widget(Paragraph::new(lines), inner);
 }
 
 /// `rows` in a rounded frame `w` wide, on `bg`; `title` on its top border.
-fn framed(out: &mut Rows, title: &str, rows: Vec<Vec<Span<'static>>>, border: Color, bg: Color, w: usize, target: Option<Target>) {
+fn framed(
+    out: &mut Rows,
+    title: &str,
+    rows: Vec<Vec<Span<'static>>>,
+    border: Color,
+    bg: Color,
+    w: usize,
+    target: Option<Target>,
+) {
     let line = St::default().fg(border).bg(bg);
-    let title = if title.is_empty() { String::new() } else { format!(" {title} ") };
+    let title = if title.is_empty() {
+        String::new()
+    } else {
+        format!(" {title} ")
+    };
     let rest = w.saturating_sub(3 + title.width());
     out.push((
         Line::from(vec![
@@ -217,7 +344,10 @@ fn framed(out: &mut Rows, title: &str, rows: Vec<Vec<Span<'static>>>, border: Co
         spans.push(Span::styled(" │", line));
         out.push((Line::from(spans), target.clone()));
     }
-    out.push((Line::styled(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), line), target));
+    out.push((
+        Line::styled(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), line),
+        target,
+    ));
 }
 
 /// A text's screen rows at `w` columns: its own line breaks kept, a list item's next rows
@@ -229,8 +359,15 @@ fn text_rows(text: &str, w: usize) -> Vec<String> {
             Some((mark, _)) if crate::dialog::is_list_item(l) => mark.width() + 1,
             _ => 0,
         };
-        for (i, piece) in theme::wrap(l, w.saturating_sub(hang)).into_iter().enumerate() {
-            out.push(if i == 0 { piece } else { format!("{}{piece}", " ".repeat(hang)) });
+        for (i, piece) in theme::wrap(l, w.saturating_sub(hang))
+            .into_iter()
+            .enumerate()
+        {
+            out.push(if i == 0 {
+                piece
+            } else {
+                format!("{}{piece}", " ".repeat(hang))
+            });
         }
     }
     out
@@ -247,22 +384,50 @@ struct Opt<'a> {
 }
 
 fn option(out: &mut Rows, o: Opt, w: usize, compact: bool, target: Option<Target>) {
-    let mut lead = vec![Span::styled(format!("{}  ", o.n), fg(SOUS).add_modifier(Modifier::BOLD))];
+    let mut lead = vec![Span::styled(
+        format!("{}  ", o.n),
+        fg(SOUS).add_modifier(Modifier::BOLD),
+    )];
     if let Some(on) = o.checked {
-        lead.push(Span::styled(if on { "[x] " } else { "[ ] " }, fg(if on { GREEN } else { DIM })));
+        lead.push(Span::styled(
+            if on { "[x] " } else { "[ ] " },
+            fg(if on { GREEN } else { DIM }),
+        ));
     }
     let indent: usize = lead.iter().map(|s| s.content.width()).sum();
-    let label_w = o.text.split_once(" — ").map_or(o.text, |(l, _)| l).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
-    let text = if o.note.is_empty() { o.text.to_string() } else { format!("{}  {}", o.text, o.note) };
+    let label_w = o
+        .text
+        .split_once(" — ")
+        .map_or(o.text, |(l, _)| l)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .count();
+    let text = if o.note.is_empty() {
+        o.text.to_string()
+    } else {
+        format!("{}  {}", o.text, o.note)
+    };
     let inner = if compact { w } else { w.saturating_sub(4) };
     let mut rows = vec![];
     // Characters of the label still to draw: the rest is the description, dim. A row's end
     // stands for the space the wrap took.
     let mut left = label_w;
-    for (i, piece) in theme::wrap(&text, inner.saturating_sub(indent)).into_iter().enumerate() {
-        let cut = piece.char_indices().nth(left).map_or(piece.len(), |(b, _)| b);
+    for (i, piece) in theme::wrap(&text, inner.saturating_sub(indent))
+        .into_iter()
+        .enumerate()
+    {
+        let cut = piece
+            .char_indices()
+            .nth(left)
+            .map_or(piece.len(), |(b, _)| b);
         left = left.saturating_sub(piece.chars().count() + 1);
-        let mut row = if i == 0 { lead.clone() } else { vec![Span::raw(" ".repeat(indent))] };
+        let mut row = if i == 0 {
+            lead.clone()
+        } else {
+            vec![Span::raw(" ".repeat(indent))]
+        };
         row.push(Span::styled(piece[..cut].to_string(), fg(TEXT)));
         row.push(Span::styled(piece[cut..].to_string(), fg(DIM)));
         rows.push(row);
@@ -283,13 +448,18 @@ fn option(out: &mut Rows, o: Opt, w: usize, compact: bool, target: Option<Target
 
 /// The answer line: a click or `i` opens the box; a draft kept with Esc shows.
 fn answer_line(out: &mut Rows, app: &App, qid: i64, hint: &str, w: usize, compact: bool) {
-    let draft = app.draft(&crate::tui::app::DraftKey::Answer(qid)).map(|e| e.text());
+    let draft = app
+        .draft(&crate::tui::app::DraftKey::Answer(qid))
+        .map(|e| e.text());
     let (text, color) = match &draft {
         Some(d) => (format!("✎ {}", d.lines().next().unwrap_or_default()), SOUS),
         None => (hint.to_string(), DIM),
     };
     let text_w = w.saturating_sub(if compact { 3 } else { 7 });
-    let row = vec![Span::styled("i  ", fg(SOUS).add_modifier(Modifier::BOLD)), Span::styled(fit(&text, text_w), fg(color))];
+    let row = vec![
+        Span::styled("i  ", fg(SOUS).add_modifier(Modifier::BOLD)),
+        Span::styled(fit(&text, text_w), fg(color)),
+    ];
     let target = Some(Target::PassKey('i'));
     if compact {
         out.push((Line::from(row), target));
@@ -306,14 +476,27 @@ struct Detail {
 }
 
 /// Wrap `text` into rows of `style`, the first after `lead` and the rest indented as wide.
-fn wrapped(out: &mut Rows, lead: Option<Span<'static>>, text: &str, style: St, w: usize, target: Option<Target>) {
+fn wrapped(
+    out: &mut Rows,
+    lead: Option<Span<'static>>,
+    text: &str,
+    style: St,
+    w: usize,
+    target: Option<Target>,
+) {
     let indent = lead.as_ref().map_or(0, |l| l.content.width());
-    for (i, piece) in theme::wrap(text, w.saturating_sub(indent)).into_iter().enumerate() {
+    for (i, piece) in theme::wrap(text, w.saturating_sub(indent))
+        .into_iter()
+        .enumerate()
+    {
         let head = match (&lead, i) {
             (Some(l), 0) => l.clone(),
             _ => Span::raw(" ".repeat(indent)),
         };
-        out.push((Line::from(vec![head, Span::styled(piece, style)]), target.clone()));
+        out.push((
+            Line::from(vec![head, Span::styled(piece, style)]),
+            target.clone(),
+        ));
     }
 }
 
@@ -333,23 +516,38 @@ enum QRun<'a> {
 /// scheduled one too: its verdict is as much news.
 fn question_run<'a>(m: &'a Model, qid: i64) -> Option<QRun<'a>> {
     let q = m.questions.get(&qid).filter(|q| q.kind == QKind::Check)?;
-    let s = m.insp.states.iter().find(|s| s.question_id == Some(qid) || s.report_qid == Some(qid))?;
-    if m.insp.jobs.iter().any(|j| j.tenant == s.tenant && j.id == s.job && j.run_requested) {
+    let s = m
+        .insp
+        .states
+        .iter()
+        .find(|s| s.question_id == Some(qid) || s.report_qid == Some(qid))?;
+    if m.insp
+        .jobs
+        .iter()
+        .any(|j| j.tenant == s.tenant && j.id == s.job && j.run_requested)
+    {
         return Some(QRun::Requested);
     }
-    let asked = chrono::DateTime::parse_from_rfc3339(&q.asked_at).ok()?.with_timezone(&chrono::Utc);
+    let asked = chrono::DateTime::parse_from_rfc3339(&q.asked_at)
+        .ok()?
+        .with_timezone(&chrono::Utc);
     let r = m
         .insp
         .runs
         .get(&(s.tenant.clone(), s.job.clone()))?
         .iter()
-        .find(|r| r.started_at >= asked && matches!(r.purpose, Purpose::Script | Purpose::Agent) && r.phase != Phase::Skipped)?;
+        .find(|r| {
+            r.started_at >= asked
+                && matches!(r.purpose, Purpose::Script | Purpose::Agent)
+                && r.phase != Phase::Skipped
+        })?;
     Some(match r.phase {
         Phase::Queued | Phase::Script | Phase::Agent => QRun::Running(r),
         _ => {
             let msg = m.insp.results.get(&r.id).and_then(|rs| {
                 let mine = rs.iter().find(|(c, ..)| c.check == s.check);
-                mine.or_else(|| rs.iter().find(|(c, ..)| c.verdict != Verdict::Pass)).map(|(c, ..)| c.message.as_str())
+                mine.or_else(|| rs.iter().find(|(c, ..)| c.verdict != Verdict::Pass))
+                    .map(|(c, ..)| c.message.as_str())
             });
             QRun::Done(r, msg.filter(|m| !m.is_empty()))
         }
@@ -379,12 +577,26 @@ fn verdict_mark(v: Option<Verdict>) -> (&'static str, Color) {
 fn run_strip(out: &mut Rows, r: &QRun, now: chrono::DateTime<chrono::Utc>, w: usize) {
     let (glyph, color) = run_mark(r);
     let (head, msg) = match r {
-        QRun::Requested => (format!("{glyph} run requested · the bus starts it within 10s · a PASS closes this"), None),
-        QRun::Running(r) => (format!("{glyph} run #{} running since {} · a PASS closes this", r.id, clock(r.started_at, now)), None),
+        QRun::Requested => (
+            format!("{glyph} run requested · the bus starts it within 10s · a PASS closes this"),
+            None,
+        ),
+        QRun::Running(r) => (
+            format!(
+                "{glyph} run #{} running since {} · a PASS closes this",
+                r.id,
+                clock(r.started_at, now)
+            ),
+            None,
+        ),
         QRun::Done(r, msg) => {
             let v = r.verdict.map_or("UNKNOWN", |v| v.as_str());
             let at = clock(r.ended_at.unwrap_or(r.started_at), now);
-            let tail = if r.verdict == Some(Verdict::Pass) { "recovered" } else { "the question stays: ack it, or fix and run again" };
+            let tail = if r.verdict == Some(Verdict::Pass) {
+                "recovered"
+            } else {
+                "the question stays: ack it, or fix and run again"
+            };
             (format!("{glyph} run #{} {v} {at} · {tail}", r.id), *msg)
         }
     };
@@ -400,9 +612,16 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
     let plain = |l: Line<'static>| (l, None);
     let mut out: Rows = vec![];
     let asker = find(&m.tree, &NodeKey::Agent(r.agent_id));
-    let sous = m.tree.children.iter().find(|t| t.tenant.as_deref() == Some(r.tenant.as_str()));
+    let sous = m
+        .tree
+        .children
+        .iter()
+        .find(|t| t.tenant.as_deref() == Some(r.tenant.as_str()));
     let sep = || Span::styled(" › ", fg(DIM));
-    let mut crumbs = vec![Span::styled(format!("chef {}", m.tree.name), fg(theme::CHEF)), sep()];
+    let mut crumbs = vec![
+        Span::styled(format!("chef {}", m.tree.name), fg(theme::CHEF)),
+        sep(),
+    ];
     crumbs.extend(theme::chip(m.badges.get(&r.tenant)));
     if let Some(s) = sous {
         crumbs.push(Span::styled(format!("sous {}", s.name), fg(SOUS)));
@@ -411,7 +630,10 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
         && sous.is_none_or(|s| s.key != a.key)
     {
         crumbs.push(sep());
-        crumbs.push(Span::styled(format!("{} {}", theme::role_tag(a.role), a.name), fg(theme::role_color(a.role))));
+        crumbs.push(Span::styled(
+            format!("{} {}", theme::role_tag(a.role), a.name),
+            fg(theme::role_color(a.role)),
+        ));
     }
     // The task beside the names where it fits, else under them.
     let task = asker.and_then(|a| a.task_id.as_ref().map(|t| format!("{t} · {}", a.title)));
@@ -431,24 +653,63 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
     if let Some(a) = asker {
         let ctx = a.ctx_k.map(|k| format!(" · ctx {k}k")).unwrap_or_default();
         let money = theme::pair(&theme::money(a.cost_own), &theme::money(a.cost_tree));
-        wrapped(&mut out, None, &format!("asked {} ago · {money}{}", r.age, ctx), fg(DIM), w, None);
+        wrapped(
+            &mut out,
+            None,
+            &format!("asked {} ago · {money}{}", r.age, ctx),
+            fg(DIM),
+            w,
+            None,
+        );
     }
     let mut buttons: Vec<(Btn, Target)> = vec![];
-    let mut press = |label: &str, key: char| buttons.push((button(label, &key.to_string(), false), Target::PassKey(key)));
-    let Some(q) = m.questions.get(&r.qid) else { return Detail { rows: out, buttons, text_rows: 0 } };
+    let mut press = |label: &str, key: char| {
+        buttons.push((button(label, &key.to_string(), false), Target::PassKey(key)))
+    };
+    let Some(q) = m.questions.get(&r.qid) else {
+        return Detail {
+            rows: out,
+            buttons,
+            text_rows: 0,
+        };
+    };
     if r.undelivered {
         let text = format!("{} · decided, not delivered to the sous", q.text);
-        wrapped(&mut out, None, &text, fg(AMBER).add_modifier(Modifier::BOLD), w, None);
+        wrapped(
+            &mut out,
+            None,
+            &text,
+            fg(AMBER).add_modifier(Modifier::BOLD),
+            w,
+            None,
+        );
         out.push(plain(Line::styled("⏎ resend the decision", fg(DIM))));
-        return Detail { rows: out, buttons, text_rows: 0 };
+        return Detail {
+            rows: out,
+            buttons,
+            text_rows: 0,
+        };
     }
     let mut text = text_rows(&q.text, w.saturating_sub(4));
     let text_n = text.len();
     if text_n > fit_to.text {
         text.truncate(fit_to.text.saturating_sub(1));
-        text.push(format!("… {} more lines · o opens it in herdr", text_n - text.len()));
+        text.push(format!(
+            "… {} more lines · o opens it in herdr",
+            text_n - text.len()
+        ));
     }
-    framed(&mut out, "", text.into_iter().map(|l| vec![Span::styled(l, fg(SOUS))]).collect(), RED, SELECTED_BG, w, None);
+    framed(
+        &mut out,
+        "",
+        text.into_iter()
+            .map(|l| vec![Span::styled(l, fg(SOUS))])
+            .collect(),
+        RED,
+        SELECTED_BG,
+        w,
+        None,
+    );
     let run = question_run(m, r.qid);
     if let Some(run) = &run {
         run_strip(&mut out, run, m.now, w);
@@ -463,25 +724,57 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
                 "may have been delivered: the bus stopped while sending it",
                 " · look at the agent's thread before you resend",
             ),
-            Some(crate::bus::ASK_CLOSED) => ("✕", RED, "answer not delivered: the agent closed", ""),
-            _ => ("✕", RED, "answer not delivered: the agent moved to another task", ""),
+            Some(crate::bus::ASK_CLOSED) => {
+                ("✕", RED, "answer not delivered: the agent closed", "")
+            }
+            _ => (
+                "✕",
+                RED,
+                "answer not delivered: the agent moved to another task",
+                "",
+            ),
         };
-        wrapped(&mut out, None, &format!("{glyph} {head}"), fg(color), w, None);
+        wrapped(
+            &mut out,
+            None,
+            &format!("{glyph} {head}"),
+            fg(color),
+            w,
+            None,
+        );
         let kept = format!("your answer: {}{tail}", q.answer.as_deref().unwrap_or("—"));
         wrapped(&mut out, None, &kept, fg(DIM), w, None);
         out.push(plain(Line::raw("")));
         let answerable = !r.delegated;
-        for (i, o) in ["Resend to the agent", "Hand it to the sous", "Drop it"].into_iter().enumerate() {
+        for (i, o) in ["Resend to the agent", "Hand it to the sous", "Drop it"]
+            .into_iter()
+            .enumerate()
+        {
             let n = i as u8 + 1;
             let target = answerable.then_some(Target::PassOption { qid: r.qid, n });
-            option(&mut out, Opt { n, text: o, checked: None, note: "" }, w, fit_to.compact, target);
+            option(
+                &mut out,
+                Opt {
+                    n,
+                    text: o,
+                    checked: None,
+                    note: "",
+                },
+                w,
+                fit_to.compact,
+                target,
+            );
         }
         if r.delegated {
             out.push(plain(Line::styled("with the sous", fg(DIM))));
         }
         press("Open in herdr", 'o');
         press("Snooze 30m", 'z');
-        return Detail { rows: out, buttons, text_rows: text_n };
+        return Detail {
+            rows: out,
+            buttons,
+            text_rows: text_n,
+        };
     }
     // What the agent did before it asked. Terminal lines are cut, not wrapped: they are a
     // picture of the screen.
@@ -491,7 +784,10 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
         && fit_to.term > 0
     {
         let above = crate::dialog::above_dialog(screen);
-        let end = above.iter().rposition(|l| !l.trim().is_empty()).map_or(0, |i| i + 1);
+        let end = above
+            .iter()
+            .rposition(|l| !l.trim().is_empty())
+            .map_or(0, |i| i + 1);
         let last = &above[end.saturating_sub(fit_to.term)..end];
         let rows: Vec<_> = last
             .iter()
@@ -499,17 +795,42 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
             .map(|l| vec![Span::styled(fit(l, w.saturating_sub(4)), fg(DIM))])
             .collect();
         if !rows.is_empty() {
-            framed(&mut out, "terminal · last lines", rows, BORDER, theme::BG, w, None);
+            framed(
+                &mut out,
+                "terminal · last lines",
+                rows,
+                BORDER,
+                theme::BG,
+                w,
+                None,
+            );
         }
     }
     let screen_line = |l: &str| plain(Line::styled(fit(&format!("│ {l}"), w), fg(DIM)));
     match q.shown_as() {
         QKind::Raw => {
-            for l in q.raw.as_deref().unwrap_or_default().lines().rev().take(12).collect::<Vec<_>>().into_iter().rev() {
+            for l in q
+                .raw
+                .as_deref()
+                .unwrap_or_default()
+                .lines()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
                 out.push(screen_line(l));
             }
             out.push(plain(Line::raw("")));
-            wrapped(&mut out, None, "not a dialog: answer it in Herdr: o open · z snooze", fg(AMBER), w, None);
+            wrapped(
+                &mut out,
+                None,
+                "not a dialog: answer it in Herdr: o open · z snooze",
+                fg(AMBER),
+                w,
+                None,
+            );
             press("Open in herdr", 'o');
             press("Snooze 30m", 'z');
         }
@@ -520,21 +841,46 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
                 let target = answerable.then_some(Target::PassOption { qid: r.qid, n });
                 // The run-now option says when its run is on the way.
                 let note = match &run {
-                    Some(QRun::Requested) if crate::inspector::answer::is_run_now(o) => "◌ requested",
-                    Some(QRun::Running(_)) if crate::inspector::answer::is_run_now(o) => "● running",
+                    Some(QRun::Requested) if crate::inspector::answer::is_run_now(o) => {
+                        "◌ requested"
+                    }
+                    Some(QRun::Running(_)) if crate::inspector::answer::is_run_now(o) => {
+                        "● running"
+                    }
                     _ => "",
                 };
-                option(&mut out, Opt { n, text: o, checked: None, note }, w, fit_to.compact, target);
+                option(
+                    &mut out,
+                    Opt {
+                        n,
+                        text: o,
+                        checked: None,
+                        note,
+                    },
+                    w,
+                    fit_to.compact,
+                    target,
+                );
             }
             if q.type_option.is_some() && answerable {
-                answer_line(&mut out, app, r.qid, "type your own answer", w, fit_to.compact);
+                answer_line(
+                    &mut out,
+                    app,
+                    r.qid,
+                    "type your own answer",
+                    w,
+                    fit_to.compact,
+                );
             }
             if r.delegated {
                 out.push(plain(Line::styled("with the sous", fg(DIM))));
             }
             press("Open in herdr", 'o');
             // The sous asks a proposal: it cannot decide it.
-            if answerable && q.kind != QKind::Proposal && (!q.options.is_empty() || q.kind == QKind::Ask) {
+            if answerable
+                && q.kind != QKind::Proposal
+                && (!q.options.is_empty() || q.kind == QKind::Ask)
+            {
                 press("Let sous decide", 's');
             }
             press("Snooze 30m", 'z');
@@ -546,10 +892,28 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
             for (i, o) in q.options.iter().enumerate() {
                 let n = i as u8 + 1;
                 let target = answerable.then_some(Target::PassOption { qid: r.qid, n });
-                option(&mut out, Opt { n, text: o, checked: Some(on.contains(&n)), note: "" }, w, fit_to.compact, target);
+                option(
+                    &mut out,
+                    Opt {
+                        n,
+                        text: o,
+                        checked: Some(on.contains(&n)),
+                        note: "",
+                    },
+                    w,
+                    fit_to.compact,
+                    target,
+                );
             }
             if q.type_option.is_some() && answerable {
-                answer_line(&mut out, app, r.qid, "add a text: it goes with the checked ones", w, fit_to.compact);
+                answer_line(
+                    &mut out,
+                    app,
+                    r.qid,
+                    "add a text: it goes with the checked ones",
+                    w,
+                    fit_to.compact,
+                );
             }
             if r.delegated {
                 out.push(plain(Line::styled("with the sous", fg(DIM))));
@@ -566,24 +930,46 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
         }
         QKind::Plan => {
             let unchecked = app.plan_unchecked.get(&r.qid);
-            for it in m.plan_items.get(&r.qid).map(Vec::as_slice).unwrap_or_default() {
+            for it in m
+                .plan_items
+                .get(&r.qid)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+            {
                 let on = unchecked.is_none_or(|u| !u.contains(&it.idx));
-                let model = it.model.as_ref().map(|m| format!(" ({m})")).unwrap_or_default();
-                let head = format!("{} {}{model}", it.idx, crate::plan::item_label(&it.task_id, &it.name));
+                let model = it
+                    .model
+                    .as_ref()
+                    .map(|m| format!(" ({m})"))
+                    .unwrap_or_default();
+                let head = format!(
+                    "{} {}{model}",
+                    it.idx,
+                    crate::plan::item_label(&it.task_id, &it.name)
+                );
                 let tail = format!(
                     "  {}{}",
                     it.title.clone().unwrap_or_default(),
-                    it.note.as_ref().map(|n| format!(" — {n}")).unwrap_or_default()
+                    it.note
+                        .as_ref()
+                        .map(|n| format!(" — {n}"))
+                        .unwrap_or_default()
                 );
                 // One row per item: the tail is cut to the width.
                 let tail_w = w.saturating_sub(4 + head.width());
                 out.push((
                     Line::from(vec![
-                        Span::styled(if on { "[x] " } else { "[ ] " }, fg(if on { theme::GREEN } else { DIM })),
+                        Span::styled(
+                            if on { "[x] " } else { "[ ] " },
+                            fg(if on { theme::GREEN } else { DIM }),
+                        ),
                         Span::styled(head, fg(TEXT)),
                         Span::styled(fit(&tail, tail_w), fg(DIM)),
                     ]),
-                    Some(Target::PlanItem { qid: r.qid, idx: it.idx }),
+                    Some(Target::PlanItem {
+                        qid: r.qid,
+                        idx: it.idx,
+                    }),
                 ));
             }
             out.push(plain(Line::raw("")));
@@ -591,5 +977,9 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
             wrapped(&mut out, None, hint, fg(DIM), w, None);
         }
     }
-    Detail { rows: out, buttons, text_rows: text_n }
+    Detail {
+        rows: out,
+        buttons,
+        text_rows: text_n,
+    }
 }

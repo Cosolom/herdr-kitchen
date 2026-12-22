@@ -77,7 +77,8 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
     {
         use std::os::windows::process::CommandExt;
         cmd = std::process::Command::new("taskkill");
-        cmd.args(["/T", "/F", "/PID", &pid]).creation_flags(CREATE_NO_WINDOW);
+        cmd.args(["/T", "/F", "/PID", &pid])
+            .creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(not(windows))]
     {
@@ -85,7 +86,11 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
         cmd = std::process::Command::new("sh");
         cmd.args(["-c", &format!("kill -s KILL -- -{pid}")]);
     }
-    let _ = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    let _ = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
     let _ = child.kill();
 }
 
@@ -95,7 +100,10 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
 fn is_wsl_launcher(p: &Path) -> bool {
     let name = |x: Option<&std::ffi::OsStr>| x.map(|s| s.to_string_lossy().to_ascii_lowercase());
     name(p.file_name()).as_deref() == Some("bash.exe")
-        && matches!(name(p.parent().and_then(Path::file_name)).as_deref(), Some("system32" | "windowsapps"))
+        && matches!(
+            name(p.parent().and_then(Path::file_name)).as_deref(),
+            Some("system32" | "windowsapps")
+        )
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -103,14 +111,24 @@ fn is_wsl_launcher(p: &Path) -> bool {
 /// extensions when the name has none. Windows' own search looks in System32 before PATH, so
 /// `bash` would start WSL instead of Git bash. `None`: a name with a directory part, or not
 /// found; the caller then passes the name through unchanged.
-fn resolve_program(program: &str, path: Option<&std::ffi::OsStr>, pathext: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+fn resolve_program(
+    program: &str,
+    path: Option<&std::ffi::OsStr>,
+    pathext: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
     if program.contains(['/', '\\']) {
         return None;
     }
     let mut exts: Vec<String> = vec![String::new()];
     if Path::new(program).extension().is_none() {
-        let pathext = pathext.map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
-        exts = pathext.split(';').filter(|e| !e.is_empty()).map(|e| e.to_ascii_lowercase()).collect();
+        let pathext = pathext
+            .map(|e| e.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
+        exts = pathext
+            .split(';')
+            .filter(|e| !e.is_empty())
+            .map(|e| e.to_ascii_lowercase())
+            .collect();
     }
     std::env::split_paths(path?)
         .flat_map(|dir| exts.iter().map(move |e| dir.join(format!("{program}{e}"))))
@@ -121,7 +139,11 @@ fn resolve_program(program: &str, path: Option<&std::ffi::OsStr>, pathext: Optio
 /// The program to start for a bare name on Windows: the PATH match, or `None` to pass the name
 /// through. A bare `bash` with no Git bash on PATH is an error: passing it through would start
 /// WSL's launcher after all.
-fn program_path(program: &str, path: Option<&std::ffi::OsStr>, pathext: Option<&std::ffi::OsStr>) -> anyhow::Result<Option<PathBuf>> {
+fn program_path(
+    program: &str,
+    path: Option<&std::ffi::OsStr>,
+    pathext: Option<&std::ffi::OsStr>,
+) -> anyhow::Result<Option<PathBuf>> {
     let found = resolve_program(program, path, pathext);
     if found.is_none() && program.eq_ignore_ascii_case("bash") {
         anyhow::bail!("bash not found on PATH (Git bash)");
@@ -144,11 +166,16 @@ impl Procs for OsProcs {
     fn start(&mut self, spec: RunSpec) -> anyhow::Result<()> {
         use anyhow::Context;
         let (program, args) = spec.argv.split_first().context("empty command")?;
-        std::fs::create_dir_all(&spec.out_dir).with_context(|| format!("creating {}", spec.out_dir.display()))?;
+        std::fs::create_dir_all(&spec.out_dir)
+            .with_context(|| format!("creating {}", spec.out_dir.display()))?;
         let stdout = std::fs::File::create(spec.out_dir.join("stdout.txt"))?;
         let stderr = std::fs::File::create(spec.out_dir.join("stderr.txt"))?;
         #[cfg(windows)]
-        let resolved = program_path(program, std::env::var_os("PATH").as_deref(), std::env::var_os("PATHEXT").as_deref())?;
+        let resolved = program_path(
+            program,
+            std::env::var_os("PATH").as_deref(),
+            std::env::var_os("PATHEXT").as_deref(),
+        )?;
         #[cfg(not(windows))]
         let resolved: Option<PathBuf> = None;
         let mut cmd = std::process::Command::new(resolved.as_deref().unwrap_or(Path::new(program)));
@@ -189,7 +216,12 @@ impl Procs for OsProcs {
         }
         let child = cmd.spawn().with_context(|| format!("starting {program}"))?;
         let deadline = std::time::Instant::now() + spec.timeout;
-        self.procs.push(Proc { spec, child, deadline, killed: false });
+        self.procs.push(Proc {
+            spec,
+            child,
+            deadline,
+            killed: false,
+        });
         Ok(())
     }
 
@@ -215,7 +247,13 @@ impl Procs for OsProcs {
                 Some(exit) => {
                     let p = self.procs.remove(i);
                     let (stdout, truncated) = read_head(&p.spec.out_dir.join("stdout.txt"));
-                    done.push(Finished { run_id: p.spec.run_id, purpose: p.spec.purpose, exit, stdout, truncated });
+                    done.push(Finished {
+                        run_id: p.spec.run_id,
+                        purpose: p.spec.purpose,
+                        exit,
+                        stdout,
+                        truncated,
+                    });
                 }
                 None => i += 1,
             }
@@ -265,9 +303,19 @@ impl FakeProcs {
     /// End a started process with `exit` and `stdout`.
     pub fn finish(&self, run_id: i64, exit: Exit, stdout: &str) {
         let mut s = self.inner.borrow_mut();
-        let pos = s.running.iter().position(|(id, _)| *id == run_id).expect("finish: no such running process");
+        let pos = s
+            .running
+            .iter()
+            .position(|(id, _)| *id == run_id)
+            .expect("finish: no such running process");
         let (_, purpose) = s.running.remove(pos);
-        s.finished.push(Finished { run_id, purpose, exit, stdout: stdout.into(), truncated: false });
+        s.finished.push(Finished {
+            run_id,
+            purpose,
+            exit,
+            stdout: stdout.into(),
+            truncated: false,
+        });
     }
 }
 
@@ -276,7 +324,10 @@ impl Procs for FakeProcs {
     fn start(&mut self, spec: RunSpec) -> anyhow::Result<()> {
         let mut s = self.inner.borrow_mut();
         if std::mem::take(&mut s.fail_start) {
-            anyhow::bail!("starting {}: not found", spec.argv.first().cloned().unwrap_or_default());
+            anyhow::bail!(
+                "starting {}: not found",
+                spec.argv.first().cloned().unwrap_or_default()
+            );
         }
         std::fs::create_dir_all(&spec.out_dir)?;
         s.running.push((spec.run_id, spec.purpose));
@@ -291,7 +342,11 @@ impl Procs for FakeProcs {
     }
 
     fn running(&self, run_id: i64) -> bool {
-        self.inner.borrow().running.iter().any(|(id, _)| *id == run_id)
+        self.inner
+            .borrow()
+            .running
+            .iter()
+            .any(|(id, _)| *id == run_id)
     }
 }
 
@@ -299,7 +354,10 @@ const RUN_TIME: &str = "%Y%m%d-%H%M%S";
 
 /// `<root>/.kitchen/runs/<job>/<YYYYMMDD-HHMMSS>-<run_id>`.
 pub fn run_dir(root: &Path, job: &str, run_id: i64, at: DateTime<Local>) -> PathBuf {
-    root.join(".kitchen").join("runs").join(job).join(format!("{}-{run_id}", at.format(RUN_TIME)))
+    root.join(".kitchen")
+        .join("runs")
+        .join(job)
+        .join(format!("{}-{run_id}", at.format(RUN_TIME)))
 }
 
 /// When a run directory's name says it was made (`YYYYMMDD-HHMMSS-<n>`).
@@ -319,19 +377,32 @@ fn is_real_dir(p: &Path) -> bool {
 /// one named in `keep` (runs an open escalation still points at).
 pub fn prune_runs(root: &Path, older_than: Duration, keep: &HashSet<PathBuf>) -> usize {
     let runs = root.join(".kitchen").join("runs");
-    let Ok(jobs) = std::fs::read_dir(&runs) else { return 0 };
+    let Ok(jobs) = std::fs::read_dir(&runs) else {
+        return 0;
+    };
     let cutoff = Local::now() - chrono::Duration::from_std(older_than).unwrap_or_default();
-    let kept = |p: &Path| keep.iter().any(|k| k.file_name() == p.file_name() && k.parent().and_then(Path::file_name) == p.parent().and_then(Path::file_name));
+    let kept = |p: &Path| {
+        keep.iter().any(|k| {
+            k.file_name() == p.file_name()
+                && k.parent().and_then(Path::file_name) == p.parent().and_then(Path::file_name)
+        })
+    };
     let mut n = 0;
     for job in jobs.flatten() {
         let name = job.file_name();
         if !name.to_str().is_some_and(super::config::valid_id) || !is_real_dir(&job.path()) {
             continue;
         }
-        let Ok(entries) = std::fs::read_dir(job.path()) else { continue };
+        let Ok(entries) = std::fs::read_dir(job.path()) else {
+            continue;
+        };
         for e in entries.flatten() {
             let p = e.path();
-            let old = e.file_name().to_str().and_then(run_time).is_some_and(|t| t < cutoff);
+            let old = e
+                .file_name()
+                .to_str()
+                .and_then(run_time)
+                .is_some_and(|t| t < cutoff);
             if old && is_real_dir(&p) && !kept(&p) && std::fs::remove_dir_all(&p).is_ok() {
                 n += 1;
             }
@@ -388,10 +459,19 @@ mod tests {
             "echo $KITCHEN_TENANT $KITCHEN_JOB $KITCHEN_RUN $KITCHEN_OUT"
         };
         let mut p = OsProcs::default();
-        p.start(spec(d.path(), shell(script), false, Duration::from_secs(30))).unwrap();
+        p.start(spec(
+            d.path(),
+            shell(script),
+            false,
+            Duration::from_secs(30),
+        ))
+        .unwrap();
         assert!(p.running(7));
         let f = wait(&mut p, Duration::from_secs(10));
-        assert_eq!((f.run_id, f.purpose, &f.exit, f.truncated), (7, Purpose::Script, &Exit::Code(0), false));
+        assert_eq!(
+            (f.run_id, f.purpose, &f.exit, f.truncated),
+            (7, Purpose::Script, &Exit::Code(0), false)
+        );
         assert!(f.stdout.contains("t server 7"), "{}", f.stdout);
         assert!(f.stdout.contains("out"), "{}", f.stdout);
         assert!(d.path().join("out").join("stdout.txt").is_file());
@@ -408,15 +488,27 @@ mod tests {
             "echo [$KITCHEN_TENANT][$KITCHEN_TASK][$KITCHEN_JOB][$KITCHEN_OUT]"
         };
         let mut s = spec(d.path(), shell(script), false, Duration::from_secs(30));
-        s.env = RunEnv::Subtasks { task: "HRB-705".into() };
+        s.env = RunEnv::Subtasks {
+            task: "HRB-705".into(),
+        };
         s.purpose = Purpose::Subtasks;
         let mut p = OsProcs::default();
         p.start(s).unwrap();
         let f = wait(&mut p, Duration::from_secs(10));
         assert_eq!(f.purpose, Purpose::Subtasks);
         // cmd echoes an unset %VAR% literally; sh echoes it empty.
-        let unset = |v: &str| if cfg!(windows) { format!("[%{v}%]") } else { "[]".to_string() };
-        let want = format!("[t][HRB-705]{}{}", unset("KITCHEN_JOB"), unset("KITCHEN_OUT"));
+        let unset = |v: &str| {
+            if cfg!(windows) {
+                format!("[%{v}%]")
+            } else {
+                "[]".to_string()
+            }
+        };
+        let want = format!(
+            "[t][HRB-705]{}{}",
+            unset("KITCHEN_JOB"),
+            unset("KITCHEN_OUT")
+        );
         assert!(f.stdout.contains(&want), "{} vs {want}", f.stdout);
     }
 
@@ -429,14 +521,23 @@ mod tests {
         let path = path_of(&[&sys]);
         let err = format!("{:#}", program_path("bash", Some(&path), None).unwrap_err());
         assert!(err.contains("bash not found on PATH (Git bash)"), "{err}");
-        assert_eq!(program_path("cmd", Some(&path_of(&[])), None).unwrap(), None);
+        assert_eq!(
+            program_path("cmd", Some(&path_of(&[])), None).unwrap(),
+            None
+        );
     }
 
     #[test]
     fn exit_code_is_reported() {
         let d = tempfile::tempdir().unwrap();
         let mut p = OsProcs::default();
-        p.start(spec(d.path(), shell("exit 3"), false, Duration::from_secs(30))).unwrap();
+        p.start(spec(
+            d.path(),
+            shell("exit 3"),
+            false,
+            Duration::from_secs(30),
+        ))
+        .unwrap();
         assert_eq!(wait(&mut p, Duration::from_secs(10)).exit, Exit::Code(3));
     }
 
@@ -444,11 +545,16 @@ mod tests {
     fn prod_env_only_when_approved() {
         // The bus may itself run with KITCHEN_PROD set; a job without `prod` must not inherit it.
         unsafe { std::env::set_var("KITCHEN_PROD", "read") };
-        let script = if cfg!(windows) { "echo [%KITCHEN_PROD%]" } else { "echo [$KITCHEN_PROD]" };
+        let script = if cfg!(windows) {
+            "echo [%KITCHEN_PROD%]"
+        } else {
+            "echo [$KITCHEN_PROD]"
+        };
         for prod in [false, true] {
             let d = tempfile::tempdir().unwrap();
             let mut p = OsProcs::default();
-            p.start(spec(d.path(), shell(script), prod, Duration::from_secs(30))).unwrap();
+            p.start(spec(d.path(), shell(script), prod, Duration::from_secs(30)))
+                .unwrap();
             let out = wait(&mut p, Duration::from_secs(10)).stdout;
             assert_eq!(out.contains("[read]"), prod, "prod={prod}: {out}");
         }
@@ -461,7 +567,11 @@ mod tests {
     );
 
     fn grandchild() -> &'static str {
-        if cfg!(windows) { GRANDCHILD.0 } else { GRANDCHILD.1 }
+        if cfg!(windows) {
+            GRANDCHILD.0
+        } else {
+            GRANDCHILD.1
+        }
     }
 
     #[test]
@@ -469,9 +579,18 @@ mod tests {
         // Control for `timeout_kills_the_whole_tree`: the grandchild really exists and writes.
         let d = tempfile::tempdir().unwrap();
         let mut p = OsProcs::default();
-        p.start(spec(d.path(), shell(grandchild()), false, Duration::from_secs(6))).unwrap();
+        p.start(spec(
+            d.path(),
+            shell(grandchild()),
+            false,
+            Duration::from_secs(6),
+        ))
+        .unwrap();
         assert_eq!(wait(&mut p, Duration::from_secs(10)).exit, Exit::Timeout);
-        assert!(d.path().join("marker").exists(), "the control script wrote no marker");
+        assert!(
+            d.path().join("marker").exists(),
+            "the control script wrote no marker"
+        );
     }
 
     #[test]
@@ -480,22 +599,34 @@ mod tests {
         let script = grandchild();
         let mut p = OsProcs::default();
         let t0 = Instant::now();
-        p.start(spec(d.path(), shell(script), false, Duration::from_secs(1))).unwrap();
+        p.start(spec(d.path(), shell(script), false, Duration::from_secs(1)))
+            .unwrap();
         let f = wait(&mut p, Duration::from_secs(5));
         assert_eq!(f.exit, Exit::Timeout);
         assert!(t0.elapsed() < Duration::from_secs(5));
         assert!(!p.running(7));
         std::thread::sleep(Duration::from_secs(5));
-        assert!(!d.path().join("marker").exists(), "the grandchild survived the timeout");
+        assert!(
+            !d.path().join("marker").exists(),
+            "the grandchild survived the timeout"
+        );
     }
 
     #[test]
     fn missing_program_fails_cleanly() {
         let d = tempfile::tempdir().unwrap();
         let mut p = OsProcs::default();
-        match p.start(spec(d.path(), vec!["no-such-program-kitchen".into()], false, Duration::from_secs(5))) {
+        match p.start(spec(
+            d.path(),
+            vec!["no-such-program-kitchen".into()],
+            false,
+            Duration::from_secs(5),
+        )) {
             Err(_) => {}
-            Ok(()) => assert!(matches!(wait(&mut p, Duration::from_secs(5)).exit, Exit::Failed(_))),
+            Ok(()) => assert!(matches!(
+                wait(&mut p, Duration::from_secs(5)).exit,
+                Exit::Failed(_)
+            )),
         }
     }
 
@@ -504,7 +635,11 @@ mod tests {
         let at = Local.with_ymd_and_hms(2026, 11, 23, 9, 0, 5).unwrap();
         assert_eq!(
             run_dir(Path::new("/r"), "server", 42, at),
-            Path::new("/r").join(".kitchen").join("runs").join("server").join("20261123-090005-42")
+            Path::new("/r")
+                .join(".kitchen")
+                .join("runs")
+                .join("server")
+                .join("20261123-090005-42")
         );
     }
 
@@ -516,8 +651,16 @@ mod tests {
         let old = run_dir(root, "server", 1, now - chrono::Duration::days(20));
         let kept = run_dir(root, "server", 2, now - chrono::Duration::days(20));
         let fresh = run_dir(root, "server", 3, now - chrono::Duration::days(1));
-        let foreign = root.join(".kitchen").join("runs").join("server").join("notes");
-        let odd_job = root.join(".kitchen").join("runs").join("..x").join("20200101-000000-9");
+        let foreign = root
+            .join(".kitchen")
+            .join("runs")
+            .join("server")
+            .join("notes");
+        let odd_job = root
+            .join(".kitchen")
+            .join("runs")
+            .join("..x")
+            .join("20200101-000000-9");
         for p in [&old, &kept, &fresh, &foreign, &odd_job] {
             std::fs::create_dir_all(p).unwrap();
         }
@@ -542,7 +685,10 @@ mod tests {
             std::fs::write(d.join("bash.exe"), "").unwrap();
         }
         let path = path_of(&[&sys, &apps, &git]);
-        assert_eq!(resolve_program("bash", Some(&path), None), Some(git.join("bash.exe")));
+        assert_eq!(
+            resolve_program("bash", Some(&path), None),
+            Some(git.join("bash.exe"))
+        );
     }
 
     #[test]
@@ -555,8 +701,14 @@ mod tests {
         std::fs::write(b.join("tool.exe"), "").unwrap();
         let path = path_of(&[&a, &b]);
         let ext = std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD");
-        assert_eq!(resolve_program("tool", Some(&path), Some(&ext)), Some(a.join("tool.cmd")));
-        assert_eq!(resolve_program("tool.exe", Some(&path), Some(&ext)), Some(b.join("tool.exe")));
+        assert_eq!(
+            resolve_program("tool", Some(&path), Some(&ext)),
+            Some(a.join("tool.cmd"))
+        );
+        assert_eq!(
+            resolve_program("tool.exe", Some(&path), Some(&ext)),
+            Some(b.join("tool.exe"))
+        );
         assert_eq!(resolve_program("missing", Some(&path), Some(&ext)), None);
     }
 
@@ -577,10 +729,20 @@ mod tests {
     fn bash_jobs_run_git_bash_with_kitchen_out() {
         let tmp = tempfile::tempdir().unwrap();
         let mut p = OsProcs::default();
-        let argv = vec!["bash".into(), "-c".into(), "echo ok > \"$KITCHEN_OUT/f.txt\"".into()];
-        p.start(spec(tmp.path(), argv, false, Duration::from_secs(20))).unwrap();
+        let argv = vec![
+            "bash".into(),
+            "-c".into(),
+            "echo ok > \"$KITCHEN_OUT/f.txt\"".into(),
+        ];
+        p.start(spec(tmp.path(), argv, false, Duration::from_secs(20)))
+            .unwrap();
         assert_eq!(wait(&mut p, Duration::from_secs(20)).exit, Exit::Code(0));
-        assert_eq!(std::fs::read_to_string(tmp.path().join("out").join("f.txt")).unwrap().trim(), "ok");
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("out").join("f.txt"))
+                .unwrap()
+                .trim(),
+            "ok"
+        );
     }
 
     use chrono::TimeZone;

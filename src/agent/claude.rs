@@ -30,7 +30,10 @@ impl AgentKind for Claude {
     /// past. A kitchen skill goes in double quotes, any other text through `shell_quote`.
     fn line(&self, ctx: &Ctx, l: &Launch) -> anyhow::Result<String> {
         use crate::commands::{agent_settings::with_settings, shell_quote, with_name};
-        let mut line = with_name(with_settings(ctx, l.cmd, l.tenant, l.dir, l.role == Role::Cook)?, l.name);
+        let mut line = with_name(
+            with_settings(ctx, l.cmd, l.tenant, l.dir, l.role == Role::Cook)?,
+            l.name,
+        );
         if let Some(m) = l.model {
             line.push_str(&format!(" --model {m}"));
         }
@@ -53,7 +56,11 @@ impl AgentKind for Claude {
     fn session(&self, lk: &Lookup, id: &str) -> Option<SessionInfo> {
         let path = crate::transcript::find(id, &lk.claude_projects)?;
         let cwd = crate::commands::adopt::session_cwd(&path);
-        Some(SessionInfo { kind: "claude", path, cwd })
+        Some(SessionInfo {
+            kind: "claude",
+            path,
+            cwd,
+        })
     }
     fn subagent(&self, lk: &Lookup, session: &str, key: &str) -> Option<PathBuf> {
         crate::transcript::find_subagent(session, key, &lk.claude_projects)
@@ -90,7 +97,10 @@ mod tests {
     /// Today's launch lines, composed as `spawn::launch`, `setup::start_sous_within`,
     /// `setup::start_chef_with` and `agent::resume_in` composed them before the adapter.
     fn today(ctx: &Ctx, l: &Launch) -> String {
-        let mut cmd = with_name(with_settings(ctx, l.cmd, l.tenant, l.dir, l.role == Role::Cook).unwrap(), l.name);
+        let mut cmd = with_name(
+            with_settings(ctx, l.cmd, l.tenant, l.dir, l.role == Role::Cook).unwrap(),
+            l.name,
+        );
         if let Some(m) = l.model {
             cmd.push_str(&format!(" --model {m}"));
         }
@@ -98,7 +108,9 @@ mod tests {
             cmd.push_str(&format!(" --resume {}", shell_quote(s)));
         }
         match l.first {
-            Some(f) if f == "/kitchen-sous" || f == "/kitchen-chef" => cmd.push_str(&format!(" \"{f}\"")),
+            Some(f) if f == "/kitchen-sous" || f == "/kitchen-chef" => {
+                cmd.push_str(&format!(" \"{f}\""))
+            }
             Some(f) => cmd.push_str(&format!(" {}", shell_quote(f))),
             None => {}
         }
@@ -129,19 +141,56 @@ mod tests {
             };
             let brief = "Read C:/x/brief.md and follow it.";
             let cases = [
-                Launch { model: Some("opus"), first: Some(brief), ..base(Role::Cook, Some(t), &lean, "T-1 seo@t", &t.root) },
-                Launch { resume: Some("s-1"), first: Some(brief), ..base(Role::Cook, Some(t), &lean, "T-1 seo@t", &t.root) },
-                Launch { first: Some("/kitchen-sous"), ..base(Role::Sous, Some(t), &claude, "sous@t", &t.root) },
-                Launch { first: Some("/kitchen-chef"), ..base(Role::Chef, None, &claude, "chef", &k.cfg.home) },
-                Launch { first: Some("/kitchen-chef raise the sous"), ..base(Role::Chef, None, &claude, "chef", &k.cfg.home) },
-                Launch { resume: Some("s-chef"), ..base(Role::Chef, None, &claude, "chef", &k.cfg.home) },
-                Launch { resume: Some("s-2"), ..base(Role::Cook, Some(t), &lean, "T-1 seo@t", &t.root) },
+                Launch {
+                    model: Some("opus"),
+                    first: Some(brief),
+                    ..base(Role::Cook, Some(t), &lean, "T-1 seo@t", &t.root)
+                },
+                Launch {
+                    resume: Some("s-1"),
+                    first: Some(brief),
+                    ..base(Role::Cook, Some(t), &lean, "T-1 seo@t", &t.root)
+                },
+                Launch {
+                    first: Some("/kitchen-sous"),
+                    ..base(Role::Sous, Some(t), &claude, "sous@t", &t.root)
+                },
+                Launch {
+                    first: Some("/kitchen-chef"),
+                    ..base(Role::Chef, None, &claude, "chef", &k.cfg.home)
+                },
+                Launch {
+                    first: Some("/kitchen-chef raise the sous"),
+                    ..base(Role::Chef, None, &claude, "chef", &k.cfg.home)
+                },
+                Launch {
+                    resume: Some("s-chef"),
+                    ..base(Role::Chef, None, &claude, "chef", &k.cfg.home)
+                },
+                Launch {
+                    resume: Some("s-2"),
+                    ..base(Role::Cook, Some(t), &lean, "T-1 seo@t", &t.root)
+                },
             ];
             for l in &cases {
-                assert_eq!(Claude.line(&ctx, l).unwrap(), today(&ctx, l), "{settings:?} {:?} {:?}", l.name, l.first);
+                assert_eq!(
+                    Claude.line(&ctx, l).unwrap(),
+                    today(&ctx, l),
+                    "{settings:?} {:?} {:?}",
+                    l.name,
+                    l.first
+                );
             }
-            let effort = Launch { effort: Some("high"), ..base(Role::Sous, Some(t), &claude, "sous@t", &t.root) };
-            assert!(Claude.line(&ctx, &effort).unwrap().ends_with(" --name 'sous@t' --effort high"));
+            let effort = Launch {
+                effort: Some("high"),
+                ..base(Role::Sous, Some(t), &claude, "sous@t", &t.root)
+            };
+            assert!(
+                Claude
+                    .line(&ctx, &effort)
+                    .unwrap()
+                    .ends_with(" --name 'sous@t' --effort high")
+            );
         }
     }
 }

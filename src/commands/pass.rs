@@ -15,7 +15,9 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     // An `ask` takes a text, so it is handed to the sous with or without options.
     let ask = q.kind == QKind::Ask;
     if !ask && (!matches!(q.kind, QKind::Dialog | QKind::Multi) || q.options.is_empty()) {
-        anyhow::bail!("only dialogs with options can be delegated; open it in Herdr: `kitchen open {qid}`");
+        anyhow::bail!(
+            "only dialogs with options can be delegated; open it in Herdr: `kitchen open {qid}`"
+        );
     }
     if q.owner == "sous" {
         anyhow::bail!("question #{qid} is already with the sous");
@@ -29,10 +31,20 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     }
     let asker = ctx.ledger.agent(q.agent_id)?;
     let who = asker.as_ref().map_or("?", |a| a.name.as_str());
-    let task = asker.as_ref().and_then(|a| a.task_id.as_deref()).unwrap_or("-");
-    let options: Vec<String> = q.options.iter().enumerate().map(|(i, o)| format!("{}. {o}", i + 1)).collect();
+    let task = asker
+        .as_ref()
+        .and_then(|a| a.task_id.as_deref())
+        .unwrap_or("-");
+    let options: Vec<String> = q
+        .options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| format!("{}. {o}", i + 1))
+        .collect();
     let how = if q.shown_as() == QKind::Multi {
-        format!("Several answers: reply with `kitchen answer {qid} --option N --option M` (each option to check).")
+        format!(
+            "Several answers: reply with `kitchen answer {qid} --option N --option M` (each option to check)."
+        )
     } else if ask && q.options.is_empty() {
         format!("Reply with `kitchen answer {qid} --text \"...\"`.")
     } else if ask {
@@ -40,10 +52,17 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     } else {
         format!("Reply with `kitchen answer {qid} --option N`.")
     };
-    let text = format!("Question #{qid} from {who} ({task}) is yours to decide:\n{}\n{}\n{how}", q.text, options.join("\n"));
+    let text = format!(
+        "Question #{qid} from {who} ({task}) is yours to decide:\n{}\n{}\n{how}",
+        q.text,
+        options.join("\n")
+    );
     ctx.prompt(&sous, &ctx.sender()?, &text)?;
     ctx.ledger.set_owner(qid, "sous")?;
-    ctx.ledger.log_event("delegated", &serde_json::json!({"question": qid, "sous": sous.id}))?;
+    ctx.ledger.log_event(
+        "delegated",
+        &serde_json::json!({"question": qid, "sous": sous.id}),
+    )?;
     Ok(format!("#{qid} handed to {}", sous.name))
 }
 
@@ -73,7 +92,11 @@ mod tests {
                 agent_id,
                 kind,
                 text: "Block the IPs?\nThree hosts hammer /login.".into(),
-                options: if kind == QKind::Dialog { vec!["yes".into(), "no".into()] } else { vec![] },
+                options: if kind == QKind::Dialog {
+                    vec!["yes".into(), "no".into()]
+                } else {
+                    vec![]
+                },
                 type_option: None,
                 raw: None,
             })
@@ -88,10 +111,26 @@ mod tests {
         let qid = ask(&k, cook, QKind::Dialog);
         delegate(&k.ctx(None), qid).unwrap();
         assert_eq!(k.ledger.question(qid).unwrap().unwrap().owner, "sous");
-        let prompt = k.api.calls().into_iter().find(|c| c.starts_with("agent_prompt ps")).unwrap();
-        assert!(prompt.contains(&format!("Question #{qid} from cook-p1 (T-1) is yours to decide")), "{prompt}");
-        assert!(prompt.contains("1. yes") && prompt.contains("2. no"), "{prompt}");
-        assert!(prompt.contains(&format!("kitchen answer {qid} --option N")), "{prompt}");
+        let prompt = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("agent_prompt ps"))
+            .unwrap();
+        assert!(
+            prompt.contains(&format!(
+                "Question #{qid} from cook-p1 (T-1) is yours to decide"
+            )),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("1. yes") && prompt.contains("2. no"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains(&format!("kitchen answer {qid} --option N")),
+            "{prompt}"
+        );
     }
 
     #[test]
@@ -111,8 +150,16 @@ mod tests {
             .unwrap();
         delegate(&k.ctx(None), qid).unwrap();
         assert_eq!(k.ledger.question(qid).unwrap().unwrap().owner, "sous");
-        let prompt = k.api.calls().into_iter().find(|c| c.starts_with("agent_prompt ps")).unwrap();
-        assert!(prompt.contains(&format!("kitchen answer {qid} --text")), "{prompt}");
+        let prompt = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("agent_prompt ps"))
+            .unwrap();
+        assert!(
+            prompt.contains(&format!("kitchen answer {qid} --text")),
+            "{prompt}"
+        );
     }
 
     #[test]
@@ -171,8 +218,18 @@ mod tests {
         let cook = k.agent(Role::Cook, "p1");
         let qid = ask(&k, cook, QKind::Raw);
         snooze(&k.ctx(None), qid, 30).unwrap();
-        assert!(k.ledger.question(qid).unwrap().unwrap().snooze_until.is_some());
+        assert!(
+            k.ledger
+                .question(qid)
+                .unwrap()
+                .unwrap()
+                .snooze_until
+                .is_some()
+        );
         assert!(k.ledger.human_queue().unwrap().is_empty());
-        assert!(snooze(&k.ctx(None), qid, 0).is_err(), "minutes must be positive");
+        assert!(
+            snooze(&k.ctx(None), qid, 0).is_err(),
+            "minutes must be positive"
+        );
     }
 }

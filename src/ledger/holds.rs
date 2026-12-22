@@ -12,7 +12,11 @@ use super::Ledger;
 pub enum Hold {
     All,
     Tenant(String),
-    Check { tenant: String, job: String, check: String },
+    Check {
+        tenant: String,
+        job: String,
+        check: String,
+    },
 }
 
 impl Hold {
@@ -46,7 +50,11 @@ impl Holds {
     }
 
     pub fn check(&self, tenant: &str, job: &str, check: &str) -> Option<DateTime<Utc>> {
-        self.find(&Hold::Check { tenant: tenant.into(), job: job.into(), check: check.into() })
+        self.find(&Hold::Check {
+            tenant: tenant.into(),
+            job: job.into(),
+            check: check.into(),
+        })
     }
 
     /// Nothing of the tenant runs: all or the tenant is held.
@@ -70,15 +78,25 @@ impl Ledger {
                 params![t, j, c, super::now()],
             )?;
         } else {
-            self.conn.execute("DELETE FROM holds WHERE tenant = ?1 AND job = ?2 AND check_id = ?3", params![t, j, c])?;
+            self.conn.execute(
+                "DELETE FROM holds WHERE tenant = ?1 AND job = ?2 AND check_id = ?3",
+                params![t, j, c],
+            )?;
         }
         Ok(())
     }
 
     pub fn holds(&self) -> anyhow::Result<Holds> {
-        let mut st = self.conn.prepare("SELECT tenant, job, check_id, at FROM holds ORDER BY at")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT tenant, job, check_id, at FROM holds ORDER BY at")?;
         let rows = st.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
         })?;
         let mut out = Holds::default();
         for row in rows {
@@ -86,9 +104,15 @@ impl Ledger {
             let hold = match (t.as_str(), j.is_empty()) {
                 ("*", _) => Hold::All,
                 (_, true) => Hold::Tenant(t),
-                _ => Hold::Check { tenant: t, job: j, check: c },
+                _ => Hold::Check {
+                    tenant: t,
+                    job: j,
+                    check: c,
+                },
             };
-            let at = DateTime::parse_from_rfc3339(&at).map(|t| t.with_timezone(&Utc)).unwrap_or_default();
+            let at = DateTime::parse_from_rfc3339(&at)
+                .map(|t| t.with_timezone(&Utc))
+                .unwrap_or_default();
             out.rows.push((hold, at));
         }
         Ok(out)
@@ -100,14 +124,22 @@ mod tests {
     use super::*;
 
     fn check(t: &str, j: &str, c: &str) -> Hold {
-        Hold::Check { tenant: t.into(), job: j.into(), check: c.into() }
+        Hold::Check {
+            tenant: t.into(),
+            job: j.into(),
+            check: c.into(),
+        }
     }
 
     #[test]
     fn holds_round_trip_and_cover_levels() {
         let l = Ledger::open_memory().unwrap();
         assert_eq!(l.holds().unwrap(), Holds::default());
-        for h in [Hold::All, Hold::Tenant("nova".into()), check("nova", "server", "disk")] {
+        for h in [
+            Hold::All,
+            Hold::Tenant("nova".into()),
+            check("nova", "server", "disk"),
+        ] {
             l.set_hold(&h, true).unwrap();
             l.set_hold(&h, true).unwrap(); // idempotent
         }
@@ -116,12 +148,17 @@ mod tests {
         assert!(h.check_held("nova", "server", "disk") && h.tenant_held("acme"));
         l.set_hold(&Hold::All, false).unwrap();
         let h = l.holds().unwrap();
-        assert!(!h.tenant_held("acme") && h.check_held("nova", "x", "y"), "the tenant still holds nova");
+        assert!(
+            !h.tenant_held("acme") && h.check_held("nova", "x", "y"),
+            "the tenant still holds nova"
+        );
         assert!(!h.check_held("acme", "server", "disk"));
         l.set_hold(&Hold::Tenant("nova".into()), false).unwrap();
         let h = l.holds().unwrap();
         assert!(!h.check_held("nova", "x", "y"));
-        assert!(h.check_held("nova", "server", "disk") && h.check("nova", "server", "disk").is_some());
+        assert!(
+            h.check_held("nova", "server", "disk") && h.check("nova", "server", "disk").is_some()
+        );
         assert!(h.all().is_none() && h.tenant("nova").is_none());
     }
 }

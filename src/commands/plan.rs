@@ -12,16 +12,27 @@ pub fn submit(ctx: &Ctx, file: &Path) -> anyhow::Result<String> {
     let sous = ctx
         .caller()?
         .filter(|a| a.role == Role::Sous)
-        .ok_or_else(|| anyhow::anyhow!("only the sous submits staffing plans (run it from the sous pane)"))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!("only the sous submits staffing plans (run it from the sous pane)")
+        })?;
     let tenant = ctx.cfg.tenant(sous.tenant.as_deref().unwrap_or_default())?;
     let mode = crate::gates::effective_autonomy(ctx.cfg, ctx.ledger, tenant);
     if mode != Autonomy::Plan {
-        anyhow::bail!("{}'s autonomy is {}; plans are for plan mode", tenant.id, mode.as_str());
+        anyhow::bail!(
+            "{}'s autonomy is {}; plans are for plan mode",
+            tenant.id,
+            mode.as_str()
+        );
     }
-    let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
-    let items = crate::plan::parse(&text).with_context(|| format!("invalid plan {}", file.display()))?;
+    let text =
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let items =
+        crate::plan::parse(&text).with_context(|| format!("invalid plan {}", file.display()))?;
     let (qid, replaced) = ctx.ledger.submit_plan(&tenant.id, sous.id, &items)?;
-    ctx.ledger.log_event("plan_submitted", &serde_json::json!({"question": qid, "items": items.len()}))?;
+    ctx.ledger.log_event(
+        "plan_submitted",
+        &serde_json::json!({"question": qid, "items": items.len()}),
+    )?;
     let mut out = format!("plan #{qid} on the pass ({} items)", items.len());
     if let Some(old) = replaced {
         out.push_str(&format!("; replaces #{old}"));
@@ -37,21 +48,32 @@ pub use crate::ledger::Decision;
 pub fn decide(ctx: &Ctx, qid: i64, d: Decision) -> anyhow::Result<String> {
     ctx.require_human()?;
     ctx.ledger.decide_plan(qid, &d)?;
-    ctx.ledger.log_event("plan_decided", &serde_json::json!({"question": qid}))?;
+    ctx.ledger
+        .log_event("plan_decided", &serde_json::json!({"question": qid}))?;
     let summary = decision_line(ctx, qid)?;
     match deliver(ctx, qid) {
         Ok(_) => Ok(summary),
-        Err(e) => Ok(format!("{summary}; not delivered to the sous ({e:#}); resend with `kitchen plan deliver {qid}`")),
+        Err(e) => Ok(format!(
+            "{summary}; not delivered to the sous ({e:#}); resend with `kitchen plan deliver {qid}`"
+        )),
     }
 }
 
 fn decision_line(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
-    Ok(message(ctx, qid)?.lines().next().unwrap_or_default().trim_end_matches('.').to_string())
+    Ok(message(ctx, qid)?
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('.')
+        .to_string())
 }
 
 /// The decision message for the sous, built from what the ledger recorded.
 fn message(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
-    let q = ctx.ledger.question(qid)?.ok_or_else(|| anyhow::anyhow!("no plan #{qid}"))?;
+    let q = ctx
+        .ledger
+        .question(qid)?
+        .ok_or_else(|| anyhow::anyhow!("no plan #{qid}"))?;
     let items = ctx.ledger.plan_items(qid)?;
     let comment = q.answer.clone().filter(|c| !c.is_empty());
     let mut lines = vec![];
@@ -60,12 +82,27 @@ fn message(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
         Some("returned") => lines.push(format!("Plan #{qid}: returned for changes.")),
         _ if q.status == crate::ledger::QStatus::Answered => {
             let ok: Vec<_> = items.iter().filter(|i| i.approved == Some(true)).collect();
-            lines.push(format!("Plan #{qid}: approved {} of {}.", ok.len(), items.len()));
+            lines.push(format!(
+                "Plan #{qid}: approved {} of {}.",
+                ok.len(),
+                items.len()
+            ));
             for i in &ok {
-                let model = i.model.as_ref().map(|m| format!(" ({m})")).unwrap_or_default();
-                lines.push(format!("- {}{model}", crate::plan::item_label(&i.task_id, &i.name)));
+                let model = i
+                    .model
+                    .as_ref()
+                    .map(|m| format!(" ({m})"))
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "- {}{model}",
+                    crate::plan::item_label(&i.task_id, &i.name)
+                ));
             }
-            let no: Vec<_> = items.iter().filter(|i| i.approved != Some(true)).map(|i| i.task_id.as_str()).collect();
+            let no: Vec<_> = items
+                .iter()
+                .filter(|i| i.approved != Some(true))
+                .map(|i| i.task_id.as_str())
+                .collect();
             if !no.is_empty() {
                 lines.push(format!("Not approved: {}.", no.join(", ")));
             }
@@ -88,12 +125,18 @@ fn message(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
 /// Send the recorded decision to the tenant's live sous; a no-op once delivered.
 pub fn deliver(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     ctx.require_human()?;
-    let q = ctx.ledger.question(qid)?.ok_or_else(|| anyhow::anyhow!("no plan #{qid}"))?;
+    let q = ctx
+        .ledger
+        .question(qid)?
+        .ok_or_else(|| anyhow::anyhow!("no plan #{qid}"))?;
     if q.kind != crate::ledger::QKind::Plan {
         anyhow::bail!("#{qid} is not a plan");
     }
     let text = message(ctx, qid)?;
-    let sous = ctx.ledger.sous_of(&q.tenant)?.ok_or_else(|| anyhow::anyhow!("no live sous in {}", q.tenant))?;
+    let sous = ctx
+        .ledger
+        .sous_of(&q.tenant)?
+        .ok_or_else(|| anyhow::anyhow!("no live sous in {}", q.tenant))?;
     // Claim the delivery first, so two boards (or a board and the CLI) never both send it;
     // a failed send gives the claim back.
     if !ctx.ledger.claim_decision_delivery(qid)? {
@@ -127,7 +170,12 @@ mod tests {
         k.ledger.set_autonomy_override("t", Autonomy::Plan).unwrap();
         k.agent(Role::Sous, "ps");
         let out = submit(&k.ctx(Some("ps")), &plan_file(k, PLAN)).unwrap();
-        out.trim_start_matches("plan #").split_whitespace().next().unwrap().parse().unwrap()
+        out.trim_start_matches("plan #")
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
     }
 
     #[test]
@@ -140,7 +188,14 @@ mod tests {
         assert_eq!(q.notified_at, None, "the bus notifies it");
         let items = k.ledger.plan_items(qid).unwrap();
         assert_eq!(items.len(), 3);
-        assert_eq!((items[0].idx, items[0].task_id.as_str(), items[0].name.as_str()), (1, "T-1", "T-1 fixer"));
+        assert_eq!(
+            (
+                items[0].idx,
+                items[0].task_id.as_str(),
+                items[0].name.as_str()
+            ),
+            (1, "T-1", "T-1 fixer")
+        );
         assert_eq!(items[0].model.as_deref(), Some("sonnet"));
         assert_eq!(items[0].approved, None);
         assert_eq!(k.ledger.human_queue().unwrap().len(), 1);
@@ -155,8 +210,18 @@ mod tests {
         let err = submit(&k.ctx(Some("ps")), &f).unwrap_err().to_string();
         assert!(err.contains("autonomy is command"), "{err}");
         k.ledger.set_autonomy_override("t", Autonomy::Plan).unwrap();
-        assert!(submit(&k.ctx(Some("p1")), &f).unwrap_err().to_string().contains("only the sous"));
-        assert!(submit(&k.ctx(None), &f).unwrap_err().to_string().contains("only the sous"));
+        assert!(
+            submit(&k.ctx(Some("p1")), &f)
+                .unwrap_err()
+                .to_string()
+                .contains("only the sous")
+        );
+        assert!(
+            submit(&k.ctx(None), &f)
+                .unwrap_err()
+                .to_string()
+                .contains("only the sous")
+        );
         submit(&k.ctx(Some("ps")), &f).unwrap();
     }
 
@@ -187,12 +252,30 @@ mod tests {
         assert!(out.contains("approved 2 of 3"), "{out}");
         assert_eq!(assignments(&k), vec!["T-1", "T-3"]);
         let items = k.ledger.plan_items(qid).unwrap();
-        assert_eq!(items.iter().map(|i| i.approved).collect::<Vec<_>>(), vec![Some(true), Some(false), Some(true)]);
-        let p = k.api.calls().into_iter().find(|c| c.starts_with("agent_prompt ps")).unwrap();
+        assert_eq!(
+            items.iter().map(|i| i.approved).collect::<Vec<_>>(),
+            vec![Some(true), Some(false), Some(true)]
+        );
+        let p = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("agent_prompt ps"))
+            .unwrap();
         assert!(p.contains(&format!("Plan #{qid}: approved 2 of 3.")), "{p}");
-        assert!(p.contains("- T-1 fixer (sonnet)") && p.contains("- T-3 tests"), "{p}");
+        assert!(
+            p.contains("- T-1 fixer (sonnet)") && p.contains("- T-3 tests"),
+            "{p}"
+        );
         assert!(p.contains("Not approved: T-2."), "{p}");
-        assert!(k.ledger.question(qid).unwrap().unwrap().decision_delivered_at.is_some());
+        assert!(
+            k.ledger
+                .question(qid)
+                .unwrap()
+                .unwrap()
+                .decision_delivered_at
+                .is_some()
+        );
         assert!(k.ledger.human_queue().unwrap().is_empty());
     }
 
@@ -210,7 +293,9 @@ mod tests {
         let k = Kit::new();
         let first = submitted(&k);
         submit(&k.ctx(Some("ps")), &plan_file(&k, PLAN)).unwrap();
-        let err = decide(&k.ctx(None), first, Decision::Approve(vec![])).unwrap_err().to_string();
+        let err = decide(&k.ctx(None), first, Decision::Approve(vec![]))
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("was replaced"), "{err}");
         assert!(assignments(&k).is_empty());
     }
@@ -230,7 +315,9 @@ mod tests {
         let qid = submitted(&k);
         k.agent(Role::Chef, "pc");
         for pane in ["ps", "pc"] {
-            let err = decide(&k.ctx(Some(pane)), qid, Decision::Approve(vec![])).unwrap_err().to_string();
+            let err = decide(&k.ctx(Some(pane)), qid, Decision::Approve(vec![]))
+                .unwrap_err()
+                .to_string();
             assert!(err.contains("only the human"), "{err}");
         }
         assert!(assignments(&k).is_empty());
@@ -249,7 +336,11 @@ mod tests {
         assert!(k.ledger.undelivered_plans().unwrap().is_empty());
         assert_eq!(assignments(&k), vec!["T-1"]);
         deliver(&k.ctx(None), qid).unwrap();
-        assert_eq!(k.api.count("agent_prompt ps"), 2, "one failed + one delivered; no third");
+        assert_eq!(
+            k.api.count("agent_prompt ps"),
+            2,
+            "one failed + one delivered; no third"
+        );
     }
 
     #[test]
@@ -272,9 +363,22 @@ mod tests {
     fn return_and_reject_send_the_comment() {
         let k = Kit::new();
         let qid = submitted(&k);
-        decide(&k.ctx(None), qid, Decision::Return("split T-1 in two".into())).unwrap();
-        let p = k.api.calls().into_iter().rfind(|c| c.starts_with("agent_prompt ps")).unwrap();
-        assert!(p.contains("returned for changes") && p.contains("Comment: split T-1 in two"), "{p}");
+        decide(
+            &k.ctx(None),
+            qid,
+            Decision::Return("split T-1 in two".into()),
+        )
+        .unwrap();
+        let p = k
+            .api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("agent_prompt ps"))
+            .unwrap();
+        assert!(
+            p.contains("returned for changes") && p.contains("Comment: split T-1 in two"),
+            "{p}"
+        );
         assert!(p.contains("kitchen plan submit"), "{p}");
         assert!(assignments(&k).is_empty());
     }
@@ -301,12 +405,22 @@ mod tests {
             resume: false,
             to: None,
         };
-        let err = crate::commands::spawn::spawn(&k.ctx(Some("ps")), &a).unwrap_err().to_string();
+        let err = crate::commands::spawn::spawn(&k.ctx(Some("ps")), &a)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("approved with model sonnet"), "{err}");
-        assert!(k.ledger.has_assignment("t", "T-1", "plan").unwrap(), "refusal keeps the approval");
+        assert!(
+            k.ledger.has_assignment("t", "T-1", "plan").unwrap(),
+            "refusal keeps the approval"
+        );
         a.model = None;
         crate::commands::spawn::spawn(&k.ctx(Some("ps")), &a).unwrap();
-        let launch = k.api.calls().into_iter().rfind(|c| c.starts_with("send_text")).unwrap();
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("send_text"))
+            .unwrap();
         assert!(launch.contains("--model sonnet"), "{launch}");
     }
 
@@ -334,7 +448,9 @@ mod tests {
         };
         crate::commands::spawn::spawn(&k.ctx(Some("ps")), &args("T-1")).unwrap();
         crate::commands::spawn::spawn(&k.ctx(Some("ps")), &args("T-2")).unwrap();
-        let err = crate::commands::spawn::spawn(&k.ctx(Some("ps")), &args("T-3")).unwrap_err().to_string();
+        let err = crate::commands::spawn::spawn(&k.ctx(Some("ps")), &args("T-3"))
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("not in an approved plan"), "{err}");
     }
 

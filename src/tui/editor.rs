@@ -53,7 +53,11 @@ impl Editor {
         if ta.set_search_pattern(TOKEN_RE).is_ok() {
             ta.set_search_style(Style::default().fg(theme::QUEUED).bg(theme::PASTE_BG));
         }
-        Self { ta, multiline, pastes: Vec::new() }
+        Self {
+            ta,
+            multiline,
+            pastes: Vec::new(),
+        }
     }
 
     /// An editor holding `text` as it is (no token), the cursor at its end.
@@ -92,7 +96,9 @@ impl Editor {
     pub fn key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let newline = match k.code {
-            KeyCode::Enter => k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT),
+            KeyCode::Enter => k
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT),
             KeyCode::Char('j') => ctrl,
             _ => false,
         };
@@ -146,11 +152,16 @@ impl Editor {
 
     /// The tokens on line `row` as character columns `[start, end)`.
     fn spans(&self, row: usize) -> Vec<(usize, usize)> {
-        let Some(line) = self.ta.lines().get(row) else { return Vec::new() };
+        let Some(line) = self.ta.lines().get(row) else {
+            return Vec::new();
+        };
         let col = |byte: usize| line[..byte].chars().count();
         self.pastes
             .iter()
-            .flat_map(|(tok, _)| line.match_indices(tok.as_str()).map(|(i, m)| (col(i), col(i) + m.chars().count())))
+            .flat_map(|(tok, _)| {
+                line.match_indices(tok.as_str())
+                    .map(|(i, m)| (col(i), col(i) + m.chars().count()))
+            })
             .collect()
     }
 
@@ -203,14 +214,23 @@ impl Editor {
     /// `s` at the cursor as text: Windows newlines become `\n`, a one-line box gets spaces.
     fn insert_plain(&mut self, s: &str) {
         let s = s.replace("\r\n", "\n").replace('\r', "\n");
-        let s = if self.multiline { s } else { s.replace('\n', " ") };
+        let s = if self.multiline {
+            s
+        } else {
+            s.replace('\n', " ")
+        };
         self.ta.insert_str(s);
     }
 
     /// Rows the text takes wrapped at `width` columns, from 1 to `MAX_ROWS`.
     pub fn rows(&self, width: u16) -> u16 {
         let w = usize::from(width.max(1));
-        let n: usize = self.ta.lines().iter().map(|l| theme::wrap(l, w).len().max(1)).sum();
+        let n: usize = self
+            .ta
+            .lines()
+            .iter()
+            .map(|l| theme::wrap(l, w).len().max(1))
+            .sum();
         u16::try_from(n).unwrap_or(u16::MAX).clamp(1, MAX_ROWS)
     }
 
@@ -276,7 +296,10 @@ mod tests {
     }
 
     fn lines(n: usize) -> String {
-        (1..=n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n")
+        (1..=n)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// What the box shows: its lines as typed, tokens and all.
@@ -298,7 +321,10 @@ mod tests {
         e.paste(&"x".repeat(900));
         e.key(nl);
         e.paste("a\nb");
-        assert_eq!(shown(&e), "see [Pasted text #1 +16 lines] why?\n[Pasted text #2 +900 chars]\na\nb");
+        assert_eq!(
+            shown(&e),
+            "see [Pasted text #1 +16 lines] why?\n[Pasted text #2 +900 chars]\na\nb"
+        );
         assert_eq!(e.rows(80), 4);
     }
 
@@ -313,14 +339,20 @@ mod tests {
     #[test]
     fn a_token_goes_whole_and_the_cursor_steps_over_it() {
         let none = KeyModifiers::NONE;
-        for del in [k(KeyCode::Backspace, none), k(KeyCode::Backspace, KeyModifiers::CONTROL)] {
+        for del in [
+            k(KeyCode::Backspace, none),
+            k(KeyCode::Backspace, KeyModifiers::CONTROL),
+        ] {
             let mut e = Editor::new(true);
             e.paste("a ");
             e.paste(&lines(5));
             e.key(del);
             assert_eq!(e.text(), "a ", "{del:?}");
         }
-        for del in [k(KeyCode::Delete, none), k(KeyCode::Delete, KeyModifiers::CONTROL)] {
+        for del in [
+            k(KeyCode::Delete, none),
+            k(KeyCode::Delete, KeyModifiers::CONTROL),
+        ] {
             let mut e = Editor::new(true);
             e.paste(&lines(5));
             e.paste(" b");
@@ -389,7 +421,10 @@ mod tests {
         // One long word with no spaces still wraps.
         assert_eq!(Editor::with_text(true, &"x".repeat(100)).rows(40), 3);
         assert_eq!(Editor::with_text(true, "a\n\nb").rows(40), 3);
-        assert_eq!(Editor::with_text(true, &"word ".repeat(400)).rows(40), MAX_ROWS);
+        assert_eq!(
+            Editor::with_text(true, &"word ".repeat(400)).rows(40),
+            MAX_ROWS
+        );
     }
 
     #[test]

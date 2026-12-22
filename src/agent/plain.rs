@@ -17,7 +17,10 @@ impl AgentKind for Plain {
         None
     }
     fn line(&self, _ctx: &Ctx, l: &Launch) -> anyhow::Result<String> {
-        anyhow::ensure!(!l.cmd.is_empty(), "plain agent has no default command; set agent_cmd");
+        anyhow::ensure!(
+            !l.cmd.is_empty(),
+            "plain agent has no default command; set agent_cmd"
+        );
         let mut line = l.cmd.join(" ");
         if let Some(first) = l.first {
             line.push(' ');

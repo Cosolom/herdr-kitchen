@@ -41,7 +41,13 @@ impl Seg {
 
 fn segments(app: &App, m: &Model) -> Vec<Vec<Seg>> {
     let t = &app.toggles;
-    let seg = |full: &'static str, short: &'static str, target, on| Seg { full: full.into(), short: short.into(), target, on, n: None };
+    let seg = |full: &'static str, short: &'static str, target, on| Seg {
+        full: full.into(),
+        short: short.into(),
+        target,
+        on,
+        n: None,
+    };
     match t.tab {
         Tab::Brigade => {}
         Tab::Inspector => {
@@ -55,8 +61,14 @@ fn segments(app: &App, m: &Model) -> Vec<Vec<Seg>> {
                 let (all, bad) = (tl.counts.iter().sum::<u32>() + tl.acked, tl.bad);
                 let p = app.toggles.insp_problems;
                 groups.push(vec![
-                    Seg { n: Some((all, DIM)), ..seg("all", "all", Target::InspView(false), !p) },
-                    Seg { n: Some((bad, if bad > 0 { RED } else { DIM })), ..seg("problems", "bad", Target::InspView(true), p) },
+                    Seg {
+                        n: Some((all, DIM)),
+                        ..seg("all", "all", Target::InspView(false), !p)
+                    },
+                    Seg {
+                        n: Some((bad, if bad > 0 { RED } else { DIM })),
+                        ..seg("problems", "bad", Target::InspView(true), p)
+                    },
                 ]);
             }
             return groups;
@@ -64,13 +76,38 @@ fn segments(app: &App, m: &Model) -> Vec<Vec<Seg>> {
         _ => return vec![],
     }
     let levels = vec![
-        seg("tree", "tree", Target::Levels(Levels::All), t.levels == Levels::All),
-        seg("one level", "one", Target::Levels(Levels::One), t.levels == Levels::One),
-        seg("tenants", "ten", Target::Levels(Levels::Tenants), t.levels == Levels::Tenants),
+        seg(
+            "tree",
+            "tree",
+            Target::Levels(Levels::All),
+            t.levels == Levels::All,
+        ),
+        seg(
+            "one level",
+            "one",
+            Target::Levels(Levels::One),
+            t.levels == Levels::One,
+        ),
+        seg(
+            "tenants",
+            "ten",
+            Target::Levels(Levels::Tenants),
+            t.levels == Levels::Tenants,
+        ),
     ];
     let view = vec![
-        seg("cards", "cards", Target::View(View::Cards), t.view == View::Cards),
-        seg("table", "table", Target::View(View::Table), t.view == View::Table),
+        seg(
+            "cards",
+            "cards",
+            Target::View(View::Cards),
+            t.view == View::Cards,
+        ),
+        seg(
+            "table",
+            "table",
+            Target::View(View::Table),
+            t.view == View::Table,
+        ),
     ];
     // Focus (spec 2026-12-13): every row, or only what needs the author.
     let focus = vec![
@@ -85,8 +122,18 @@ fn segments(app: &App, m: &Model) -> Vec<Vec<Seg>> {
             levels,
             view,
             vec![
-                seg("A outline", "A", Target::Style(Style::A), t.style == Style::A),
-                seg("B detailed", "B", Target::Style(Style::B), t.style == Style::B),
+                seg(
+                    "A outline",
+                    "A",
+                    Target::Style(Style::A),
+                    t.style == Style::A,
+                ),
+                seg(
+                    "B detailed",
+                    "B",
+                    Target::Style(Style::B),
+                    t.style == Style::B,
+                ),
                 seg("C state", "C", Target::Style(Style::C), t.style == Style::C),
             ],
         ],
@@ -113,7 +160,11 @@ fn segments(app: &App, m: &Model) -> Vec<Vec<Seg>> {
 /// Width of the segment groups: per group `│ label │ label │`, one space between groups.
 fn segments_width(groups: &[Vec<Seg>], short: bool) -> usize {
     let label = |s: &Seg| s.label(short).width();
-    groups.iter().map(|g| 1 + g.iter().map(|s| label(s) + 3).sum::<usize>()).sum::<usize>() + groups.len().saturating_sub(1)
+    groups
+        .iter()
+        .map(|g| 1 + g.iter().map(|s| label(s) + 3).sum::<usize>())
+        .sum::<usize>()
+        + groups.len().saturating_sub(1)
 }
 
 /// Rows above and below the text row: segment frames and the active tab's underline.
@@ -124,7 +175,10 @@ struct Frame2 {
 
 impl Frame2 {
     fn new(w: usize) -> Self {
-        Self { top: vec![(' ', St::default()); w], bottom: vec![(' ', St::default()); w] }
+        Self {
+            top: vec![(' ', St::default()); w],
+            bottom: vec![(' ', St::default()); w],
+        }
     }
 
     fn set(row: &mut [(char, St)], x: usize, c: char, st: St) {
@@ -174,7 +228,10 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
     let t = &m.totals;
     let w = area.width as usize;
     let mut fr = Frame2::new(w);
-    let mut row = vec![Span::styled(" kitchen ", fg(SOUS).add_modifier(Modifier::BOLD)), Span::raw(" ")];
+    let mut row = vec![
+        Span::styled(" kitchen ", fg(SOUS).add_modifier(Modifier::BOLD)),
+        Span::raw(" "),
+    ];
     // Tabs are boxes split by dividers (canvas nav); the active one is lit on all three rows
     // and underlined across its whole width, count included.
     let divider = |row: &mut Vec<Span<'static>>, fr: &mut Frame2| {
@@ -184,15 +241,30 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
         Frame2::set(&mut fr.bottom, x, '│', fg(BORDER));
     };
     divider(&mut row, &mut fr);
-    for (tab, label) in [(Tab::Brigade, "brigade"), (Tab::Pass, "the pass"), (Tab::History, "history"), (Tab::Inspector, "inspector")] {
+    for (tab, label) in [
+        (Tab::Brigade, "brigade"),
+        (Tab::Pass, "the pass"),
+        (Tab::History, "history"),
+        (Tab::Inspector, "inspector"),
+    ] {
         let x = width(&row);
         let active = app.toggles.tab == tab;
         let lit = |st: St| if active { st.bg(SELECTED_BG) } else { st };
         row.push(Span::styled(" ", lit(St::default())));
-        row.push(Span::styled(label.to_string(), lit(if active { fg(SOUS).add_modifier(Modifier::BOLD) } else { fg(DIM) })));
+        row.push(Span::styled(
+            label.to_string(),
+            lit(if active {
+                fg(SOUS).add_modifier(Modifier::BOLD)
+            } else {
+                fg(DIM)
+            }),
+        ));
         if tab == Tab::Pass {
             row.push(Span::styled(" ", lit(St::default())));
-            row.push(Span::styled(t.on_pass.to_string(), lit(fg(if t.on_pass > 0 { RED } else { DIM }))));
+            row.push(Span::styled(
+                t.on_pass.to_string(),
+                lit(fg(if t.on_pass > 0 { RED } else { DIM })),
+            ));
         }
         // Inspector: what needs a look (WARN, FAIL, UNKNOWN, a job file error), as the rows
         // count it; nothing when all is well.
@@ -209,11 +281,22 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
                 Frame2::set(&mut fr.bottom, x + dx, '━', fg(SOUS).bg(SELECTED_BG));
             }
         }
-        hits.add(Rect { x: area.x + x as u16, y: area.y, width: tw as u16, height: area.height }, Target::Tab(tab));
+        hits.add(
+            Rect {
+                x: area.x + x as u16,
+                y: area.y,
+                width: tw as u16,
+                height: area.height,
+            },
+            Target::Tab(tab),
+        );
         divider(&mut row, &mut fr);
     }
     let pass = if t.on_pass > 0 {
-        Span::styled(format!("● {} on the pass ", t.on_pass), fg(RED).add_modifier(Modifier::BOLD))
+        Span::styled(
+            format!("● {} on the pass ", t.on_pass),
+            fg(RED).add_modifier(Modifier::BOLD),
+        )
     } else {
         Span::styled("○ 0 on the pass ".to_string(), fg(DIM))
     };
@@ -230,22 +313,42 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
     // Tenants whose daily budget is spent: no cook is hired there (canvas `Inspector`, prop
     // `warn = cook not hired`).
     let broke = spent_tenants(m);
-    let broke = (!broke.is_empty())
-        .then(|| Span::styled(format!("● budget spent: {}  ", broke.join(", ")), fg(RED).add_modifier(Modifier::BOLD)));
+    let broke = (!broke.is_empty()).then(|| {
+        Span::styled(
+            format!("● budget spent: {}  ", broke.join(", ")),
+            fg(RED).add_modifier(Modifier::BOLD),
+        )
+    });
     full.extend(broke.clone());
     full.push(pass.clone());
     let short: Vec<Span<'static>> = broke.into_iter().chain([pass]).collect();
     let groups = segments(app, m);
     // (totals, short segment labels, show segments), best first.
-    let layouts = [(&full, false, true), (&short, false, true), (&short, true, true), (&full, false, false), (&short, false, false)];
+    let layouts = [
+        (&full, false, true),
+        (&short, false, true),
+        (&short, true, true),
+        (&full, false, false),
+        (&short, false, false),
+    ];
     let left_w = width(&row);
     let fits = |tot: &Vec<Span>, sh: bool, seg: bool| {
-        let sw = if seg && !groups.is_empty() { segments_width(&groups, sh) + 2 } else { 0 };
+        let sw = if seg && !groups.is_empty() {
+            segments_width(&groups, sh) + 2
+        } else {
+            0
+        };
         left_w + 1 + width(tot) + sw <= w
     };
-    let (totals, short_labels, show) =
-        layouts.into_iter().find(|(tot, sh, seg)| fits(tot, *sh, *seg)).unwrap_or((&short, true, false));
-    let seg_w = if show && !groups.is_empty() { segments_width(&groups, short_labels) + 2 } else { 0 };
+    let (totals, short_labels, show) = layouts
+        .into_iter()
+        .find(|(tot, sh, seg)| fits(tot, *sh, *seg))
+        .unwrap_or((&short, true, false));
+    let seg_w = if show && !groups.is_empty() {
+        segments_width(&groups, short_labels) + 2
+    } else {
+        0
+    };
     let gap = w.saturating_sub(left_w + width(totals) + seg_w).max(1);
     row.push(Span::raw(" ".repeat(gap)));
     row.extend(totals.iter().cloned());
@@ -264,11 +367,22 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
                 let st = if s.on { fg(SOUS).bg(BORDER) } else { fg(TEXT) };
                 row.push(Span::styled(format!(" {label}"), st));
                 if let Some((n, c)) = s.n {
-                    row.push(Span::styled(format!(" {n}"), if s.on { fg(c).bg(BORDER) } else { fg(c) }));
+                    row.push(Span::styled(
+                        format!(" {n}"),
+                        if s.on { fg(c).bg(BORDER) } else { fg(c) },
+                    ));
                 }
                 row.push(Span::styled(" ", st));
                 let sw = s.label(short_labels).width() + 2;
-                hits.add(Rect { x: area.x + x as u16, y: area.y, width: sw as u16, height: area.height }, s.target.clone());
+                hits.add(
+                    Rect {
+                        x: area.x + x as u16,
+                        y: area.y,
+                        width: sw as u16,
+                        height: area.height,
+                    },
+                    s.target.clone(),
+                );
                 for dx in 0..sw {
                     Frame2::set(&mut fr.top, x + dx, '─', line);
                     Frame2::set(&mut fr.bottom, x + dx, '─', line);
@@ -283,7 +397,11 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
             Frame2::set(&mut fr.bottom, start, '╰', line);
         }
     }
-    vec![Frame2::line(fr.top), Line::from(row), Frame2::line(fr.bottom)]
+    vec![
+        Frame2::line(fr.top),
+        Line::from(row),
+        Frame2::line(fr.bottom),
+    ]
 }
 
 pub fn banner(m: &Model) -> Option<Line<'static>> {
@@ -294,7 +412,13 @@ pub fn banner(m: &Model) -> Option<Line<'static>> {
         ));
     }
     m.herdr_stale.map(|d| {
-        Line::styled(format!(" ▲ herdr not responding for {}s; showing the last state", d.as_secs()), fg(AMBER))
+        Line::styled(
+            format!(
+                " ▲ herdr not responding for {}s; showing the last state",
+                d.as_secs()
+            ),
+            fg(AMBER),
+        )
     })
 }
 
@@ -304,7 +428,10 @@ pub fn status_line(app: &App, w: u16) -> Line<'static> {
     // The filter keeps its end (and the caret) in view on a narrow line.
     let typed = |label: String, text: &str| {
         let room = usize::from(w).saturating_sub(label.width() + caret.width());
-        Line::styled(format!("{label}{}{caret}", theme::tail(text, room)), fg(TEXT))
+        Line::styled(
+            format!("{label}{}{caret}", theme::tail(text, room)),
+            fg(TEXT),
+        )
     };
     // An error is red; a run requested (canvas `Inspector`, prop `run`) cream.
     let status_color = if app.status.starts_with("error:") {
@@ -317,7 +444,10 @@ pub fn status_line(app: &App, w: u16) -> Line<'static> {
     match &app.input {
         // Select mode says so while it lasts: the board's clicks are off.
         Input::None if app.select => Line::from(vec![
-            Span::styled(" select: drag to copy text · y / esc back to clicks", fg(AMBER)),
+            Span::styled(
+                " select: drag to copy text · y / esc back to clicks",
+                fg(AMBER),
+            ),
             Span::styled(format!("   {}", app.status), fg(status_color)),
         ]),
         Input::None if !app.filter.is_empty() => Line::from(vec![
@@ -332,9 +462,7 @@ pub fn status_line(app: &App, w: u16) -> Line<'static> {
         | Input::Chef(_)
         | Input::Assign { .. }
         | Input::Comment { .. }
-        | Input::Triage { .. } => {
-            Line::styled(format!(" {}", app.status), fg(DIM))
-        }
+        | Input::Triage { .. } => Line::styled(format!(" {}", app.status), fg(DIM)),
         Input::Confirm(p) => {
             let q = match p {
                 Pending::Stop { name, .. } => format!("stop cook {name} and cancel its task?"),
@@ -349,7 +477,10 @@ pub fn status_line(app: &App, w: u16) -> Line<'static> {
                         .into()
                 }
             };
-            Line::styled(format!(" {q} y / n"), fg(AMBER).add_modifier(Modifier::BOLD))
+            Line::styled(
+                format!(" {q} y / n"),
+                fg(AMBER).add_modifier(Modifier::BOLD),
+            )
         }
     }
 }
@@ -389,7 +520,12 @@ pub fn footer(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Line<'static
             ("e", "return"),
             ("x", "reject"),
         ],
-        Tab::History => &[("↑↓", "move"), ("/", "filter"), ("tab", "next"), ("q", "quit")],
+        Tab::History => &[
+            ("↑↓", "move"),
+            ("/", "filter"),
+            ("tab", "next"),
+            ("q", "quit"),
+        ],
         // The tree of all tenants: arrows fold, P on a tenant's row.
         Tab::Inspector if app.toggles.insp_tree => &[
             ("↑↓", "row"),
@@ -443,7 +579,10 @@ pub fn footer(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Line<'static
     let room = (area.width as usize).saturating_sub(width(&right) + 1);
     let mut left = vec![Span::raw(" ")];
     for (k, d) in hints {
-        let pair = [Span::styled(k.to_string(), fg(SOUS)), Span::styled(format!(" {d}  "), fg(DIM))];
+        let pair = [
+            Span::styled(k.to_string(), fg(SOUS)),
+            Span::styled(format!(" {d}  "), fg(DIM)),
+        ];
         if width(&left) + width(&pair) > room {
             break;
         }
@@ -452,8 +591,24 @@ pub fn footer(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Line<'static
     let gap = (area.width as usize).saturating_sub(width(&left) + width(&right));
     left.push(Span::raw(" ".repeat(gap)));
     let x = width(&left) as u16;
-    hits.add(Rect { x: area.x + x, y: area.y, width: 9, height: 1 }, Target::Reload);
-    hits.add(Rect { x: area.x + x + 11, y: area.y, width: 7, height: 1 }, Target::Help);
+    hits.add(
+        Rect {
+            x: area.x + x,
+            y: area.y,
+            width: 9,
+            height: 1,
+        },
+        Target::Reload,
+    );
+    hits.add(
+        Rect {
+            x: area.x + x + 11,
+            y: area.y,
+            width: 7,
+            height: 1,
+        },
+        Target::Help,
+    );
     left.extend(right);
     Line::from(left)
 }

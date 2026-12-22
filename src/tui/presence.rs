@@ -30,7 +30,10 @@ impl Rollup {
     /// Count the Herdr states of kitchen's agents' panes (never the board's own pane, which
     /// carries this very report).
     pub fn of(pass: usize, states: impl IntoIterator<Item = AgentStatus>) -> Rollup {
-        let mut r = Rollup { pass, ..Rollup::default() };
+        let mut r = Rollup {
+            pass,
+            ..Rollup::default()
+        };
         for s in states {
             match s {
                 AgentStatus::Blocked => r.blocked += 1,
@@ -90,7 +93,13 @@ pub fn report(api: &dyn HerdrApi, p: &Presence, r: &Rollup) -> anyhow::Result<()
         AgentStatus::Done => AgentStatus::Idle,
         s => s,
     };
-    api.report_agent(&p.pane, AGENT, state, (!msg.is_empty()).then_some(msg.as_str()), p.resume.as_deref())
+    api.report_agent(
+        &p.pane,
+        AGENT,
+        state,
+        (!msg.is_empty()).then_some(msg.as_str()),
+        p.resume.as_deref(),
+    )
 }
 
 /// Whether to report now: first time, on a change, or after `EVERY`.
@@ -103,8 +112,14 @@ pub fn due(last: Option<(Rollup, Instant)>, r: &Rollup, now: Instant) -> bool {
 /// reopens the board after a restart).
 pub fn resume_argv(exe: &Path, path: &std::ffi::OsStr) -> Option<Vec<String>> {
     let me = std::fs::canonicalize(exe).ok()?;
-    let name = if cfg!(windows) { "kitchen.exe" } else { "kitchen" };
-    let first = std::env::split_paths(path).map(|d| d.join(name)).find(|p| p.is_file())?;
+    let name = if cfg!(windows) {
+        "kitchen.exe"
+    } else {
+        "kitchen"
+    };
+    let first = std::env::split_paths(path)
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())?;
     (std::fs::canonicalize(first).ok()? == me).then(|| vec![AGENT.to_string(), "tui".to_string()])
 }
 
@@ -115,7 +130,10 @@ mod tests {
     use AgentStatus::*;
 
     fn presence(resume: bool) -> Presence {
-        Presence { pane: "pk".into(), resume: resume.then(|| vec!["kitchen".into(), "tui".into()]) }
+        Presence {
+            pane: "pk".into(),
+            resume: resume.then(|| vec!["kitchen".into(), "tui".into()]),
+        }
     }
 
     #[test]
@@ -138,7 +156,10 @@ mod tests {
     fn unread_finishes_are_reported_as_idle() {
         let api = FakeHerdr::default();
         report(&api, &presence(false), &Rollup::of(0, [Done, Done])).unwrap();
-        assert_eq!(api.calls(), vec!["report_agent pk kitchen idle msg=2 done resume=-".to_string()]);
+        assert_eq!(
+            api.calls(),
+            vec!["report_agent pk kitchen idle msg=2 done resume=-".to_string()]
+        );
     }
 
     #[test]
@@ -160,20 +181,31 @@ mod tests {
         let one = Rollup::of(1, []);
         assert!(due(None, &one, t));
         assert!(!due(Some((one, t)), &one, t + Duration::from_secs(5)));
-        assert!(due(Some((one, t)), &Rollup::of(1, [Working]), t + Duration::from_secs(5)));
+        assert!(due(
+            Some((one, t)),
+            &Rollup::of(1, [Working]),
+            t + Duration::from_secs(5)
+        ));
         assert!(due(Some((one, t)), &one, t + EVERY));
     }
 
     #[test]
     fn resume_only_when_path_finds_this_exe() {
-        let name = if cfg!(windows) { "kitchen.exe" } else { "kitchen" };
+        let name = if cfg!(windows) {
+            "kitchen.exe"
+        } else {
+            "kitchen"
+        };
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();
         std::fs::write(a.path().join(name), "a").unwrap();
         std::fs::write(b.path().join(name), "b").unwrap();
         let me = a.path().join(name);
         let path = |dirs: &[&Path]| std::env::join_paths(dirs).unwrap();
-        assert_eq!(resume_argv(&me, &path(&[a.path()])), Some(vec!["kitchen".into(), "tui".into()]));
+        assert_eq!(
+            resume_argv(&me, &path(&[a.path()])),
+            Some(vec!["kitchen".into(), "tui".into()])
+        );
         // Another kitchen comes first on PATH: Herdr would start that one.
         assert_eq!(resume_argv(&me, &path(&[b.path(), a.path()])), None);
         assert_eq!(resume_argv(&me, &path(&[])), None);

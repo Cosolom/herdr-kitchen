@@ -17,7 +17,9 @@ pub struct StepTemplate {
 /// The built-in template without steps.
 pub const NO_STEPS: &str = "none";
 
-fn de_steps<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<crate::ledger::StepIn>, D::Error> {
+fn de_steps<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<crate::ledger::StepIn>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Raw {
@@ -34,8 +36,20 @@ fn de_steps<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<crate::ledger:
     Ok(Vec::<Raw>::deserialize(d)?
         .into_iter()
         .map(|r| match r {
-            Raw::Plain(title) => crate::ledger::StepIn { title, required: false, split: false },
-            Raw::Full { title, required, split } => crate::ledger::StepIn { title, required, split },
+            Raw::Plain(title) => crate::ledger::StepIn {
+                title,
+                required: false,
+                split: false,
+            },
+            Raw::Full {
+                title,
+                required,
+                split,
+            } => crate::ledger::StepIn {
+                title,
+                required,
+                split,
+            },
         })
         .collect())
 }
@@ -287,7 +301,10 @@ impl Tenant {
     }
     /// The command that launches this tenant's cooks.
     pub fn cook_cmd<'a>(&'a self, d: &'a Defaults) -> &'a [String] {
-        self.cook_cmd.as_deref().or(d.cook_cmd.as_deref()).unwrap_or(&d.agent_cmd)
+        self.cook_cmd
+            .as_deref()
+            .or(d.cook_cmd.as_deref())
+            .unwrap_or(&d.agent_cmd)
     }
 
     pub fn autonomy(&self, d: &Defaults) -> Autonomy {
@@ -295,7 +312,8 @@ impl Tenant {
     }
 
     pub fn retro_threshold_k(&self, d: &Defaults) -> u32 {
-        self.retro_ctx_threshold_k.unwrap_or(d.retro_ctx_threshold_k)
+        self.retro_ctx_threshold_k
+            .unwrap_or(d.retro_ctx_threshold_k)
     }
 }
 
@@ -339,7 +357,11 @@ impl Config {
     /// `agent` fixes the kind (else `claude`). A level's command, model and effort belong to the
     /// agent named at that level or at the nearest less specific one (else `claude`), and count
     /// only for that kind: `[defaults] agent_cmd = ["claude"]` never launches a codex sous.
-    pub fn resolve(&self, role: crate::ledger::Role, tenant: Option<&Tenant>) -> anyhow::Result<Resolved> {
+    pub fn resolve(
+        &self,
+        role: crate::ledger::Role,
+        tenant: Option<&Tenant>,
+    ) -> anyhow::Result<Resolved> {
         use crate::ledger::Role;
         let d = &self.defaults;
         let cook = role == Role::Cook;
@@ -395,13 +417,23 @@ impl Config {
                     Some(t) if role != Role::Chef => format!("{} of {}", role.as_str(), t.id),
                     _ => "the chef".to_string(),
                 };
-                anyhow::anyhow!("{who} runs agent {kind:?}, which has no default command: set its cmd")
+                anyhow::anyhow!(
+                    "{who} runs agent {kind:?}, which has no default command: set its cmd"
+                )
             })?,
         };
-        let ours: Vec<&Level> = (0..levels.len()).filter(|i| mine(i)).map(|i| &levels[i]).collect();
+        let ours: Vec<&Level> = (0..levels.len())
+            .filter(|i| mine(i))
+            .map(|i| &levels[i])
+            .collect();
         let model = ours.iter().find_map(|l| l.model).map(str::to_string);
         let effort = ours.iter().find_map(|l| l.effort).map(str::to_string);
-        Ok(Resolved { kind: kind.clone(), cmd, model, effort })
+        Ok(Resolved {
+            kind: kind.clone(),
+            cmd,
+            model,
+            effort,
+        })
     }
 
     /// The step templates `tenant` sees: the defaults, its own replacing those of a name.
@@ -427,7 +459,10 @@ impl Config {
     }
 
     /// The settings kitchen gives an agent of `tenant` (the chef: `None`).
-    pub fn agent_settings(&self, tenant: Option<&Tenant>) -> serde_json::Map<String, serde_json::Value> {
+    pub fn agent_settings(
+        &self,
+        tenant: Option<&Tenant>,
+    ) -> serde_json::Map<String, serde_json::Value> {
         let mut table = self.defaults.agent_settings.clone();
         match tenant.and_then(|t| t.agent_settings.as_ref()) {
             Some(own) if own.is_empty() => table.clear(),
@@ -465,7 +500,11 @@ impl Config {
 /// as a path to run in (`worktrees::repos::Repo::dir`), and on Linux `Projects` is not `projects`.
 pub(crate) fn normalize(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/");
-    let s = if cfg!(any(windows, target_os = "macos")) { s.to_lowercase() } else { s };
+    let s = if cfg!(any(windows, target_os = "macos")) {
+        s.to_lowercase()
+    } else {
+        s
+    };
     s.trim_end_matches('/').to_string()
 }
 
@@ -473,34 +512,59 @@ pub(crate) fn normalize(p: &Path) -> String {
 pub fn load(home: &Path) -> anyhow::Result<Config> {
     use anyhow::Context;
     let path = home.join("kitchen.toml");
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("reading {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     let file: FileConfig =
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
     if file.tenants.iter().any(|t| t.id == "chef") {
-        anyhow::bail!("{}: tenant id \"chef\" is reserved (it names the chef's jobs)", path.display());
+        anyhow::bail!(
+            "{}: tenant id \"chef\" is reserved (it names the chef's jobs)",
+            path.display()
+        );
     }
-    if file.tenants.iter().any(|t| t.id == crate::commands::setup::ORCHA) {
-        anyhow::bail!("{}: tenant id \"orcha\" is reserved (it names the chef's questions)", path.display());
+    if file
+        .tenants
+        .iter()
+        .any(|t| t.id == crate::commands::setup::ORCHA)
+    {
+        anyhow::bail!(
+            "{}: tenant id \"orcha\" is reserved (it names the chef's questions)",
+            path.display()
+        );
     }
     // `pause` targets read `T`, `T/JOB`, `T/JOB/CHECK` and `*`.
-    if let Some(t) = file.tenants.iter().find(|t| t.id.contains('/') || t.id.contains('*')) {
-        anyhow::bail!("{}: tenant id \"{}\" may not contain `/` or `*`", path.display(), t.id);
+    if let Some(t) = file
+        .tenants
+        .iter()
+        .find(|t| t.id.contains('/') || t.id.contains('*'))
+    {
+        anyhow::bail!(
+            "{}: tenant id \"{}\" may not contain `/` or `*`",
+            path.display(),
+            t.id
+        );
     }
     let mut seen = std::collections::HashSet::new();
     for t in &file.tenants {
         if !seen.insert(t.id.as_str()) {
             anyhow::bail!("{}: duplicate tenant id \"{}\"", path.display(), t.id);
         }
-        t.check_subtasks().with_context(|| path.display().to_string())?;
+        t.check_subtasks()
+            .with_context(|| path.display().to_string())?;
         if let Some(p) = &t.task_prefix
             && (p.is_empty() || !p.chars().all(|c| c.is_ascii_alphanumeric()))
         {
-            anyhow::bail!("{}: tenant {}: task_prefix {p:?} must be letters and digits (ACME)", path.display(), t.id);
+            anyhow::bail!(
+                "{}: tenant {}: task_prefix {p:?} must be letters and digits (ACME)",
+                path.display(),
+                t.id
+            );
         }
-        check_templates(&t.step_templates).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
+        check_templates(&t.step_templates)
+            .with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
     }
-    check_templates(&file.defaults.step_templates).with_context(|| format!("{}: defaults", path.display()))?;
+    check_templates(&file.defaults.step_templates)
+        .with_context(|| format!("{}: defaults", path.display()))?;
     Ok(Config {
         home: home.to_path_buf(),
         defaults: file.defaults,
@@ -520,7 +584,9 @@ pub fn state_dir(home: &Path) -> PathBuf {
 }
 
 pub fn state_dir_from(home: &Path, explicit: Option<std::ffi::OsString>) -> PathBuf {
-    explicit.map(PathBuf::from).unwrap_or_else(|| home.join(".state"))
+    explicit
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".state"))
 }
 
 #[derive(Deserialize)]
@@ -531,7 +597,12 @@ struct PluginConfig {
 /// Herdr's config directory for this plugin when no plugin env is present
 /// (`<config dir>/herdr/plugins/config/herdr-kitchen`).
 fn default_plugin_config_dir() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("herdr").join("plugins").join("config").join("herdr-kitchen"))
+    dirs::config_dir().map(|d| {
+        d.join("herdr")
+            .join("plugins")
+            .join("config")
+            .join("herdr-kitchen")
+    })
 }
 
 /// Locate the kitchen home: `KITCHEN_HOME`, else `home` in the plugin config file
@@ -552,15 +623,20 @@ pub fn resolve_home_from(
     if let Some(h) = kitchen_home {
         return Ok(PathBuf::from(h));
     }
-    for dir in [plugin_cfg_dir.map(PathBuf::from), default_cfg_dir].into_iter().flatten() {
+    for dir in [plugin_cfg_dir.map(PathBuf::from), default_cfg_dir]
+        .into_iter()
+        .flatten()
+    {
         let p = dir.join("config.toml");
         if let Ok(text) = std::fs::read_to_string(&p) {
-            let pc: PluginConfig =
-                toml::from_str(&text).map_err(|e| anyhow::anyhow!("parsing {}: {e}", p.display()))?;
+            let pc: PluginConfig = toml::from_str(&text)
+                .map_err(|e| anyhow::anyhow!("parsing {}: {e}", p.display()))?;
             return Ok(pc.home);
         }
     }
-    anyhow::bail!("kitchen home not configured: set KITCHEN_HOME or `home` in the plugin config.toml")
+    anyhow::bail!(
+        "kitchen home not configured: set KITCHEN_HOME or `home` in the plugin config.toml"
+    )
 }
 
 #[cfg(test)]
@@ -596,7 +672,10 @@ root = "C:/tmp/example"
     #[test]
     fn an_unknown_top_level_table_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "[[tenants]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"/tmp/a\"\n");
+        write(
+            dir.path(),
+            "[[tenants]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"/tmp/a\"\n",
+        );
         let err = load(dir.path()).unwrap_err();
         assert!(format!("{err:#}").contains("tenants"), "{err:#}");
     }
@@ -614,17 +693,37 @@ root = "C:/tmp/example"
     #[test]
     fn shipped_templates_load() {
         let root = env!("CARGO_MANIFEST_DIR");
-        let base = std::fs::read_to_string(format!("{root}/templates/kitchen.example.toml")).unwrap();
+        let base =
+            std::fs::read_to_string(format!("{root}/templates/kitchen.example.toml")).unwrap();
         for steps in ["step-templates.en.toml", "step-templates.ru.toml"] {
             let extra = std::fs::read_to_string(format!("{root}/templates/{steps}")).unwrap();
             let dir = tempfile::tempdir().unwrap();
             write(dir.path(), &format!("{base}\n{extra}"));
             let cfg = load(dir.path()).unwrap_or_else(|e| panic!("{steps}: {e:#}"));
-            assert_eq!(cfg.tenants.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["acme", "lab"]);
-            assert!(cfg.tenants.iter().all(|t| t.max_cooks == 2 && t.daily_budget_usd == 50.0));
+            assert_eq!(
+                cfg.tenants
+                    .iter()
+                    .map(|t| t.id.as_str())
+                    .collect::<Vec<_>>(),
+                ["acme", "lab"]
+            );
+            assert!(
+                cfg.tenants
+                    .iter()
+                    .all(|t| t.max_cooks == 2 && t.daily_budget_usd == 50.0)
+            );
             assert_eq!(cfg.defaults.autonomy, Autonomy::Command);
-            let names: Vec<&str> = cfg.defaults.step_templates.keys().map(String::as_str).collect();
-            assert_eq!(names, ["bugfix", "config", "feature", "research", "umbrella"], "{steps}");
+            let names: Vec<&str> = cfg
+                .defaults
+                .step_templates
+                .keys()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                names,
+                ["bugfix", "config", "feature", "research", "umbrella"],
+                "{steps}"
+            );
         }
     }
 
@@ -637,7 +736,11 @@ root = "C:/tmp/example"
     const T: &str = "[[tenant]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"/tmp/a\"\n";
 
     fn resolved(cfg: &Config, role: crate::ledger::Role) -> Resolved {
-        cfg.resolve(role, (role != crate::ledger::Role::Chef).then(|| &cfg.tenants[0])).unwrap()
+        cfg.resolve(
+            role,
+            (role != crate::ledger::Role::Chef).then(|| &cfg.tenants[0]),
+        )
+        .unwrap()
     }
 
     fn words(v: &[&str]) -> Vec<String> {
@@ -649,16 +752,28 @@ root = "C:/tmp/example"
         use crate::ledger::Role;
         for text in [
             T.to_string(),
-            format!("[defaults]\nagent_cmd = [\"claude\", \"--x\"]\ncook_cmd = [\"lean-claude\"]\n\n{T}"),
-            format!("[defaults]\ncook_cmd = [\"lean-claude\"]\n\n{T}cook_cmd = [\"claude\", \"--lean\"]\n"),
+            format!(
+                "[defaults]\nagent_cmd = [\"claude\", \"--x\"]\ncook_cmd = [\"lean-claude\"]\n\n{T}"
+            ),
+            format!(
+                "[defaults]\ncook_cmd = [\"lean-claude\"]\n\n{T}cook_cmd = [\"claude\", \"--lean\"]\n"
+            ),
         ] {
             let cfg = loaded(&text);
             let t = &cfg.tenants[0];
             let cook = resolved(&cfg, Role::Cook);
-            assert_eq!((cook.kind.as_str(), cook.cmd.as_slice()), ("claude", t.cook_cmd(&cfg.defaults)), "{text}");
+            assert_eq!(
+                (cook.kind.as_str(), cook.cmd.as_slice()),
+                ("claude", t.cook_cmd(&cfg.defaults)),
+                "{text}"
+            );
             for role in [Role::Sous, Role::Chef] {
                 let r = resolved(&cfg, role);
-                assert_eq!((r.kind.as_str(), &r.cmd), ("claude", &cfg.defaults.agent_cmd), "{text}");
+                assert_eq!(
+                    (r.kind.as_str(), &r.cmd),
+                    ("claude", &cfg.defaults.agent_cmd),
+                    "{text}"
+                );
                 assert_eq!((r.model, r.effort), (None, None));
             }
         }
@@ -666,19 +781,29 @@ root = "C:/tmp/example"
 
     #[test]
     fn resolve_skips_a_command_of_another_kind() {
-        let cfg = loaded(&format!("[defaults]\nagent_cmd = [\"claude\", \"--x\"]\n\n{T}agent = \"codex\"\n"));
+        let cfg = loaded(&format!(
+            "[defaults]\nagent_cmd = [\"claude\", \"--x\"]\n\n{T}agent = \"codex\"\n"
+        ));
         for role in [crate::ledger::Role::Sous, crate::ledger::Role::Cook] {
             let r = resolved(&cfg, role);
             assert_eq!((r.kind.as_str(), r.cmd), ("codex", words(&["codex"])));
         }
-        assert_eq!(resolved(&cfg, crate::ledger::Role::Chef).cmd, words(&["claude", "--x"]));
+        assert_eq!(
+            resolved(&cfg, crate::ledger::Role::Chef).cmd,
+            words(&["claude", "--x"])
+        );
     }
 
     #[test]
     fn resolve_takes_a_command_named_beside_the_agent() {
-        let cfg = loaded(&format!("{T}agent = \"codex\"\n[tenant.cook]\ncmd = [\"my-codex\", \"-p\", \"lean\"]\n"));
+        let cfg = loaded(&format!(
+            "{T}agent = \"codex\"\n[tenant.cook]\ncmd = [\"my-codex\", \"-p\", \"lean\"]\n"
+        ));
         let r = resolved(&cfg, crate::ledger::Role::Cook);
-        assert_eq!((r.kind.as_str(), r.cmd), ("codex", words(&["my-codex", "-p", "lean"])));
+        assert_eq!(
+            (r.kind.as_str(), r.cmd),
+            ("codex", words(&["my-codex", "-p", "lean"]))
+        );
     }
 
     #[test]
@@ -692,20 +817,33 @@ root = "C:/tmp/example"
             assert_eq!(resolved(&cfg, role).kind, "claude");
         }
         let cook = resolved(&cfg, Role::Cook);
-        assert_eq!((cook.kind.as_str(), cook.model.as_deref()), ("codex", Some("gpt-6.2-astra")));
+        assert_eq!(
+            (cook.kind.as_str(), cook.model.as_deref()),
+            ("codex", Some("gpt-6.2-astra"))
+        );
         assert_eq!(cook.cmd, words(&["codex"]));
         let b = cfg.resolve(Role::Cook, Some(&cfg.tenants[1])).unwrap();
-        assert_eq!((b.kind.as_str(), b.model, b.cmd), ("claude", None, words(&["claude"])));
+        assert_eq!(
+            (b.kind.as_str(), b.model, b.cmd),
+            ("claude", None, words(&["claude"]))
+        );
     }
 
     #[test]
     fn resolve_plain_without_cmd_is_an_error() {
         let cfg = loaded(&format!("{T}agent = \"opencode\"\n"));
-        let err = cfg.resolve(crate::ledger::Role::Sous, Some(&cfg.tenants[0])).unwrap_err();
+        let err = cfg
+            .resolve(crate::ledger::Role::Sous, Some(&cfg.tenants[0]))
+            .unwrap_err();
         assert!(format!("{err:#}").contains("opencode"), "{err:#}");
-        let cfg = loaded(&format!("{T}agent = \"opencode\"\n[tenant.cook]\ncmd = [\"opencode\", \"run\"]\n"));
+        let cfg = loaded(&format!(
+            "{T}agent = \"opencode\"\n[tenant.cook]\ncmd = [\"opencode\", \"run\"]\n"
+        ));
         let r = resolved(&cfg, crate::ledger::Role::Cook);
-        assert_eq!((r.kind.as_str(), r.cmd), ("opencode", words(&["opencode", "run"])));
+        assert_eq!(
+            (r.kind.as_str(), r.cmd),
+            ("opencode", words(&["opencode", "run"]))
+        );
     }
 
     #[test]
@@ -721,13 +859,21 @@ root = "C:/tmp/example"
         let concise = serde_json::json!({"outputStyle": "Concise"});
         for text in ["", "[defaults]\nagent_cmd = [\"claude\"]\n"] {
             let cfg = loaded(text);
-            assert_eq!(serde_json::Value::Object(cfg.agent_settings(None)), concise, "{text:?}");
+            assert_eq!(
+                serde_json::Value::Object(cfg.agent_settings(None)),
+                concise,
+                "{text:?}"
+            );
         }
     }
 
     #[test]
     fn empty_agent_settings_turn_it_off() {
-        assert!(loaded("[defaults]\nagent_settings = {}\n").agent_settings(None).is_empty());
+        assert!(
+            loaded("[defaults]\nagent_settings = {}\n")
+                .agent_settings(None)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -751,8 +897,14 @@ agent_settings = {}
 "#,
         );
         let v = |t: Option<&Tenant>| serde_json::Value::Object(cfg.agent_settings(t));
-        assert_eq!(v(Some(cfg.tenant("t").unwrap())), serde_json::json!({"outputStyle": "Explanatory", "a": 1}));
-        assert_eq!(v(None), serde_json::json!({"outputStyle": "Concise", "a": 1}));
+        assert_eq!(
+            v(Some(cfg.tenant("t").unwrap())),
+            serde_json::json!({"outputStyle": "Explanatory", "a": 1})
+        );
+        assert_eq!(
+            v(None),
+            serde_json::json!({"outputStyle": "Concise", "a": 1})
+        );
         assert_eq!(v(Some(cfg.tenant("off").unwrap())), serde_json::json!({}));
     }
 
@@ -815,10 +967,17 @@ root = "~/projects/a/b"
         );
         let cfg = load(dir.path()).unwrap();
         // Case is ignored only where the file system ignores it (`normalize`).
-        let probe = if cfg!(any(windows, target_os = "macos")) { r"~\PROJECTS\a\b\src" } else { r"~\projects\a\b\src" };
+        let probe = if cfg!(any(windows, target_os = "macos")) {
+            r"~\PROJECTS\a\b\src"
+        } else {
+            r"~\projects\a\b\src"
+        };
         let hit = cfg.tenant_for_dir(Path::new(probe)).unwrap();
         assert_eq!(hit.id, "b");
-        assert_eq!(cfg.tenant_for_dir(Path::new("~/projects/a/x")).unwrap().id, "a");
+        assert_eq!(
+            cfg.tenant_for_dir(Path::new("~/projects/a/x")).unwrap().id,
+            "a"
+        );
         assert!(cfg.tenant_for_dir(Path::new("C:/other")).is_none());
     }
 
@@ -835,9 +994,18 @@ root = "C:/tenant/app"
 "#,
         );
         let cfg = load(dir.path()).unwrap();
-        assert!(cfg.tenant_for_dir(Path::new("C:/tenant/application")).is_none());
-        assert_eq!(cfg.tenant_for_dir(Path::new("C:/tenant/app")).unwrap().id, "app");
-        assert_eq!(cfg.tenant_for_dir(Path::new("C:/tenant/app/")).unwrap().id, "app");
+        assert!(
+            cfg.tenant_for_dir(Path::new("C:/tenant/application"))
+                .is_none()
+        );
+        assert_eq!(
+            cfg.tenant_for_dir(Path::new("C:/tenant/app")).unwrap().id,
+            "app"
+        );
+        assert_eq!(
+            cfg.tenant_for_dir(Path::new("C:/tenant/app/")).unwrap().id,
+            "app"
+        );
     }
 
     #[test]
@@ -845,7 +1013,10 @@ root = "C:/tenant/app"
         let home = Path::new("C:/kitchen-home");
         // Plugin hooks, bus/sous/cook panes and the human's shell must share one ledger.
         assert_eq!(state_dir_from(home, None), home.join(".state"));
-        assert_eq!(state_dir_from(home, Some("X:/st".into())), PathBuf::from("X:/st"));
+        assert_eq!(
+            state_dir_from(home, Some("X:/st".into())),
+            PathBuf::from("X:/st")
+        );
     }
 
     #[test]
@@ -853,14 +1024,21 @@ root = "C:/tenant/app"
         let dir = tempfile::tempdir().unwrap();
         let default_cfg = dir.path().join("herdr-kitchen");
         std::fs::create_dir_all(&default_cfg).unwrap();
-        std::fs::write(default_cfg.join("config.toml"), "home = \"C:/kitchen-home\"\n").unwrap();
+        std::fs::write(
+            default_cfg.join("config.toml"),
+            "home = \"C:/kitchen-home\"\n",
+        )
+        .unwrap();
         // Explicit KITCHEN_HOME wins.
         assert_eq!(
             resolve_home_from(Some("K:/h".into()), None, Some(default_cfg.clone())).unwrap(),
             PathBuf::from("K:/h")
         );
         // A plain shell (no Herdr plugin env) still finds the home through the default config dir.
-        assert_eq!(resolve_home_from(None, None, Some(default_cfg.clone())).unwrap(), PathBuf::from("C:/kitchen-home"));
+        assert_eq!(
+            resolve_home_from(None, None, Some(default_cfg.clone())).unwrap(),
+            PathBuf::from("C:/kitchen-home")
+        );
         let missing = dir.path().join("nope");
         assert!(resolve_home_from(None, Some(missing.into()), None).is_err());
     }
@@ -868,7 +1046,10 @@ root = "C:/tenant/app"
     #[test]
     fn tenant_named_chef_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "[[tenant]]\nid = \"chef\"\nworkspace = \"c\"\nroot = \"C:/tmp/c\"\n");
+        write(
+            dir.path(),
+            "[[tenant]]\nid = \"chef\"\nworkspace = \"c\"\nroot = \"C:/tmp/c\"\n",
+        );
         let err = format!("{:#}", load(dir.path()).unwrap_err());
         assert!(err.contains("\"chef\" is reserved"), "{err}");
     }
@@ -877,7 +1058,10 @@ root = "C:/tenant/app"
     #[test]
     fn tenant_named_orcha_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "[[tenant]]\nid = \"orcha\"\nworkspace = \"o\"\nroot = \"C:/tmp/o\"\n");
+        write(
+            dir.path(),
+            "[[tenant]]\nid = \"orcha\"\nworkspace = \"o\"\nroot = \"C:/tmp/o\"\n",
+        );
         let err = format!("{:#}", load(dir.path()).unwrap_err());
         assert!(err.contains("\"orcha\" is reserved"), "{err}");
     }
@@ -887,7 +1071,10 @@ root = "C:/tenant/app"
         // `pause` targets read `T`, `T/JOB`, `*`: such an id would name another target.
         for id in ["a/b", "*"] {
             let dir = tempfile::tempdir().unwrap();
-            write(dir.path(), &format!("[[tenant]]\nid = \"{id}\"\nworkspace = \"c\"\nroot = \"C:/tmp/c\"\n"));
+            write(
+                dir.path(),
+                &format!("[[tenant]]\nid = \"{id}\"\nworkspace = \"c\"\nroot = \"C:/tmp/c\"\n"),
+            );
             let err = format!("{:#}", load(dir.path()).unwrap_err());
             assert!(err.contains("may not contain"), "{id}: {err}");
         }
@@ -910,17 +1097,33 @@ root = "C:/tenant/app"
         assert_eq!(t["bugfix"].when, "t's bug");
         let u = cfg.templates("u");
         assert_eq!(u.keys().collect::<Vec<_>>(), ["bugfix"]);
-        let steps: Vec<(&str, bool)> = u["bugfix"].steps.iter().map(|s| (s.title.as_str(), s.required)).collect();
+        let steps: Vec<(&str, bool)> = u["bugfix"]
+            .steps
+            .iter()
+            .map(|s| (s.title.as_str(), s.required))
+            .collect();
         assert_eq!(steps, [("fix", false), ("deploy", true)]);
-        assert!(cfg.templates("nobody").contains_key("bugfix"), "an unknown tenant gets the defaults");
+        assert!(
+            cfg.templates("nobody").contains_key("bugfix"),
+            "an unknown tenant gets the defaults"
+        );
     }
 
     #[test]
     fn step_template_rejects() {
         for (body, name) in [
-            ("[defaults.step_templates.empty]\nwhen = \"x\"\nsteps = []\n", "empty"),
-            ("[defaults.step_templates.none]\nwhen = \"x\"\nsteps = [\"a\"]\n", "none"),
-            ("[defaults.step_templates.blank]\nwhen = \"x\"\nsteps = [\"\"]\n", "blank"),
+            (
+                "[defaults.step_templates.empty]\nwhen = \"x\"\nsteps = []\n",
+                "empty",
+            ),
+            (
+                "[defaults.step_templates.none]\nwhen = \"x\"\nsteps = [\"a\"]\n",
+                "none",
+            ),
+            (
+                "[defaults.step_templates.blank]\nwhen = \"x\"\nsteps = [\"\"]\n",
+                "blank",
+            ),
             (
                 "[[tenant]]\nid = \"t\"\nworkspace = \"t\"\nroot = \"C:/tmp/t\"\n[tenant.step_templates.bad]\nwhen = \"x\"\nsteps = [{ title = \" \" }]\n",
                 "bad",
@@ -938,7 +1141,10 @@ root = "C:/tenant/app"
     #[test]
     fn unknown_keys_in_a_tenant_or_the_defaults_are_refused() {
         for (body, key) in [
-            (tenant_toml("agent_cmd = [\"claude\", \"--model\", \"haiku\"]"), "agent_cmd"),
+            (
+                tenant_toml("agent_cmd = [\"claude\", \"--model\", \"haiku\"]"),
+                "agent_cmd",
+            ),
             ("[defaults]\nmax_cook = 2\n".to_string(), "max_cook"),
         ] {
             let dir = tempfile::tempdir().unwrap();
@@ -949,26 +1155,40 @@ root = "C:/tenant/app"
     }
 
     fn tenant_toml(extra: &str) -> String {
-        format!("[[tenant]]\nid = \"nova\"\nworkspace = \"nova\"\nroot = \"C:/tmp/nova\"\n{extra}\n")
+        format!(
+            "[[tenant]]\nid = \"nova\"\nworkspace = \"nova\"\nroot = \"C:/tmp/nova\"\n{extra}\n"
+        )
     }
 
     #[test]
     fn subtasks_keys_parse() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), &tenant_toml("subtasks_cmd = [\"bash\", \"s.sh\"]\nsubtasks_every = \"10m\""));
+        write(
+            dir.path(),
+            &tenant_toml("subtasks_cmd = [\"bash\", \"s.sh\"]\nsubtasks_every = \"10m\""),
+        );
         let cfg = load(dir.path()).unwrap();
         let t = cfg.tenant("nova").unwrap();
-        assert_eq!(t.subtasks_cmd.as_deref(), Some(&["bash".to_string(), "s.sh".to_string()][..]));
+        assert_eq!(
+            t.subtasks_cmd.as_deref(),
+            Some(&["bash".to_string(), "s.sh".to_string()][..])
+        );
         assert_eq!(t.subtasks_every(), std::time::Duration::from_secs(600));
         write(dir.path(), &tenant_toml(""));
         let cfg = load(dir.path()).unwrap();
-        assert_eq!(cfg.tenant("nova").unwrap().subtasks_every(), std::time::Duration::from_secs(300));
+        assert_eq!(
+            cfg.tenant("nova").unwrap().subtasks_every(),
+            std::time::Duration::from_secs(300)
+        );
     }
 
     #[test]
     fn subtasks_every_below_a_minute_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), &tenant_toml("subtasks_cmd = [\"x\"]\nsubtasks_every = \"30s\""));
+        write(
+            dir.path(),
+            &tenant_toml("subtasks_cmd = [\"x\"]\nsubtasks_every = \"30s\""),
+        );
         let err = format!("{:#}", load(dir.path()).unwrap_err());
         assert!(err.contains("subtasks_every"), "{err}");
     }
@@ -985,7 +1205,10 @@ root = "C:/tenant/app"
     fn task_prefix_is_letters_and_digits() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), &tenant_toml("task_prefix = \"ACME\""));
-        assert_eq!(load(dir.path()).unwrap().tenants[0].task_prefix.as_deref(), Some("ACME"));
+        assert_eq!(
+            load(dir.path()).unwrap().tenants[0].task_prefix.as_deref(),
+            Some("ACME")
+        );
         write(dir.path(), &tenant_toml("task_prefix = \"ACME-\""));
         let err = format!("{:#}", load(dir.path()).unwrap_err());
         assert!(err.contains("task_prefix"), "{err}");

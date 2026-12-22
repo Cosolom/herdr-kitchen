@@ -13,7 +13,9 @@ pub fn short(s: &str) -> anyhow::Result<String> {
     let words: Vec<&str> = slug.split('-').filter(|w| !w.is_empty()).collect();
     let out = words.join("-");
     if words.is_empty() {
-        anyhow::bail!("--short {s:?} is empty after slugging: use 2-4 latin words, e.g. crowdsec-bans");
+        anyhow::bail!(
+            "--short {s:?} is empty after slugging: use 2-4 latin words, e.g. crowdsec-bans"
+        );
     }
     if words.len() > SHORT_WORDS {
         anyhow::bail!("--short {out:?} has {} words: use 2-4", words.len());
@@ -26,8 +28,14 @@ pub fn short(s: &str) -> anyhow::Result<String> {
 
 /// A tracker number: `[A-Za-z0-9_.-]+`.
 pub fn check_ref(r: &str) -> anyhow::Result<()> {
-    if r.is_empty() || !r.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) {
-        anyhow::bail!("invalid --ref {r:?}: use the tracker number as written (letters, digits, - _ .)");
+    if r.is_empty()
+        || !r
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+    {
+        anyhow::bail!(
+            "invalid --ref {r:?}: use the tracker number as written (letters, digits, - _ .)"
+        );
     }
     Ok(())
 }
@@ -39,7 +47,10 @@ pub fn compose(lead: &str, short: &str) -> String {
 
 /// Whether `query` names the cook `name`: the full name, or its lead alone.
 pub fn matches(name: &str, query: &str) -> bool {
-    name == query || name.strip_prefix(query).is_some_and(|rest| rest.starts_with(' '))
+    name == query
+        || name
+            .strip_prefix(query)
+            .is_some_and(|rest| rest.starts_with(' '))
 }
 
 #[cfg(test)]
@@ -67,13 +78,19 @@ mod tests {
 
     #[test]
     fn compose_joins_with_one_space() {
-        assert_eq!(compose("ACME-3609", "crowdsec-bans"), "ACME-3609 crowdsec-bans");
+        assert_eq!(
+            compose("ACME-3609", "crowdsec-bans"),
+            "ACME-3609 crowdsec-bans"
+        );
     }
 
     #[test]
     fn matches_full_name_or_ref() {
         assert!(matches("ACME-3609 crowdsec-bans", "ACME-3609"));
-        assert!(matches("ACME-3609 crowdsec-bans", "ACME-3609 crowdsec-bans"));
+        assert!(matches(
+            "ACME-3609 crowdsec-bans",
+            "ACME-3609 crowdsec-bans"
+        ));
         assert!(!matches("ACME-36091 x", "ACME-3609"));
         assert!(!matches("ACME-3609 crowdsec-bans", "crowdsec-bans"));
         // A cook named before v15 keeps its free-form name.

@@ -222,7 +222,8 @@ fn ts(t: DateTime<Utc>) -> String {
 }
 
 fn parse_ts(s: Option<String>) -> Option<DateTime<Utc>> {
-    s.and_then(|s| DateTime::parse_from_rfc3339(&s).ok()).map(|t| t.with_timezone(&Utc))
+    s.and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn verdict(s: Option<String>) -> Option<Verdict> {
@@ -274,9 +275,13 @@ fn state_row(r: &rusqlite::Row) -> rusqlite::Result<CheckState> {
         noted_at: parse_ts(r.get(13)?),
         report_qid: r.get(14)?,
         handed_at: parse_ts(r.get(15)?),
-        triage: r.get::<_, Option<String>>(16)?.and_then(|j| serde_json::from_str(&j).ok()),
+        triage: r
+            .get::<_, Option<String>>(16)?
+            .and_then(|j| serde_json::from_str(&j).ok()),
         told_at: parse_ts(r.get(17)?),
-        keys: r.get::<_, Option<String>>(18)?.and_then(|j| serde_json::from_str(&j).ok()),
+        keys: r
+            .get::<_, Option<String>>(18)?
+            .and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -336,7 +341,12 @@ impl super::Ledger {
     }
 
     /// Record the tenant's job file and its parse error (`None` when it parsed).
-    pub fn set_job_file(&self, tenant: &str, path: &str, error: Option<&str>) -> anyhow::Result<()> {
+    pub fn set_job_file(
+        &self,
+        tenant: &str,
+        path: &str,
+        error: Option<&str>,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT INTO job_files(tenant, path, error, checked_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(tenant) DO UPDATE SET path = excluded.path, error = excluded.error,
@@ -347,31 +357,47 @@ impl super::Ledger {
     }
 
     pub fn job_files(&self) -> anyhow::Result<Vec<JobFile>> {
-        let mut st = self.conn.prepare("SELECT tenant, path, error FROM job_files ORDER BY tenant")?;
-        collect(st.query_map([], |r| Ok(JobFile { tenant: r.get(0)?, path: r.get(1)?, error: r.get(2)? }))?)
+        let mut st = self
+            .conn
+            .prepare("SELECT tenant, path, error FROM job_files ORDER BY tenant")?;
+        collect(st.query_map([], |r| {
+            Ok(JobFile {
+                tenant: r.get(0)?,
+                path: r.get(1)?,
+                error: r.get(2)?,
+            })
+        })?)
     }
 
     /// Drop a tenant's job file row (the tenant left the config).
     pub fn drop_job_file(&self, tenant: &str) -> anyhow::Result<()> {
-        self.conn.execute("DELETE FROM job_files WHERE tenant = ?1", [tenant])?;
+        self.conn
+            .execute("DELETE FROM job_files WHERE tenant = ?1", [tenant])?;
         Ok(())
     }
 
     pub fn set_next_due(&self, tenant: &str, job: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE jobs SET next_due = ?3 WHERE tenant = ?1 AND id = ?2", params![tenant, job, ts(at)])?;
+        self.conn.execute(
+            "UPDATE jobs SET next_due = ?3 WHERE tenant = ?1 AND id = ?2",
+            params![tenant, job, ts(at)],
+        )?;
         Ok(())
     }
 
     /// Pause or resume; false when there is no such job.
     pub fn set_paused(&self, tenant: &str, job: &str, paused: bool) -> anyhow::Result<bool> {
-        Ok(self.conn.execute("UPDATE jobs SET paused = ?3 WHERE tenant = ?1 AND id = ?2", params![tenant, job, paused])?
-            > 0)
+        Ok(self.conn.execute(
+            "UPDATE jobs SET paused = ?3 WHERE tenant = ?1 AND id = ?2",
+            params![tenant, job, paused],
+        )? > 0)
     }
 
     /// Ask the bus to run a job now; false when there is no such job.
     pub fn request_run(&self, tenant: &str, job: &str) -> anyhow::Result<bool> {
-        Ok(self.conn.execute("UPDATE jobs SET run_requested = 1 WHERE tenant = ?1 AND id = ?2", params![tenant, job])?
-            > 0)
+        Ok(self.conn.execute(
+            "UPDATE jobs SET run_requested = 1 WHERE tenant = ?1 AND id = ?2",
+            params![tenant, job],
+        )? > 0)
     }
 
     /// Ask the bus to run a job now to check a fix: the run is a verification run. False
@@ -427,16 +453,29 @@ impl super::Ledger {
     #[cfg(test)]
     pub(crate) fn backdate_run_for_test(&self, run_id: i64, hours: i64) {
         let t = ts(Utc::now() - chrono::Duration::hours(hours));
-        self.conn.execute("UPDATE check_runs SET started_at = ?2 WHERE id = ?1", params![run_id, t]).unwrap();
+        self.conn
+            .execute(
+                "UPDATE check_runs SET started_at = ?2 WHERE id = ?1",
+                params![run_id, t],
+            )
+            .unwrap();
     }
 
     pub fn set_run_path(&self, run_id: i64, path: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE check_runs SET path = ?2 WHERE id = ?1", params![run_id, path])?;
+        self.conn.execute(
+            "UPDATE check_runs SET path = ?2 WHERE id = ?1",
+            params![run_id, path],
+        )?;
         Ok(())
     }
 
     /// Move a run to another phase; `reason` replaces the run's reason (why it waits).
-    pub fn set_run_phase(&self, run_id: i64, phase: Phase, reason: Option<&str>) -> anyhow::Result<()> {
+    pub fn set_run_phase(
+        &self,
+        run_id: i64,
+        phase: Phase,
+        reason: Option<&str>,
+    ) -> anyhow::Result<()> {
         self.conn.execute(
             "UPDATE check_runs SET phase = ?2, reason = ?3 WHERE id = ?1",
             params![run_id, phase.as_str(), reason],
@@ -445,18 +484,27 @@ impl super::Ledger {
     }
 
     pub fn set_run_agent(&self, run_id: i64, agent_id: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE check_runs SET agent_id = ?2 WHERE id = ?1", params![run_id, agent_id])?;
+        self.conn.execute(
+            "UPDATE check_runs SET agent_id = ?2 WHERE id = ?1",
+            params![run_id, agent_id],
+        )?;
         Ok(())
     }
 
     pub fn set_run_check(&self, run_id: i64, check: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE check_runs SET check_id = ?2 WHERE id = ?1", params![run_id, check])?;
+        self.conn.execute(
+            "UPDATE check_runs SET check_id = ?2 WHERE id = ?1",
+            params![run_id, check],
+        )?;
         Ok(())
     }
 
     /// A checkup's own verdict, kept while its cook works.
     pub fn set_script_verdict(&self, run_id: i64, v: Verdict) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE check_runs SET script_verdict = ?2 WHERE id = ?1", params![run_id, v.as_str()])?;
+        self.conn.execute(
+            "UPDATE check_runs SET script_verdict = ?2 WHERE id = ?1",
+            params![run_id, v.as_str()],
+        )?;
         Ok(())
     }
 
@@ -480,7 +528,11 @@ impl super::Ledger {
     pub fn run(&self, run_id: i64) -> anyhow::Result<Option<RunRow>> {
         Ok(self
             .conn
-            .query_row(&format!("SELECT {RUN_COLS} FROM check_runs WHERE id = ?1"), [run_id], run_row)
+            .query_row(
+                &format!("SELECT {RUN_COLS} FROM check_runs WHERE id = ?1"),
+                [run_id],
+                run_row,
+            )
             .optional()?)
     }
 
@@ -494,7 +546,9 @@ impl super::Ledger {
 
     /// Every run in a phase, oldest first.
     pub fn runs_in(&self, phase: Phase) -> anyhow::Result<Vec<RunRow>> {
-        let mut st = self.conn.prepare(&format!("SELECT {RUN_COLS} FROM check_runs WHERE phase = ?1 ORDER BY id"))?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {RUN_COLS} FROM check_runs WHERE phase = ?1 ORDER BY id"
+        ))?;
         collect(st.query_map([phase.as_str()], run_row)?)
     }
 
@@ -538,7 +592,12 @@ impl super::Ledger {
 
     // ----- check results and state -----
 
-    pub fn check_state(&self, tenant: &str, job: &str, check: &str) -> anyhow::Result<Option<CheckState>> {
+    pub fn check_state(
+        &self,
+        tenant: &str,
+        job: &str,
+        check: &str,
+    ) -> anyhow::Result<Option<CheckState>> {
         Ok(self
             .conn
             .query_row(
@@ -594,7 +653,9 @@ impl super::Ledger {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT {STATE_COLS} FROM check_state WHERE json_extract(triage, '$.qid') = ?1"),
+                &format!(
+                    "SELECT {STATE_COLS} FROM check_state WHERE json_extract(triage, '$.qid') = ?1"
+                ),
                 [qid],
                 state_row,
             )
@@ -604,8 +665,9 @@ impl super::Ledger {
     /// The checks whose sous report is question `qid` (see `kitchen jobs report`): one, or
     /// several of a job that one finding covers.
     pub fn report_states(&self, qid: i64) -> anyhow::Result<Vec<CheckState>> {
-        let mut st =
-            self.conn.prepare(&format!("SELECT {STATE_COLS} FROM check_state WHERE report_qid = ?1 ORDER BY check_id"))?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {STATE_COLS} FROM check_state WHERE report_qid = ?1 ORDER BY check_id"
+        ))?;
         collect(st.query_map([qid], state_row)?)
     }
 
@@ -651,8 +713,12 @@ impl super::Ledger {
         let mut st = self
             .conn
             .prepare("SELECT check_id, new_keys FROM check_results WHERE run_id = ?1 AND new_keys IS NOT NULL ORDER BY id")?;
-        let rows: Vec<(String, String)> = collect(st.query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?)))?)?;
-        Ok(rows.into_iter().map(|(c, k)| (c, serde_json::from_str(&k).unwrap_or_default())).collect())
+        let rows: Vec<(String, String)> =
+            collect(st.query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?)))?)?;
+        Ok(rows
+            .into_iter()
+            .map(|(c, k)| (c, serde_json::from_str(&k).unwrap_or_default()))
+            .collect())
     }
 
     /// A run's per-check results with the streak and the reaction fired.
@@ -734,7 +800,10 @@ impl super::Ledger {
 
     /// Rewrite an open question's text (a check joined its escalation).
     pub fn set_question_text(&self, id: i64, text: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE questions SET text = ?2 WHERE id = ?1", params![id, text])?;
+        self.conn.execute(
+            "UPDATE questions SET text = ?2 WHERE id = ?1",
+            params![id, text],
+        )?;
         Ok(())
     }
 
@@ -742,13 +811,22 @@ impl super::Ledger {
     pub fn check_key(&self, qid: i64) -> anyhow::Result<Option<String>> {
         Ok(self
             .conn
-            .query_row("SELECT check_key FROM questions WHERE id = ?1", [qid], |r| r.get(0))
+            .query_row(
+                "SELECT check_key FROM questions WHERE id = ?1",
+                [qid],
+                |r| r.get(0),
+            )
             .optional()?
             .flatten())
     }
 
     /// The latest result of a check, with its streak.
-    pub fn last_result(&self, tenant: &str, job: &str, check: &str) -> anyhow::Result<Option<(CheckResult, u32)>> {
+    pub fn last_result(
+        &self,
+        tenant: &str,
+        job: &str,
+        check: &str,
+    ) -> anyhow::Result<Option<(CheckResult, u32)>> {
         Ok(self
             .conn
             .query_row(
@@ -782,7 +860,10 @@ impl super::Ledger {
     }
 
     pub fn set_agent_job(&self, agent_id: i64, job: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE agents SET job = ?2 WHERE id = ?1", params![agent_id, job])?;
+        self.conn.execute(
+            "UPDATE agents SET job = ?2 WHERE id = ?1",
+            params![agent_id, job],
+        )?;
         Ok(())
     }
 }
@@ -806,7 +887,11 @@ mod tests {
     fn state(job: &str, check: &str, streak: u32) -> CheckState {
         CheckState {
             streak,
-            verdict: if streak > 0 { Verdict::Fail } else { Verdict::Pass },
+            verdict: if streak > 0 {
+                Verdict::Fail
+            } else {
+                Verdict::Pass
+            },
             ..CheckState::new("t", job, check)
         }
     }
@@ -825,7 +910,11 @@ mod tests {
     #[test]
     fn sync_jobs_adds_updates_and_drops() {
         let l = ledger();
-        l.sync_jobs("t", &[("a", "check", "every 15m"), ("b", "routine", "0 9 * * *")]).unwrap();
+        l.sync_jobs(
+            "t",
+            &[("a", "check", "every 15m"), ("b", "routine", "0 9 * * *")],
+        )
+        .unwrap();
         assert!(l.set_paused("t", "a", true).unwrap());
         assert!(!l.set_paused("t", "nope", true).unwrap());
         l.sync_jobs("t", &[("a", "checkup", "every 15m")]).unwrap();
@@ -856,17 +945,25 @@ mod tests {
         assert!(l.request_run("t", "a").unwrap());
         assert!(!l.request_run("t", "nope").unwrap());
         let due = Utc::now() + Duration::minutes(15);
-        let id = l.begin_run("t", "a", Purpose::Script, Phase::Script, Some(due), true).unwrap();
+        let id = l
+            .begin_run("t", "a", Purpose::Script, Phase::Script, Some(due), true)
+            .unwrap();
         let j = &l.jobs(Some("t")).unwrap()[0];
         assert!(!j.run_requested);
         assert_eq!(j.next_due, Some(due));
         let r = l.run(id).unwrap().unwrap();
-        assert_eq!((r.purpose, r.phase, r.verdict), (Purpose::Script, Phase::Script, None));
+        assert_eq!(
+            (r.purpose, r.phase, r.verdict),
+            (Purpose::Script, Phase::Script, None)
+        );
         l.set_run_path(id, "/r/.kitchen/runs/a/x").unwrap();
         l.set_script_verdict(id, Verdict::Fail).unwrap();
         l.finish_run(id, Verdict::Fail, Some("disk")).unwrap();
         let r = l.run(id).unwrap().unwrap();
-        assert_eq!((r.phase, r.verdict, r.script_verdict), (Phase::Done, Some(Verdict::Fail), Some(Verdict::Fail)));
+        assert_eq!(
+            (r.phase, r.verdict, r.script_verdict),
+            (Phase::Done, Some(Verdict::Fail), Some(Verdict::Fail))
+        );
         assert_eq!(r.path.as_deref(), Some("/r/.kitchen/runs/a/x"));
         assert!(r.ended_at.is_some());
         let j = &l.jobs(Some("t")).unwrap()[0];
@@ -880,39 +977,60 @@ mod tests {
         let l = ledger();
         l.sync_jobs("t", &[("a", "routine", "every 15m")]).unwrap();
         for phase in [Phase::Queued, Phase::Script, Phase::Agent] {
-            let id = l.begin_run("t", "a", Purpose::Agent, phase, None, false).unwrap();
+            let id = l
+                .begin_run("t", "a", Purpose::Agent, phase, None, false)
+                .unwrap();
             assert!(l.job_busy("t", "a").unwrap(), "{phase:?}");
             assert_eq!(l.runs_in(phase).unwrap().len(), 1);
             l.finish_run(id, Verdict::Pass, None).unwrap();
             assert!(!l.job_busy("t", "a").unwrap());
         }
-        l.begin_run("t", "a", Purpose::Agent, Phase::Skipped, None, false).unwrap();
+        l.begin_run("t", "a", Purpose::Agent, Phase::Skipped, None, false)
+            .unwrap();
         assert!(!l.job_busy("t", "a").unwrap());
     }
 
     #[test]
     fn run_phase_agent_and_check() {
         let l = ledger();
-        let id = l.begin_run("t", "a", Purpose::Investigate, Phase::Queued, None, false).unwrap();
+        let id = l
+            .begin_run("t", "a", Purpose::Investigate, Phase::Queued, None, false)
+            .unwrap();
         l.set_run_check(id, "disk").unwrap();
-        l.set_run_phase(id, Phase::Queued, Some("no free slot")).unwrap();
-        assert_eq!(l.run(id).unwrap().unwrap().reason.as_deref(), Some("no free slot"));
+        l.set_run_phase(id, Phase::Queued, Some("no free slot"))
+            .unwrap();
+        assert_eq!(
+            l.run(id).unwrap().unwrap().reason.as_deref(),
+            Some("no free slot")
+        );
         l.set_run_phase(id, Phase::Agent, None).unwrap();
         l.set_run_agent(id, 42).unwrap();
         let r = l.run(id).unwrap().unwrap();
-        assert_eq!((r.phase, r.agent_id, r.check.as_deref()), (Phase::Agent, Some(42), Some("disk")));
+        assert_eq!(
+            (r.phase, r.agent_id, r.check.as_deref()),
+            (Phase::Agent, Some(42), Some("disk"))
+        );
     }
 
     #[test]
     fn interrupted_script_runs_fail_on_restart() {
         let l = ledger();
-        let script = l.begin_run("t", "a", Purpose::Script, Phase::Script, None, false).unwrap();
-        let agent = l.begin_run("t", "b", Purpose::Agent, Phase::Agent, None, false).unwrap();
-        let queued = l.begin_run("t", "c", Purpose::Agent, Phase::Queued, None, false).unwrap();
+        let script = l
+            .begin_run("t", "a", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
+        let agent = l
+            .begin_run("t", "b", Purpose::Agent, Phase::Agent, None, false)
+            .unwrap();
+        let queued = l
+            .begin_run("t", "c", Purpose::Agent, Phase::Queued, None, false)
+            .unwrap();
         let failed = l.fail_interrupted_runs("bus restarted").unwrap();
         assert_eq!(failed.iter().map(|r| r.id).collect::<Vec<_>>(), [script]);
         let r = l.run(script).unwrap().unwrap();
-        assert_eq!((r.phase, r.verdict, r.reason.as_deref()), (Phase::Done, Some(Verdict::Unknown), Some("bus restarted")));
+        assert_eq!(
+            (r.phase, r.verdict, r.reason.as_deref()),
+            (Phase::Done, Some(Verdict::Unknown), Some("bus restarted"))
+        );
         assert_eq!(l.run(agent).unwrap().unwrap().phase, Phase::Agent);
         assert_eq!(l.run(queued).unwrap().unwrap().phase, Phase::Queued);
     }
@@ -939,7 +1057,13 @@ mod tests {
         let l = ledger();
         l.put_check_state(&state("a", "disk", 3)).unwrap();
         assert!(l.ack_check("t", "a", "disk").unwrap());
-        assert!(l.check_state("t", "a", "disk").unwrap().unwrap().acked_at.is_some());
+        assert!(
+            l.check_state("t", "a", "disk")
+                .unwrap()
+                .unwrap()
+                .acked_at
+                .is_some()
+        );
         assert!(!l.ack_check("t", "a", "cpu").unwrap());
         assert!(!l.ack_check("t", "b", "disk").unwrap());
     }
@@ -947,11 +1071,26 @@ mod tests {
     #[test]
     fn ack_covers_the_checks_sharing_its_escalation() {
         let l = ledger();
-        for (c, q) in [("CWT", Some(7)), ("HTB", Some(7)), ("MTB", Some(8)), ("SLZ", None)] {
-            l.put_check_state(&CheckState { question_id: q, ..state("a", c, 1) }).unwrap();
+        for (c, q) in [
+            ("CWT", Some(7)),
+            ("HTB", Some(7)),
+            ("MTB", Some(8)),
+            ("SLZ", None),
+        ] {
+            l.put_check_state(&CheckState {
+                question_id: q,
+                ..state("a", c, 1)
+            })
+            .unwrap();
         }
         assert!(l.ack_check("t", "a", "CWT").unwrap());
-        let acked = |c: &str| l.check_state("t", "a", c).unwrap().unwrap().acked_at.is_some();
+        let acked = |c: &str| {
+            l.check_state("t", "a", c)
+                .unwrap()
+                .unwrap()
+                .acked_at
+                .is_some()
+        };
         assert!(acked("CWT") && acked("HTB"));
         assert!(!acked("MTB") && !acked("SLZ"));
         l.ack_check("t", "a", "SLZ").unwrap();
@@ -962,7 +1101,10 @@ mod tests {
     fn keys_round_trip() {
         let l = ledger();
         for keys in [None, Some(vec![]), Some(vec!["a".to_string()])] {
-            let s = CheckState { keys: keys.clone(), ..state("a", "disk", 1) };
+            let s = CheckState {
+                keys: keys.clone(),
+                ..state("a", "disk", 1)
+            };
             l.put_check_state(&s).unwrap();
             assert_eq!(l.check_state("t", "a", "disk").unwrap().unwrap().keys, keys);
         }
@@ -971,37 +1113,91 @@ mod tests {
     #[test]
     fn triage_keys_round_trip() {
         let l = ledger();
-        let t = Triage { run: 1, since: Utc::now(), to: "sous".into(), qid: None, decision: None, keys: Some(vec!["B".into()]) };
-        l.put_check_state(&CheckState { triage: Some(t.clone()), ..state("a", "disk", 0) }).unwrap();
-        assert_eq!(l.check_state("t", "a", "disk").unwrap().unwrap().triage, Some(t));
+        let t = Triage {
+            run: 1,
+            since: Utc::now(),
+            to: "sous".into(),
+            qid: None,
+            decision: None,
+            keys: Some(vec!["B".into()]),
+        };
+        l.put_check_state(&CheckState {
+            triage: Some(t.clone()),
+            ..state("a", "disk", 0)
+        })
+        .unwrap();
+        assert_eq!(
+            l.check_state("t", "a", "disk").unwrap().unwrap().triage,
+            Some(t)
+        );
         // A triage stored before v14 has no keys.
-        let old: Triage = serde_json::from_str(r#"{"run":1,"since":"2026-12-05T10:00:00Z","to":"cook"}"#).unwrap();
+        let old: Triage =
+            serde_json::from_str(r#"{"run":1,"since":"2026-12-05T10:00:00Z","to":"cook"}"#)
+                .unwrap();
         assert_eq!(old.keys, None);
     }
 
     #[test]
     fn new_keys_recorded_with_a_result() {
         let l = ledger();
-        let run = l.begin_run("t", "a", Purpose::Script, Phase::Script, None, false).unwrap();
-        let r = CheckResult { check: "disk".into(), verdict: Verdict::Fail, message: "x".into(), accepted: false, keys: None };
-        l.record_result(run, "t", "a", &r, 1, Some("escalate"), Some(&["B".to_string()])).unwrap();
-        let r2 = CheckResult { check: "cpu".into(), ..r };
+        let run = l
+            .begin_run("t", "a", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
+        let r = CheckResult {
+            check: "disk".into(),
+            verdict: Verdict::Fail,
+            message: "x".into(),
+            accepted: false,
+            keys: None,
+        };
+        l.record_result(
+            run,
+            "t",
+            "a",
+            &r,
+            1,
+            Some("escalate"),
+            Some(&["B".to_string()]),
+        )
+        .unwrap();
+        let r2 = CheckResult {
+            check: "cpu".into(),
+            ..r
+        };
         l.record_result(run, "t", "a", &r2, 1, None, None).unwrap();
-        assert_eq!(l.new_keys(run).unwrap(), vec![("disk".to_string(), vec!["B".to_string()])]);
+        assert_eq!(
+            l.new_keys(run).unwrap(),
+            vec![("disk".to_string(), vec!["B".to_string()])]
+        );
     }
 
     #[test]
     fn results_round_trip_and_find_checks() {
         let l = ledger();
-        let run = l.begin_run("t", "a", Purpose::Script, Phase::Script, None, false).unwrap();
-        let r = CheckResult { check: "disk".into(), verdict: Verdict::Fail, message: "93%".into(), accepted: false, keys: None };
-        l.record_result(run, "t", "a", &r, 2, Some("escalate"), None).unwrap();
-        assert_eq!(l.results(run).unwrap(), vec![(r, 2, Some("escalate".to_string()))]);
+        let run = l
+            .begin_run("t", "a", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
+        let r = CheckResult {
+            check: "disk".into(),
+            verdict: Verdict::Fail,
+            message: "93%".into(),
+            accepted: false,
+            keys: None,
+        };
+        l.record_result(run, "t", "a", &r, 2, Some("escalate"), None)
+            .unwrap();
+        assert_eq!(
+            l.results(run).unwrap(),
+            vec![(r, 2, Some("escalate".to_string()))]
+        );
         l.put_check_state(&state("a", "disk", 2)).unwrap();
         l.put_check_state(&state("b", "disk", 0)).unwrap();
         l.put_check_state(&state("b", "cpu", 0)).unwrap();
         assert_eq!(l.find_checks("t", "disk").unwrap().len(), 2);
-        assert_eq!(l.find_checks("t", "cpu").unwrap(), vec![("b".to_string(), "cpu".to_string())]);
+        assert_eq!(
+            l.find_checks("t", "cpu").unwrap(),
+            vec![("b".to_string(), "cpu".to_string())]
+        );
     }
 
     #[test]
@@ -1020,27 +1216,44 @@ mod tests {
             })
             .unwrap();
         let opts = ["Ask sous t to handle it".to_string(), "Ack".to_string()];
-        let q1 = l.open_check_question("t", s, "t/a/disk", "disk FAIL", &opts).unwrap();
+        let q1 = l
+            .open_check_question("t", s, "t/a/disk", "disk FAIL", &opts)
+            .unwrap();
         assert_ne!(q1, dialog);
-        assert_eq!(l.open_check_question("t", s, "t/a/disk", "disk FAIL again", &opts).unwrap(), q1);
-        let q2 = l.open_check_question("t", s, "t/a/cpu", "cpu FAIL", &opts).unwrap();
+        assert_eq!(
+            l.open_check_question("t", s, "t/a/disk", "disk FAIL again", &opts)
+                .unwrap(),
+            q1
+        );
+        let q2 = l
+            .open_check_question("t", s, "t/a/cpu", "cpu FAIL", &opts)
+            .unwrap();
         assert!(q2 != q1 && q2 != dialog);
         let q = l.question(q1).unwrap().unwrap();
-        assert_eq!((q.kind, q.owner.as_str(), q.options.len()), (QKind::Check, "human", 2));
+        assert_eq!(
+            (q.kind, q.owner.as_str(), q.options.len()),
+            (QKind::Check, "human", 2)
+        );
         assert_eq!(l.question(dialog).unwrap().unwrap().status, QStatus::Open);
         assert_eq!(l.open_questions().unwrap().len(), 3);
         // the dialog's own insert-or-get still finds the dialog
         assert!(l.has_open_question(s).unwrap());
         l.close_question(q1, "recovered").unwrap();
         assert_eq!(l.question(q1).unwrap().unwrap().status, QStatus::Closed);
-        assert_ne!(l.open_check_question("t", s, "t/a/disk", "disk FAIL", &opts).unwrap(), q1);
+        assert_ne!(
+            l.open_check_question("t", s, "t/a/disk", "disk FAIL", &opts)
+                .unwrap(),
+            q1
+        );
     }
 
     #[test]
     fn answered_check_question_is_not_revived() {
         let l = ledger();
         let s = sous(&l);
-        let q = l.open_check_question("t", s, "t/a/disk", "disk FAIL", &["x".to_string()]).unwrap();
+        let q = l
+            .open_check_question("t", s, "t/a/disk", "disk FAIL", &["x".to_string()])
+            .unwrap();
         l.mark_answered(q, "ack").unwrap();
         l.backdate_answer_for_test(q, 600);
         assert_eq!(l.revive_stale_answers(s, 60).unwrap(), 0);
@@ -1051,12 +1264,14 @@ mod tests {
     #[test]
     fn file_error_without_jobs() {
         let l = ledger();
-        l.set_job_file("t", "/r/.kitchen/checks.toml", Some("line 3: expected `]`")).unwrap();
+        l.set_job_file("t", "/r/.kitchen/checks.toml", Some("line 3: expected `]`"))
+            .unwrap();
         let f = l.job_files().unwrap();
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].error.as_deref(), Some("line 3: expected `]`"));
         assert!(l.jobs(Some("t")).unwrap().is_empty());
-        l.set_job_file("t", "/r/.kitchen/checks.toml", None).unwrap();
+        l.set_job_file("t", "/r/.kitchen/checks.toml", None)
+            .unwrap();
         assert_eq!(l.job_files().unwrap()[0].error, None);
     }
 
@@ -1081,16 +1296,36 @@ mod tests {
     fn state_round_trips_the_triage() {
         let l = ledger();
         let at = parse_ts(Some("2026-12-02T09:00:00+00:00".into())).unwrap();
-        let waiting = Triage { run: 182, since: at, to: "cook".into(), qid: None, decision: None, keys: None };
-        let s = CheckState { verdict: Verdict::Warn, triage: Some(waiting.clone()), ..CheckState::new("t", "a", "disk") };
+        let waiting = Triage {
+            run: 182,
+            since: at,
+            to: "cook".into(),
+            qid: None,
+            decision: None,
+            keys: None,
+        };
+        let s = CheckState {
+            verdict: Verdict::Warn,
+            triage: Some(waiting.clone()),
+            ..CheckState::new("t", "a", "disk")
+        };
         l.put_check_state(&s).unwrap();
         assert_eq!(l.check_state("t", "a", "disk").unwrap().unwrap(), s);
         let decided = Triage {
             qid: Some(6),
-            decision: Some(TriageDecision { ok: true, by: "cook #15".into(), why: "stage noise".into(), at, applied: false }),
+            decision: Some(TriageDecision {
+                ok: true,
+                by: "cook #15".into(),
+                why: "stage noise".into(),
+                at,
+                applied: false,
+            }),
             ..waiting
         };
-        let s = CheckState { triage: Some(decided), ..s };
+        let s = CheckState {
+            triage: Some(decided),
+            ..s
+        };
         l.put_check_state(&s).unwrap();
         assert_eq!(l.check_state("t", "a", "disk").unwrap().unwrap(), s);
         assert_eq!(l.triage_state(6).unwrap(), Some(s));
@@ -1103,6 +1338,9 @@ mod tests {
         let id = sous(&l);
         assert_eq!(l.agent(id).unwrap().unwrap().job, None);
         l.set_agent_job(id, "daily-wrap").unwrap();
-        assert_eq!(l.agent(id).unwrap().unwrap().job.as_deref(), Some("daily-wrap"));
+        assert_eq!(
+            l.agent(id).unwrap().unwrap().job.as_deref(),
+            Some("daily-wrap")
+        );
     }
 }

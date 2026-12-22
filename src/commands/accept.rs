@@ -9,16 +9,25 @@ use crate::ledger::{Accept, Role};
 pub fn accept(ctx: &Ctx, task: &str, tenant: Option<&str>) -> anyhow::Result<String> {
     let tenant = match ctx.caller()? {
         Some(a) if a.role == Role::Sous => {
-            let own = a.tenant.clone().ok_or_else(|| anyhow::anyhow!("the sous has no tenant"))?;
+            let own = a
+                .tenant
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("the sous has no tenant"))?;
             if tenant.is_some_and(|t| t != own) {
                 anyhow::bail!("a sous accepts only its own tenant's tasks");
             }
             own
         }
         // The human (a shell) or the chef names the tenant.
-        None => tenant.ok_or_else(|| anyhow::anyhow!("name the tenant: --tenant T"))?.to_string(),
-        Some(a) if a.role == Role::Chef => tenant.ok_or_else(|| anyhow::anyhow!("name the tenant: --tenant T"))?.to_string(),
-        Some(_) => anyhow::bail!("only the tenant's sous accepts a cook's task (run it from the sous pane)"),
+        None => tenant
+            .ok_or_else(|| anyhow::anyhow!("name the tenant: --tenant T"))?
+            .to_string(),
+        Some(a) if a.role == Role::Chef => tenant
+            .ok_or_else(|| anyhow::anyhow!("name the tenant: --tenant T"))?
+            .to_string(),
+        Some(_) => anyhow::bail!(
+            "only the tenant's sous accepts a cook's task (run it from the sous pane)"
+        ),
     };
     ctx.cfg.tenant(&tenant)?;
     // A cook still at work (its summary, more work) is not finished yet.
@@ -30,7 +39,10 @@ pub fn accept(ctx: &Ctx, task: &str, tenant: Option<&str>) -> anyhow::Result<Str
     {
         return Err(exit(
             1,
-            format!("{} is at work on {task}; accept once it rests and its summary is in", cook.name),
+            format!(
+                "{} is at work on {task}; accept once it rests and its summary is in",
+                cook.name
+            ),
         ));
     }
     match ctx.ledger.accept_task(&tenant, task)? {
@@ -39,12 +51,16 @@ pub fn accept(ctx: &Ctx, task: &str, tenant: Option<&str>) -> anyhow::Result<Str
                 "task_accepted",
                 &serde_json::json!({"tenant": tenant, "task": task, "agent": agent_id}),
             )?;
-            Ok(format!("accepted {task}: the board shows it done; keep the cook for a follow-up or close its tab"))
+            Ok(format!(
+                "accepted {task}: the board shows it done; keep the cook for a follow-up or close its tab"
+            ))
         }
         Accept::NoTask => Err(exit(1, format!("no task {task} in {tenant}"))),
         Accept::NotDone(status) => Err(exit(
             1,
-            format!("{task} is {status}, not done: only a task its cook finished with `kitchen done` is accepted"),
+            format!(
+                "{task} is {status}, not done: only a task its cook finished with `kitchen done` is accepted"
+            ),
         )),
     }
 }
@@ -77,9 +93,20 @@ mod tests {
     fn a_cook_or_another_tenant_cannot_accept() {
         let k = Kit::new();
         done_cook(&k);
-        assert!(accept(&k.ctx(Some("p1")), "T-1", None).is_err(), "not the cook itself");
-        assert!(accept(&k.ctx(Some("ps")), "T-1", Some("u")).is_err(), "own tenant only");
-        assert!(accept(&k.ctx(None), "T-1", None).unwrap_err().to_string().contains("--tenant"));
+        assert!(
+            accept(&k.ctx(Some("p1")), "T-1", None).is_err(),
+            "not the cook itself"
+        );
+        assert!(
+            accept(&k.ctx(Some("ps")), "T-1", Some("u")).is_err(),
+            "own tenant only"
+        );
+        assert!(
+            accept(&k.ctx(None), "T-1", None)
+                .unwrap_err()
+                .to_string()
+                .contains("--tenant")
+        );
         accept(&k.ctx(None), "T-1", Some("t")).unwrap();
     }
 
@@ -91,7 +118,10 @@ mod tests {
         let e = accept(&k.ctx(Some("ps")), "T-1", None).unwrap_err();
         assert!(e.to_string().contains("at work"), "{e}");
         k.ledger.set_state(c, "idle").unwrap();
-        assert_eq!(exit_code(&accept(&k.ctx(Some("ps")), "T-9", None).unwrap_err()), Some(1));
+        assert_eq!(
+            exit_code(&accept(&k.ctx(Some("ps")), "T-9", None).unwrap_err()),
+            Some(1)
+        );
         let c2 = k.agent(Role::Cook, "p2");
         k.ledger.create_task("t", "T-2", "two", c2).unwrap();
         let e = accept(&k.ctx(Some("ps")), "T-2", None).unwrap_err();

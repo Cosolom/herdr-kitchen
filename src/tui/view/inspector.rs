@@ -12,7 +12,10 @@ use crate::inspector::envelope::Verdict;
 use crate::tui::app::{App, Hits, Target};
 use crate::tui::inspector::{self as iv, InspRow};
 use crate::tui::model::Model;
-use crate::tui::theme::{self, AMBER, BORDER, DIM, GREEN, HOLD_BG, HOLD_BORDER, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit};
+use crate::tui::theme::{
+    self, AMBER, BORDER, DIM, GREEN, HOLD_BG, HOLD_BORDER, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT,
+    fit,
+};
 
 /// Below this width the detail moves under the table and tenants become one line.
 pub const NARROW: u16 = 100;
@@ -37,16 +40,27 @@ fn verdict_text(v: Option<Verdict>) -> String {
 /// `7·0·1·0` (✓ ▲ ✕ ?, as the list header says), `—` for a tenant without checks.
 fn counts(t: &iv::InspTenant) -> String {
     let c = t.counts;
-    if t.worst.is_none() { "—".into() } else { format!("{}·{}·{}·{}", c[0], c[1], c[2], c[3]) }
+    if t.worst.is_none() {
+        "—".into()
+    } else {
+        format!("{}·{}·{}·{}", c[0], c[1], c[2], c[3])
+    }
 }
 
 /// The cream bar a selected tenant or row gets on the left (the canvas's left border).
 fn bar(on: bool) -> Span<'static> {
-    if on { Span::styled("▌", fg(SOUS)) } else { Span::raw(" ") }
+    if on {
+        Span::styled("▌", fg(SOUS))
+    } else {
+        Span::raw(" ")
+    }
 }
 
 fn width(spans: &[Span]) -> usize {
-    spans.iter().map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref())).sum()
+    spans
+        .iter()
+        .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+        .sum()
 }
 
 fn select(spans: &mut [Span<'static>]) {
@@ -64,7 +78,8 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let rows = app.insp_rows(m);
     let area = match m.insp.holds.all() {
         Some(at) => {
-            let [banner, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+            let [banner, rest] =
+                Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
             draw_all_held(f, banner, m, at, hits);
             rest
         }
@@ -73,25 +88,35 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     if app.toggles.insp_tree {
         // The tree of all tenants: no sidebar, no strip (spec 2026-12-04-kitchen-inspector-tree).
         if area.width < NARROW {
-            let [table, detail] = Layout::vertical([Constraint::Percentage(50), Constraint::Min(4)]).areas(area);
+            let [table, detail] =
+                Layout::vertical([Constraint::Percentage(50), Constraint::Min(4)]).areas(area);
             draw_table(f, table, app, m, &rows, hits);
             draw_detail(f, detail, app, m, &rows, hits);
         } else {
             let side = (area.width * 32 / 100).max(34);
-            let [table, detail] = Layout::horizontal([Constraint::Min(30), Constraint::Length(side)]).areas(area);
+            let [table, detail] =
+                Layout::horizontal([Constraint::Min(30), Constraint::Length(side)]).areas(area);
             draw_table(f, table, app, m, &rows, hits);
             draw_detail(f, detail, app, m, &rows, hits);
         }
     } else if area.width < NARROW {
-        let [strip, table, detail] =
-            Layout::vertical([Constraint::Length(1), Constraint::Percentage(50), Constraint::Min(4)]).areas(area);
+        let [strip, table, detail] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Percentage(50),
+            Constraint::Min(4),
+        ])
+        .areas(area);
         draw_strip(f, strip, app, m, &tenants, hits);
         draw_table(f, table, app, m, &rows, hits);
         draw_detail(f, detail, app, m, &rows, hits);
     } else {
         let side = (area.width * 32 / 100).max(34);
-        let [left, table, detail] =
-            Layout::horizontal([Constraint::Length(28), Constraint::Min(30), Constraint::Length(side)]).areas(area);
+        let [left, table, detail] = Layout::horizontal([
+            Constraint::Length(28),
+            Constraint::Min(30),
+            Constraint::Length(side),
+        ])
+        .areas(area);
         draw_tenants(f, left, app, m, &tenants, hits);
         draw_table(f, table, app, m, &rows, hits);
         draw_detail(f, detail, app, m, &rows, hits);
@@ -116,8 +141,15 @@ impl Btn {
 /// `Inspector`, 2026-12-05): ` label key ` between `│`s; amber on the hold color when it
 /// resumes.
 pub(super) fn button(label: &str, key: &str, held: bool) -> Btn {
-    let st = if held { St::default().bg(HOLD_BG) } else { St::default() };
-    let mut inner = vec![Span::styled(" ", st), Span::styled(label.to_string(), st.fg(if held { AMBER } else { TEXT }))];
+    let st = if held {
+        St::default().bg(HOLD_BG)
+    } else {
+        St::default()
+    };
+    let mut inner = vec![
+        Span::styled(" ", st),
+        Span::styled(label.to_string(), st.fg(if held { AMBER } else { TEXT })),
+    ];
     if !key.is_empty() {
         inner.push(Span::styled(format!(" {key}"), st.fg(DIM)));
     }
@@ -127,7 +159,12 @@ pub(super) fn button(label: &str, key: &str, held: bool) -> Btn {
 
 /// The three rows (top frame, labels, bottom frame) of `buttons` placed one space apart from
 /// column `x` of the screen, the top row at `y`; each button is a hit target all three rows tall.
-fn button_rows(buttons: Vec<(Btn, Target)>, x: u16, y: u16, hits: &mut Hits) -> [Vec<Span<'static>>; 3] {
+fn button_rows(
+    buttons: Vec<(Btn, Target)>,
+    x: u16,
+    y: u16,
+    hits: &mut Hits,
+) -> [Vec<Span<'static>>; 3] {
     let mut rows: [Vec<Span<'static>>; 3] = Default::default();
     let mut x = x;
     for (i, (b, target)) in buttons.into_iter().enumerate() {
@@ -139,7 +176,15 @@ fn button_rows(buttons: Vec<(Btn, Target)>, x: u16, y: u16, hits: &mut Hits) -> 
         }
         let w = b.width();
         let line = fg(if b.held { HOLD_BORDER } else { BORDER });
-        hits.add(Rect { x, y, width: w as u16, height: 3 }, target);
+        hits.add(
+            Rect {
+                x,
+                y,
+                width: w as u16,
+                height: 3,
+            },
+            target,
+        );
         rows[0].push(Span::styled(format!("╭{}╮", "─".repeat(w - 2)), line));
         rows[1].push(Span::styled("│", line));
         rows[1].extend(b.inner);
@@ -152,7 +197,11 @@ fn button_rows(buttons: Vec<(Btn, Target)>, x: u16, y: u16, hits: &mut Hits) -> 
 
 /// The buttons' width, one space apart.
 fn buttons_width(buttons: &[(Btn, Target)]) -> usize {
-    buttons.iter().map(|(b, _)| b.width() + 1).sum::<usize>().saturating_sub(1)
+    buttons
+        .iter()
+        .map(|(b, _)| b.width() + 1)
+        .sum::<usize>()
+        .saturating_sub(1)
 }
 
 /// Three lines: `left`, cut to fit, on the middle one, and `buttons` flush right (one column
@@ -194,7 +243,12 @@ fn with_buttons(
 }
 
 /// Three lines of `buttons` from the left of `area` (after one space); `y` is the top row.
-pub(super) fn buttons_left(buttons: Vec<(Btn, Target)>, area: Rect, y: u16, hits: &mut Hits) -> Vec<Line<'static>> {
+pub(super) fn buttons_left(
+    buttons: Vec<(Btn, Target)>,
+    area: Rect,
+    y: u16,
+    hits: &mut Hits,
+) -> Vec<Line<'static>> {
     // Buttons that do not fit the width wrap to another three-row line (a check row has four).
     let room = (area.width as usize).saturating_sub(2);
     let mut groups: Vec<Vec<(Btn, Target)>> = vec![Vec::new()];
@@ -210,19 +264,39 @@ pub(super) fn buttons_left(buttons: Vec<(Btn, Target)>, area: Rect, y: u16, hits
     let mut out = Vec::new();
     for (i, g) in groups.into_iter().enumerate() {
         let rows = button_rows(g, area.x + 1, y + 3 * i as u16, hits);
-        out.extend(rows.into_iter().map(|r| Line::from(std::iter::once(Span::raw(" ")).chain(r).collect::<Vec<_>>())));
+        out.extend(
+            rows.into_iter()
+                .map(|r| Line::from(std::iter::once(Span::raw(" ")).chain(r).collect::<Vec<_>>())),
+        );
     }
     out
 }
 
 /// All checks paused: one amber line above the inspector with its resume button, kept one row
 /// tall (` ▶ resume all ` on the line's own fill, no frame).
-fn draw_all_held(f: &mut Frame, area: Rect, m: &Model, at: chrono::DateTime<chrono::Utc>, hits: &mut Hits) {
+fn draw_all_held(
+    f: &mut Frame,
+    area: Rect,
+    m: &Model,
+    at: chrono::DateTime<chrono::Utc>,
+    hits: &mut Hits,
+) {
     let label = " ▶ resume all ";
     let lw = width(&[Span::raw(label)]);
     let room = (area.width as usize).saturating_sub(lw + 1);
-    let left = format!(" ‖ all checks paused at {} · no script runs, no reaction fires · cooks at work finish", iv::clock(at, m.now));
-    hits.add(Rect { x: area.x + room as u16, y: area.y, width: lw as u16, height: 1 }, Target::InspPauseAll);
+    let left = format!(
+        " ‖ all checks paused at {} · no script runs, no reaction fires · cooks at work finish",
+        iv::clock(at, m.now)
+    );
+    hits.add(
+        Rect {
+            x: area.x + room as u16,
+            y: area.y,
+            width: lw as u16,
+            height: 1,
+        },
+        Target::InspPauseAll,
+    );
     let line = Line::from(vec![
         Span::styled(fit(&left, room), fg(AMBER).add_modifier(Modifier::BOLD)),
         Span::styled(label, fg(AMBER)),
@@ -237,7 +311,10 @@ fn tenant_spans(m: &Model, t: &iv::InspTenant, id_w: usize) -> Vec<Span<'static>
     } else {
         // No checks is nothing wrong: a green ✓ beside `—` (canvas).
         let v = t.worst.unwrap_or(Verdict::Pass);
-        vec![Span::styled(format!("{} ", v.glyph()), fg(verdict_color(Some(v))))]
+        vec![Span::styled(
+            format!("{} ", v.glyph()),
+            fg(verdict_color(Some(v))),
+        )]
     };
     spans.extend(theme::chip(m.badges.get(&t.id)));
     spans.push(Span::styled(fit(&t.id, id_w), fg(SOUS)));
@@ -248,20 +325,39 @@ fn tenant_spans(m: &Model, t: &iv::InspTenant, id_w: usize) -> Vec<Span<'static>
     spans
 }
 
-fn draw_tenants(f: &mut Frame, area: Rect, app: &App, m: &Model, tenants: &[iv::InspTenant], hits: &mut Hits) {
+fn draw_tenants(
+    f: &mut Frame,
+    area: Rect,
+    app: &App,
+    m: &Model,
+    tenants: &[iv::InspTenant],
+    hits: &mut Hits,
+) {
     // The bar and one cell of padding on the left, one cell before the border (canvas).
     let mut lines = vec![Line::styled("  TENANT · ✓ ▲ ✕ ?", fg(DIM))];
     let inner = area.width.saturating_sub(2) as usize;
     // A blank line after the header and between tenants (the canvas's 34px rows) when they
     // all fit that way; else one tenant per line.
-    let step: u16 = if 2 * tenants.len() < area.height as usize { 2 } else { 1 };
+    let step: u16 = if 2 * tenants.len() < area.height as usize {
+        2
+    } else {
+        1
+    };
     for (i, t) in tenants.iter().enumerate() {
         let y = area.y + step + step * i as u16;
         if y >= area.y + area.height {
             break;
         }
         // The blank line above a row clicks it too.
-        hits.add(Rect { x: area.x, y: y + 1 - step, width: area.width, height: step }, Target::InspTenant(t.id.clone()));
+        hits.add(
+            Rect {
+                x: area.x,
+                y: y + 1 - step,
+                width: area.width,
+                height: step,
+            },
+            Target::InspTenant(t.id.clone()),
+        );
         if step == 2 {
             lines.push(Line::raw(""));
         }
@@ -276,18 +372,36 @@ fn draw_tenants(f: &mut Frame, area: Rect, app: &App, m: &Model, tenants: &[iv::
         }
         lines.push(Line::from(spans));
     }
-    let block = Block::default().borders(Borders::RIGHT).border_style(fg(BORDER)).style(St::default().bg(SIDE_BG));
+    let block = Block::default()
+        .borders(Borders::RIGHT)
+        .border_style(fg(BORDER))
+        .style(St::default().bg(SIDE_BG));
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn draw_strip(f: &mut Frame, area: Rect, app: &App, m: &Model, tenants: &[iv::InspTenant], hits: &mut Hits) {
+fn draw_strip(
+    f: &mut Frame,
+    area: Rect,
+    app: &App,
+    m: &Model,
+    tenants: &[iv::InspTenant],
+    hits: &mut Hits,
+) {
     let mut spans: Vec<Span<'static>> = vec![Span::raw(" ")];
     for t in tenants {
         let x = width(&spans) as u16;
         let mut part = tenant_spans(m, t, t.id.chars().count() + 1);
         part.push(Span::raw("  "));
         let w = width(&part) as u16;
-        hits.add(Rect { x: area.x + x, y: area.y, width: w, height: 1 }, Target::InspTenant(t.id.clone()));
+        hits.add(
+            Rect {
+                x: area.x + x,
+                y: area.y,
+                width: w,
+                height: 1,
+            },
+            Target::InspTenant(t.id.clone()),
+        );
         if app.sel_insp_tenant.as_ref() == Some(&t.id) {
             select(&mut part);
         }
@@ -305,7 +419,11 @@ const NAME_MAX: usize = 40;
 fn row_name(rows: &[InspRow], i: usize, indent: &str) -> String {
     let r = &rows[i];
     if iv::is_child(rows, i) {
-        format!("{indent}  {} {}", if r.last { "└─" } else { "├─" }, r.check.as_deref().unwrap_or_default())
+        format!(
+            "{indent}  {} {}",
+            if r.last { "└─" } else { "├─" },
+            r.check.as_deref().unwrap_or_default()
+        )
     } else {
         let caret = match r.fold {
             Some(f) if f.open => '▾',
@@ -335,7 +453,10 @@ fn head_name(m: &Model, r: &InspRow, h: &iv::Head, w: usize) -> Vec<Span<'static
     let name = r.tenant.clone();
     let name_w = width(&[Span::raw(name.clone())]);
     let mut spans = lead;
-    spans.push(Span::styled(fit(&name, room.max(least).min(name_w)), fg(SOUS).add_modifier(Modifier::BOLD)));
+    spans.push(Span::styled(
+        fit(&name, room.max(least).min(name_w)),
+        fg(SOUS).add_modifier(Modifier::BOLD),
+    ));
     spans.extend(tail);
     // Pad, or cut what still does not fit.
     let used = width(&spans);
@@ -363,8 +484,19 @@ fn head_name(m: &Model, r: &InspRow, h: &iv::Head, w: usize) -> Vec<Span<'static
 
 /// A tenant row's spans before its name (caret, chip) and after it (folded, file error);
 /// `short`: a folded tenant says only `K bad` (or nothing when nothing is bad).
-fn head_parts(m: &Model, r: &InspRow, h: &iv::Head, short: bool) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
-    let caret = if h.jobs == 0 { ' ' } else if h.open { '▾' } else { '▸' };
+fn head_parts(
+    m: &Model,
+    r: &InspRow,
+    h: &iv::Head,
+    short: bool,
+) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    let caret = if h.jobs == 0 {
+        ' '
+    } else if h.open {
+        '▾'
+    } else {
+        '▸'
+    };
     let mut lead = vec![Span::styled(format!(" {caret} "), fg(DIM))];
     lead.extend(theme::chip(m.badges.get(&r.tenant)));
     let mut tail = Vec::new();
@@ -375,8 +507,16 @@ fn head_parts(m: &Model, r: &InspRow, h: &iv::Head, short: bool) -> (Vec<Span<'s
             tail.push(Span::styled(format!("  {} bad", h.bad), fg(RED)));
         }
     } else if !h.open {
-        let what = if h.checks == 0 { "no results yet".to_string() } else { format!("{} check{}", h.checks, plural(h.checks)) };
-        let bad = if h.bad > 0 { format!(" · {} bad", h.bad) } else { String::new() };
+        let what = if h.checks == 0 {
+            "no results yet".to_string()
+        } else {
+            format!("{} check{}", h.checks, plural(h.checks))
+        };
+        let bad = if h.bad > 0 {
+            format!(" · {} bad", h.bad)
+        } else {
+            String::new()
+        };
         let text = format!("  {} job{} · {what}{bad}", h.jobs, plural(h.jobs));
         tail.push(Span::styled(text, fg(if h.bad > 0 { RED } else { DIM })));
     }
@@ -402,13 +542,18 @@ pub(super) fn tally(app: &App, m: &Model) -> Option<Tally> {
     };
     let mut out = Tally::default();
     for t in tenants {
-        let Some(h) = iv::head(m, t).head else { continue };
+        let Some(h) = iv::head(m, t).head else {
+            continue;
+        };
         for (k, n) in h.counts.iter().enumerate() {
             out.counts[k] += n;
         }
         out.acked += h.acked;
         out.bad += h.bad as u32;
-        out.paused += iv::rows(m, t).iter().filter(|r| r.held == Some(iv::HeldBy::Check)).count();
+        out.paused += iv::rows(m, t)
+            .iter()
+            .filter(|r| r.held == Some(iv::HeldBy::Check))
+            .count();
     }
     Some(out)
 }
@@ -423,37 +568,78 @@ pub(super) struct Tally {
 
 /// The lines above the table: the tenant's (or all tenants') line with its buttons, then the
 /// summary line.
-fn header(app: &App, m: &Model, rows: &[InspRow], area: Rect, hits: &mut Hits) -> Vec<Line<'static>> {
+fn header(
+    app: &App,
+    m: &Model,
+    rows: &[InspRow],
+    area: Rect,
+    hits: &mut Hits,
+) -> Vec<Line<'static>> {
     let mut spans = vec![Span::raw(" ")];
     let mut buttons = vec![];
     let tl = if app.toggles.insp_tree {
-        let heads: Vec<iv::Head> = m.insp_tenants.iter().filter_map(|t| iv::head(m, t).head).collect();
-        let (n, jobs, checks) = (heads.len(), heads.iter().map(|h| h.jobs).sum::<usize>(), heads.iter().map(|h| h.checks).sum::<usize>());
-        spans.push(Span::styled("all tenants  ", fg(SOUS).add_modifier(Modifier::BOLD)));
+        let heads: Vec<iv::Head> = m
+            .insp_tenants
+            .iter()
+            .filter_map(|t| iv::head(m, t).head)
+            .collect();
+        let (n, jobs, checks) = (
+            heads.len(),
+            heads.iter().map(|h| h.jobs).sum::<usize>(),
+            heads.iter().map(|h| h.checks).sum::<usize>(),
+        );
         spans.push(Span::styled(
-            format!("{n} tenant{} · {jobs} job{} · {checks} check{}", plural(n), plural(jobs), plural(checks)),
+            "all tenants  ",
+            fg(SOUS).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(
+            format!(
+                "{n} tenant{} · {jobs} job{} · {checks} check{}",
+                plural(n),
+                plural(jobs),
+                plural(checks)
+            ),
             fg(DIM),
         ));
         // The tenant's pause: only while its row has the focus.
         if let Some(r) = rows.get(app.sel_insp_row).filter(|r| r.head.is_some()) {
             let held = m.insp.holds.tenant(&r.tenant);
             if let Some(at) = held {
-                spans.push(Span::styled(format!("  ‖ {} paused at {}", r.tenant, iv::clock(at, m.now)), fg(AMBER)));
+                spans.push(Span::styled(
+                    format!("  ‖ {} paused at {}", r.tenant, iv::clock(at, m.now)),
+                    fg(AMBER),
+                ));
             }
-            let label = if held.is_some() { format!("▶ resume {}", r.tenant) } else { format!("‖ pause {}", r.tenant) };
+            let label = if held.is_some() {
+                format!("▶ resume {}", r.tenant)
+            } else {
+                format!("‖ pause {}", r.tenant)
+            };
             buttons.push((button(&label, "P", held.is_some()), Target::InspKey('P')));
         }
         tally(app, m).unwrap_or_default()
     } else {
-        let Some(t) = &app.sel_insp_tenant else { return Vec::new() };
+        let Some(t) = &app.sel_insp_tenant else {
+            return Vec::new();
+        };
         spans.extend(theme::chip(m.badges.get(t)));
-        spans.push(Span::styled(format!("{t}  "), fg(SOUS).add_modifier(Modifier::BOLD)));
+        spans.push(Span::styled(
+            format!("{t}  "),
+            fg(SOUS).add_modifier(Modifier::BOLD),
+        ));
         let held = m.insp.holds.tenant(t);
         if let Some(at) = held {
-            spans.push(Span::styled(format!("‖ paused at {}  ", iv::clock(at, m.now)), fg(AMBER)));
+            spans.push(Span::styled(
+                format!("‖ paused at {}  ", iv::clock(at, m.now)),
+                fg(AMBER),
+            ));
         }
         spans.push(Span::styled(iv::tenant_line(m, t), fg(DIM)));
-        let label = if held.is_some() { format!("▶ resume {t}") } else { format!("‖ pause {t}") };
+        let label = if held.is_some() {
+            format!("▶ resume {t}")
+        } else {
+            format!("‖ pause {t}")
+        };
         buttons.push((button(&label, "P", held.is_some()), Target::InspKey('P')));
         tally(app, m).unwrap_or_default()
     };
@@ -473,7 +659,13 @@ fn header(app: &App, m: &Model, rows: &[InspRow], area: Rect, hits: &mut Hits) -
             let w = b.0.width() + 1;
             if !row.is_empty() && used + w > area.width as usize {
                 let y = area.y + lines.len() as u16;
-                lines.extend(with_buttons(vec![], std::mem::take(&mut row), area, y, hits));
+                lines.extend(with_buttons(
+                    vec![],
+                    std::mem::take(&mut row),
+                    area,
+                    y,
+                    hits,
+                ));
                 used = 0;
             }
             used += w;
@@ -481,7 +673,13 @@ fn header(app: &App, m: &Model, rows: &[InspRow], area: Rect, hits: &mut Hits) -
         }
         // The summary goes on the last buttons' middle row when its counts fit beside them.
         let room = (area.width as usize).saturating_sub(buttons_width(&row) + 1);
-        let beside = summary(tl, Rect { width: room.saturating_sub(1) as u16, ..area });
+        let beside = summary(
+            tl,
+            Rect {
+                width: room.saturating_sub(1) as u16,
+                ..area
+            },
+        );
         let y = area.y + lines.len() as u16;
         if width(&beside.spans) < room {
             lines.extend(with_buttons(beside.spans, row, area, y, hits));
@@ -496,8 +694,15 @@ fn header(app: &App, m: &Model, rows: &[InspRow], area: Rect, hits: &mut Hits) -
 /// After a folded job's name: `  9 checks`, `  3 checks · 1 bad` (red).
 fn folded(r: &InspRow) -> Option<Span<'static>> {
     let f = r.fold.filter(|f| !f.open)?;
-    let bad = if f.bad > 0 { format!(" · {} bad", f.bad) } else { String::new() };
-    Some(Span::styled(format!("  {} checks{bad}", f.checks), fg(if f.bad > 0 { RED } else { DIM })))
+    let bad = if f.bad > 0 {
+        format!(" · {} bad", f.bad)
+    } else {
+        String::new()
+    };
+    Some(Span::styled(
+        format!("  {} checks{bad}", f.checks),
+        fg(if f.bad > 0 { RED } else { DIM }),
+    ))
 }
 
 /// An acked check's cells in the bar: a dim red after the failures.
@@ -511,14 +716,31 @@ const BAR_MIN: usize = 8;
 /// with any check gets at least one cell, PASS the rest. `counts` is (pass, warn, fail, unknown).
 fn verdict_bar(counts: [u32; 4], acked: u32, w: usize) -> Vec<Span<'static>> {
     let total: u32 = counts.iter().sum::<u32>() + acked;
-    let cell = |n: u32| if n == 0 { 0 } else { ((n as f64 / total as f64 * w as f64).round() as usize).max(1) };
-    let (fail, warn, unk, ack) = (cell(counts[2]), cell(counts[1]), cell(counts[3]), cell(acked));
+    let cell = |n: u32| {
+        if n == 0 {
+            0
+        } else {
+            ((n as f64 / total as f64 * w as f64).round() as usize).max(1)
+        }
+    };
+    let (fail, warn, unk, ack) = (
+        cell(counts[2]),
+        cell(counts[1]),
+        cell(counts[3]),
+        cell(acked),
+    );
     let pass = w.saturating_sub(fail + warn + unk + ack);
-    [(fail, RED), (warn, AMBER), (unk, DIM), (ack, ACKED), (pass, GREEN)]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, c)| Span::styled("█".repeat(n), fg(c)))
-        .collect()
+    [
+        (fail, RED),
+        (warn, AMBER),
+        (unk, DIM),
+        (ack, ACKED),
+        (pass, GREEN),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, c)| Span::styled("█".repeat(n), fg(c)))
+    .collect()
 }
 
 /// The summary line (canvas `Inspector`, 2026-12-04) over a tally: the bar and the counts (the
@@ -527,7 +749,10 @@ fn summary(tl: Tally, area: Rect) -> Line<'static> {
     let (c, paused) = (tl.counts, tl.paused);
     let total: u32 = c.iter().sum::<u32>() + tl.acked;
     let count = |glyph: &str, n: u32, label: &str, color: Color| {
-        vec![Span::styled(format!("{glyph} {n} "), fg(if n > 0 { color } else { DIM })), Span::styled(format!("{label}  "), fg(DIM))]
+        vec![
+            Span::styled(format!("{glyph} {n} "), fg(if n > 0 { color } else { DIM })),
+            Span::styled(format!("{label}  "), fg(DIM)),
+        ]
     };
     let mut counts = count("✕", c[2], "fail", RED);
     counts.extend(count("▲", c[1], "warn", AMBER));
@@ -568,7 +793,10 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
             let (lead, tail) = head_parts(m, &rows[i], h, false);
             width(&lead) + width(&[Span::raw(rows[i].tenant.clone())]) + width(&tail)
         }
-        None => width(&[Span::raw(row_name(rows, i, ind))]) + folded(&rows[i]).map_or(0, |s| width(&[s])),
+        None => {
+            width(&[Span::raw(row_name(rows, i, ind))])
+                + folded(&rows[i]).map_or(0, |s| width(&[s]))
+        }
     };
     let longest = (0..rows.len()).map(name_width).max().unwrap_or(0);
     let want = (longest + 2).clamp(12, NAME_MAX);
@@ -582,22 +810,56 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
         }
         cols[drop] = 0;
     }
-    let name_w = want.min((area.width as usize).saturating_sub(cols.iter().sum::<usize>() + 1).max(12));
-    let head = [("JOB / CHECK", name_w), ("KIND", cols[0]), ("SCHEDULE", cols[1]), ("LAST", cols[2]), ("NEXT", cols[3]), ("STATUS", cols[4]), ("STREAK · REACTION", cols[5])];
+    let name_w = want.min(
+        (area.width as usize)
+            .saturating_sub(cols.iter().sum::<usize>() + 1)
+            .max(12),
+    );
+    let head = [
+        ("JOB / CHECK", name_w),
+        ("KIND", cols[0]),
+        ("SCHEDULE", cols[1]),
+        ("LAST", cols[2]),
+        ("NEXT", cols[3]),
+        ("STATUS", cols[4]),
+        ("STREAK · REACTION", cols[5]),
+    ];
     let mut lines = header(app, m, rows, area, hits);
     let top = lines.len() as u16 + 1;
-    lines.push(Line::styled(format!(" {}", head.iter().map(|(s, w)| fit(s, *w)).collect::<String>()), fg(DIM)));
+    lines.push(Line::styled(
+        format!(
+            " {}",
+            head.iter().map(|(s, w)| fit(s, *w)).collect::<String>()
+        ),
+        fg(DIM),
+    ));
     let height = area.height.saturating_sub(top) as usize;
     let skip = app.sel_insp_row.saturating_sub(height.saturating_sub(1));
     for (i, r) in rows.iter().enumerate().skip(skip).take(height) {
         let y = area.y + top + (i - skip) as u16;
         let key = iv::key_of(rows, i);
         let on = i == app.sel_insp_row;
-        hits.add(Rect { x: area.x, y, width: area.width, height: 1 }, Target::InspRow(key.clone()));
+        hits.add(
+            Rect {
+                x: area.x,
+                y,
+                width: area.width,
+                height: 1,
+            },
+            Target::InspRow(key.clone()),
+        );
         if let Some(h) = &r.head {
             // A tenant's row: the bar and its caret fold it.
             if h.jobs > 0 {
-                hits.add(Rect { x: area.x, y, width: 3, height: 1 }, Target::InspFold(key));
+                hits.add(
+                    Rect {
+                        x: area.x,
+                        y,
+                        width: 3,
+                        height: 1,
+                    },
+                    Target::InspFold(key),
+                );
             }
             lines.push(head_line(m, r, h, name_w, cols, on));
             continue;
@@ -605,21 +867,46 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
         if r.fold.is_some() {
             // The bar, the mark and the caret (after the tree's indent): a click there folds or
             // opens the job.
-            hits.add(Rect { x: area.x + ind.len() as u16, y, width: 3, height: 1 }, Target::InspFold(key));
+            hits.add(
+                Rect {
+                    x: area.x + ind.len() as u16,
+                    y,
+                    width: 3,
+                    height: 1,
+                },
+                Target::InspFold(key),
+            );
         }
         let child = iv::is_child(rows, i);
         let name = row_name(rows, i, ind);
         let text = if r.accepted { DIM } else { TEXT };
-        let status = if r.accepted { "accepted".to_string() } else { verdict_text(r.verdict) };
-        let what = r.stage.map(|s| s.word().to_string()).or_else(|| r.reaction.clone());
+        let status = if r.accepted {
+            "accepted".to_string()
+        } else {
+            verdict_text(r.verdict)
+        };
+        let what = r
+            .stage
+            .map(|s| s.word().to_string())
+            .or_else(|| r.reaction.clone());
         let streak = if r.streak > 0 || r.stage.is_some() {
-            format!("{}{}", r.streak, what.map(|x| format!(" · {x}")).unwrap_or_default())
+            format!(
+                "{}{}",
+                r.streak,
+                what.map(|x| format!(" · {x}")).unwrap_or_default()
+            )
         } else {
             String::new()
         };
-        let mut streak_color = r.stage.map_or(if r.streak > 0 { RED } else { DIM }, stage_color);
+        let mut streak_color = r
+            .stage
+            .map_or(if r.streak > 0 { RED } else { DIM }, stage_color);
         // An acked incident keeps its verdict, dimmed: paging stopped, nobody needs to look.
-        let mut status_color = if r.accepted || iv::acked(r) { DIM } else { verdict_color(r.verdict) };
+        let mut status_color = if r.accepted || iv::acked(r) {
+            DIM
+        } else {
+            verdict_color(r.verdict)
+        };
         let (mut status, mut streak) = (status, streak);
         // A pause shows instead of the verdict (canvas `Inspector`, prop `pause`): a held check
         // still has a verdict, silent; under a held job, tenant or all, it is the last one.
@@ -651,18 +938,35 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
         } else if r.held.is_none() && r.mark == '●' && !child {
             // A run in progress (canvas `Inspector`, prop `run = started`, 2026-12-07): the last
             // verdict waits in the reaction column, dimmed into the run's color, until it ends.
-            let was = r.verdict.filter(|v| matches!(v, Verdict::Fail | Verdict::Warn | Verdict::Unknown));
+            let was = r
+                .verdict
+                .filter(|v| matches!(v, Verdict::Fail | Verdict::Warn | Verdict::Unknown));
             status = "● running".into();
-            streak = was.map_or("in work".into(), |v| format!("in work · {} {}", v.glyph(), v.as_str().to_lowercase()));
+            streak = was.map_or("in work".into(), |v| {
+                format!("in work · {} {}", v.glyph(), v.as_str().to_lowercase())
+            });
             (status_color, streak_color) = (theme::WORKING, theme::WORKING);
         }
         let (kind, sched, last, next) = if child {
             (String::new(), String::new(), String::new(), String::new())
         } else {
-            (r.kind.clone(), r.schedule.clone(), r.last_run.clone(), r.request.map_or(r.next.clone(), |q| q.next().into()))
+            (
+                r.kind.clone(),
+                r.schedule.clone(),
+                r.last_run.clone(),
+                r.request.map_or(r.next.clone(), |q| q.next().into()),
+            )
         };
-        let next_color = if r.request.is_some() && !child { SOUS } else { DIM };
-        let name_style = if child || r.accepted { fg(text) } else { fg(SOUS).add_modifier(Modifier::BOLD) };
+        let next_color = if r.request.is_some() && !child {
+            SOUS
+        } else {
+            DIM
+        };
+        let name_style = if child || r.accepted {
+            fg(text)
+        } else {
+            fg(SOUS).add_modifier(Modifier::BOLD)
+        };
         // A folded job's count goes after its name, inside the name column; a long name is cut
         // before the count is (it says how many are bad).
         let (name_span, count) = match folded(r) {
@@ -670,13 +974,23 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
                 let cw = width(std::slice::from_ref(&c));
                 let nw = width(&[Span::raw(name.clone())]);
                 if nw + cw <= name_w {
-                    (Span::styled(name.clone(), name_style), Some(Span::styled(fit(&c.content, name_w - nw), c.style)))
+                    (
+                        Span::styled(name.clone(), name_style),
+                        Some(Span::styled(fit(&c.content, name_w - nw), c.style)),
+                    )
                 } else if name_w >= cw + 6 {
                     (Span::styled(fit(&name, name_w - cw), name_style), Some(c))
-                } else if let Some(s) = r.fold.filter(|f| f.bad > 0).map(|f| format!("  {} bad", f.bad)) {
+                } else if let Some(s) = r
+                    .fold
+                    .filter(|f| f.bad > 0)
+                    .map(|f| format!("  {} bad", f.bad))
+                {
                     // Too tight for the whole count: only what is bad.
                     let sw = s.chars().count();
-                    (Span::styled(fit(&name, name_w.saturating_sub(sw).max(2)), name_style), Some(Span::styled(s, fg(RED))))
+                    (
+                        Span::styled(fit(&name, name_w.saturating_sub(sw).max(2)), name_style),
+                        Some(Span::styled(s, fg(RED))),
+                    )
                 } else {
                     (Span::styled(fit(&name, name_w), name_style), None)
                 }
@@ -699,9 +1013,17 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
         lines.push(Line::from(spans));
     }
     if rows.is_empty() && app.toggles.insp_tree && app.toggles.insp_problems {
-        let pass: u32 = m.insp_tenants.iter().filter_map(|t| iv::head(m, t).head).map(|h| h.counts[0]).sum();
+        let pass: u32 = m
+            .insp_tenants
+            .iter()
+            .filter_map(|t| iv::head(m, t).head)
+            .map(|h| h.counts[0])
+            .sum();
         lines.push(Line::from(vec![
-            Span::styled(format!(" ✓ nothing to look at in any tenant · {pass} checks pass · "), fg(GREEN)),
+            Span::styled(
+                format!(" ✓ nothing to look at in any tenant · {pass} checks pass · "),
+                fg(GREEN),
+            ),
             Span::styled("f shows all", fg(DIM)),
         ]));
     } else if rows.is_empty() && app.toggles.insp_tree {
@@ -710,23 +1032,45 @@ fn draw_table(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow],
         let t = app.sel_insp_tenant.as_deref().unwrap_or_default();
         let pass = m.insp.counts(t)[0];
         lines.push(Line::from(vec![
-            Span::styled(format!(" ✓ nothing to look at in {t} · {pass} checks pass · "), fg(GREEN)),
+            Span::styled(
+                format!(" ✓ nothing to look at in {t} · {pass} checks pass · "),
+                fg(GREEN),
+            ),
             Span::styled("f shows all", fg(DIM)),
         ]));
     } else if rows.is_empty() {
-        lines.push(Line::styled(" no jobs: write .kitchen/checks.toml in the tenant root", fg(DIM)));
+        lines.push(Line::styled(
+            " no jobs: write .kitchen/checks.toml in the tenant root",
+            fg(DIM),
+        ));
     }
     f.render_widget(Paragraph::new(lines), area);
 }
 
 /// A tenant's row in the tree: its name column, then STATUS its worst verdict (or its pause)
 /// and REACTION its bad counts (or what pauses it); the job columns stay empty.
-fn head_line(m: &Model, r: &InspRow, h: &iv::Head, name_w: usize, cols: [usize; 6], on: bool) -> Line<'static> {
+fn head_line(
+    m: &Model,
+    r: &InspRow,
+    h: &iv::Head,
+    name_w: usize,
+    cols: [usize; 6],
+    on: bool,
+) -> Line<'static> {
     let (status, status_color, react, react_color) = match r.held {
         Some(iv::HeldBy::All) => ("‖ paused".to_string(), AMBER, "all paused".to_string(), DIM),
-        Some(_) => ("‖ paused".to_string(), AMBER, "tenant paused".to_string(), DIM),
+        Some(_) => (
+            "‖ paused".to_string(),
+            AMBER,
+            "tenant paused".to_string(),
+            DIM,
+        ),
         None => {
-            let status = if h.checks == 0 { "—".to_string() } else { verdict_text(h.worst) };
+            let status = if h.checks == 0 {
+                "—".to_string()
+            } else {
+                verdict_text(h.worst)
+            };
             let c = h.counts;
             let bads: Vec<String> = [(c[2], "fail"), (c[3], "unknown"), (c[1], "warn")]
                 .into_iter()
@@ -734,7 +1078,16 @@ fn head_line(m: &Model, r: &InspRow, h: &iv::Head, name_w: usize, cols: [usize; 
                 .map(|(n, w)| format!("{n} {w}"))
                 .collect();
             let rc = if c[2] > 0 { RED } else { AMBER };
-            (status, if h.checks == 0 { DIM } else { verdict_color(h.worst) }, bads.join(" · "), rc)
+            (
+                status,
+                if h.checks == 0 {
+                    DIM
+                } else {
+                    verdict_color(h.worst)
+                },
+                bads.join(" · "),
+                rc,
+            )
         }
     };
     let mut spans = vec![bar(on)];
@@ -768,7 +1121,11 @@ fn detail_buttons(r: &InspRow, child: bool) -> Vec<(Btn, Target)> {
     if r.triage.as_ref().is_some_and(|t| t.waiting()) && r.held.is_none() {
         // A WARN waiting for its decision: ok / fail first (canvas `Inspector`, prop `warn`). A
         // job's only check is the job's row: there `p` pauses the job.
-        let pause = if child { "‖ pause check" } else { "‖ pause job" };
+        let pause = if child {
+            "‖ pause check"
+        } else {
+            "‖ pause job"
+        };
         return vec![
             (button("✓ ok", "o", false), Target::InspKey('o')),
             (button("✕ fail", "x", false), Target::InspKey('x')),
@@ -782,11 +1139,19 @@ fn detail_buttons(r: &InspRow, child: bool) -> Vec<(Btn, Target)> {
     }
     if child {
         let held = r.held == Some(iv::HeldBy::Check);
-        let label = if held { "▶ resume check" } else { "‖ pause check" };
+        let label = if held {
+            "▶ resume check"
+        } else {
+            "‖ pause check"
+        };
         out.push((button(label, "p", held), Target::InspKey('p')));
         out.push((button("ack", "a", false), Target::InspKey('a')));
     } else {
-        let label = if r.paused { "▶ resume job" } else { "‖ pause job" };
+        let label = if r.paused {
+            "▶ resume job"
+        } else {
+            "‖ pause job"
+        };
         out.push((button(label, "p", r.paused), Target::InspKey('p')));
     }
     out
@@ -794,9 +1159,14 @@ fn detail_buttons(r: &InspRow, child: bool) -> Vec<(Btn, Target)> {
 
 fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow], hits: &mut Hits) {
     let w = area.width.saturating_sub(3) as usize;
-    let block = Block::default().borders(Borders::LEFT | Borders::TOP).border_style(fg(BORDER));
+    let block = Block::default()
+        .borders(Borders::LEFT | Borders::TOP)
+        .border_style(fg(BORDER));
     let Some(r) = rows.get(app.sel_insp_row) else {
-        f.render_widget(Paragraph::new(Line::styled(" select a job", fg(DIM))).block(block), area);
+        f.render_widget(
+            Paragraph::new(Line::styled(" select a job", fg(DIM))).block(block),
+            area,
+        );
         return;
     };
     if r.head.is_some() {
@@ -805,7 +1175,14 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
     }
     let child = iv::is_child(rows, app.sel_insp_row);
     let d = iv::detail(m, r, child, app.toggles.insp_tree);
-    let (glyph, glyph_color) = if r.held.is_some() { ("‖", AMBER) } else { (d.verdict.map_or("·", |v| v.glyph()), verdict_color(d.verdict)) };
+    let (glyph, glyph_color) = if r.held.is_some() {
+        ("‖", AMBER)
+    } else {
+        (
+            d.verdict.map_or("·", |v| v.glyph()),
+            verdict_color(d.verdict),
+        )
+    };
     let mut lines = vec![Line::from(vec![
         Span::styled(format!(" {glyph} "), fg(glyph_color)),
         Span::styled(d.title.clone(), fg(SOUS).add_modifier(Modifier::BOLD)),
@@ -820,7 +1197,11 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
         }
     }
     // Inside the block: one column of border on the left, one row on top.
-    let inner = Rect { x: area.x + 1, width: area.width.saturating_sub(1), ..area };
+    let inner = Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(1),
+        ..area
+    };
     let y = area.y + 1 + lines.len() as u16;
     lines.extend(buttons_left(detail_buttons(r, child), inner, y, hits));
     if let Some(e) = &d.error {
@@ -836,8 +1217,15 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
         }
         for (at, text, c) in &t.steps {
             for (i, l) in wrap(text, w.saturating_sub(7), 3).into_iter().enumerate() {
-                let lead = if i == 0 { fit(&format!(" {at}"), 7) } else { " ".repeat(7) };
-                lines.push(Line::from(vec![Span::styled(lead, fg(DIM)), Span::styled(l, fg(log_color(*c)))]));
+                let lead = if i == 0 {
+                    fit(&format!(" {at}"), 7)
+                } else {
+                    " ".repeat(7)
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(lead, fg(DIM)),
+                    Span::styled(l, fg(log_color(*c))),
+                ]));
             }
         }
     }
@@ -864,7 +1252,10 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
             };
             let mut spans = vec![
                 Span::styled(fit(&format!(" {}", s.when), 15), fg(DIM)),
-                Span::styled(fit(&s.reaction, w.saturating_sub(22).max(12)), fg(reaction_color(&s.reaction))),
+                Span::styled(
+                    fit(&s.reaction, w.saturating_sub(22).max(12)),
+                    fg(reaction_color(&s.reaction)),
+                ),
                 Span::styled(mark.0, fg(mark.1)),
             ];
             if s.now {
@@ -876,7 +1267,9 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
         }
     }
     if let Some((id, steps)) = &d.escalation {
-        let title = id.map_or("WITH THE SOUS".to_string(), |id| format!("ESCALATION #{id}"));
+        let title = id.map_or("WITH THE SOUS".to_string(), |id| {
+            format!("ESCALATION #{id}")
+        });
         section(&mut lines, &title);
         for s in steps {
             let color = if s.open {
@@ -886,10 +1279,23 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
             } else {
                 DIM
             };
-            let at = s.at.with_timezone(&chrono::Local).format("%H:%M").to_string();
-            for (i, l) in wrap(&s.text, w.saturating_sub(7), 4).into_iter().enumerate() {
-                let lead = if i == 0 { format!(" {at} ") } else { " ".repeat(7) };
-                lines.push(Line::from(vec![Span::styled(lead, fg(DIM)), Span::styled(l, fg(color))]));
+            let at =
+                s.at.with_timezone(&chrono::Local)
+                    .format("%H:%M")
+                    .to_string();
+            for (i, l) in wrap(&s.text, w.saturating_sub(7), 4)
+                .into_iter()
+                .enumerate()
+            {
+                let lead = if i == 0 {
+                    format!(" {at} ")
+                } else {
+                    " ".repeat(7)
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(lead, fg(DIM)),
+                    Span::styled(l, fg(color)),
+                ]));
             }
         }
     }
@@ -902,14 +1308,18 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
             tail.push(Line::from(vec![
                 Span::styled(" ● ", fg(dot)),
                 Span::styled(format!("{rf}  "), fg(DIM)),
-                Span::styled(fit(text, w.saturating_sub(rf.chars().count() + 5)), fg(TEXT)),
+                Span::styled(
+                    fit(text, w.saturating_sub(rf.chars().count() + 5)),
+                    fg(TEXT),
+                ),
             ]));
         }
     }
     if let Some(p) = &d.run_path {
         tail.push(Line::styled(fit(&format!(" ⏎ {p}"), w), fg(DIM)));
     }
-    let room = |lines: &Vec<Line>| (area.height as usize).saturating_sub(lines.len() + tail.len() + 2);
+    let room =
+        |lines: &Vec<Line>| (area.height as usize).saturating_sub(lines.len() + tail.len() + 2);
     let thread = app.thread.as_ref().filter(|t| Some(t.agent) == d.cook);
     match (d.cook, thread) {
         (Some(c), Some(t)) => {
@@ -921,7 +1331,10 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
                     crate::thread::Turn::Tool => "· ".into(),
                     _ => "  ".into(),
                 };
-                lines.push(Line::styled(fit(&format!(" {lead}{}", row.text), w), fg(TEXT)));
+                lines.push(Line::styled(
+                    fit(&format!(" {lead}{}", row.text), w),
+                    fg(TEXT),
+                ));
             }
         }
         _ => {
@@ -948,7 +1361,14 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &App, m: &Model, rows: &[InspRow]
 
 /// A tenant row's detail in the tree: its line, its pause button, a message, its checks worst
 /// first, and what needs a look (or its jobs when nothing does).
-fn draw_tenant_detail(f: &mut Frame, area: Rect, m: &Model, r: &InspRow, block: Block<'static>, hits: &mut Hits) {
+fn draw_tenant_detail(
+    f: &mut Frame,
+    area: Rect,
+    m: &Model,
+    r: &InspRow,
+    block: Block<'static>,
+    hits: &mut Hits,
+) {
     let w = area.width.saturating_sub(3) as usize;
     let d = iv::tenant_detail(m, r);
     let h = r.head.as_ref().expect("a tenant row");
@@ -968,12 +1388,31 @@ fn draw_tenant_detail(f: &mut Frame, area: Rect, m: &Model, r: &InspRow, block: 
     for l in wrap(&d.sub, w, 2) {
         lines.push(Line::styled(format!(" {l}"), fg(sub_color)));
     }
-    let inner = Rect { x: area.x + 1, width: area.width.saturating_sub(1), ..area };
+    let inner = Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(1),
+        ..area
+    };
     let y = area.y + 1 + lines.len() as u16;
     let own = m.insp.holds.tenant(&r.tenant).is_some();
-    let label = if own { format!("▶ resume {}", r.tenant) } else { format!("‖ pause {}", r.tenant) };
-    lines.extend(buttons_left(vec![(button(&label, "P", own), Target::InspKey('P'))], inner, y, hits));
-    let msg_color = if d.held { AMBER } else if d.needs.is_empty() { DIM } else { TEXT };
+    let label = if own {
+        format!("▶ resume {}", r.tenant)
+    } else {
+        format!("‖ pause {}", r.tenant)
+    };
+    lines.extend(buttons_left(
+        vec![(button(&label, "P", own), Target::InspKey('P'))],
+        inner,
+        y,
+        hits,
+    ));
+    let msg_color = if d.held {
+        AMBER
+    } else if d.needs.is_empty() {
+        DIM
+    } else {
+        TEXT
+    };
     for l in wrap(&d.message, w, 3) {
         lines.push(Line::styled(format!(" {l}"), fg(msg_color)));
     }
@@ -992,7 +1431,10 @@ fn draw_tenant_detail(f: &mut Frame, area: Rect, m: &Model, r: &InspRow, block: 
         }
         for (v, text) in d.needs.iter().take(room) {
             lines.push(Line::from(vec![
-                Span::styled(format!(" {}  ", verdict_text(Some(*v))), fg(verdict_color(Some(*v)))),
+                Span::styled(
+                    format!(" {}  ", verdict_text(Some(*v))),
+                    fg(verdict_color(Some(*v))),
+                ),
                 Span::styled(fit(text, w.saturating_sub(9)), fg(TEXT)),
             ]));
         }
@@ -1016,7 +1458,10 @@ pub(super) fn worst_first(strip: &[Verdict], w: usize) -> Vec<Span<'static>> {
         (strip.len(), 0)
     } else {
         // The most blocks that leave room for ` +N` (N the rest).
-        let n = (0..fits).rev().find(|&n| 2 * n + format!(" +{}", strip.len() - n).len() <= w).unwrap_or(0);
+        let n = (0..fits)
+            .rev()
+            .find(|&n| 2 * n + format!(" +{}", strip.len() - n).len() <= w)
+            .unwrap_or(0);
         (n, strip.len() - n)
     };
     let mut spans = vec![Span::raw(" ")];
@@ -1041,7 +1486,10 @@ pub(super) fn strip_spans(strip: &[Option<Verdict>], w: usize) -> Vec<Span<'stat
         if i > 0 {
             spans.push(Span::raw(" "));
         }
-        spans.push(Span::styled(if v.is_some() { "█" } else { "·" }, fg(verdict_color(*v))));
+        spans.push(Span::styled(
+            if v.is_some() { "█" } else { "·" },
+            fg(verdict_color(*v)),
+        ));
     }
     spans
 }

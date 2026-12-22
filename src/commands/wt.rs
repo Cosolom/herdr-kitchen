@@ -12,7 +12,11 @@ use crate::worktrees::{Repo, git, tenant_repos};
 pub(crate) fn locked<T>(ctx: &Ctx, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     use fs4::fs_std::FileExt;
     std::fs::create_dir_all(&ctx.state_dir)?;
-    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(ctx.state_dir.join("wt.lock"))?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(ctx.state_dir.join("wt.lock"))?;
     file.lock_exclusive()?;
     let out = f();
     let _ = FileExt::unlock(&file);
@@ -26,21 +30,37 @@ fn find_repo(tenant: &Tenant, name: &str) -> anyhow::Result<Repo> {
     if let Some(r) = repos.iter().find(|r| r.top == want) {
         return Ok(r.clone());
     }
-    let by_name: Vec<&Repo> = repos.iter().filter(|r| r.name() == name.to_lowercase()).collect();
+    let by_name: Vec<&Repo> = repos
+        .iter()
+        .filter(|r| r.name() == name.to_lowercase())
+        .collect();
     match by_name.as_slice() {
         [one] => Ok((*one).clone()),
         [] => anyhow::bail!(
             "{name} is not one of tenant {}'s repos: {}",
             tenant.id,
-            repos.iter().map(|r| r.top.as_str()).collect::<Vec<_>>().join(", ")
+            repos
+                .iter()
+                .map(|r| r.top.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
-        _ => anyhow::bail!("{name} names several repos of tenant {}; pass the path", tenant.id),
+        _ => anyhow::bail!(
+            "{name} names several repos of tenant {}; pass the path",
+            tenant.id
+        ),
     }
 }
 
 /// Add `/.claude/worktrees/` to the repo's `info/exclude` unless git already ignores it there.
 pub(crate) fn ensure_excluded(repo: &Repo) -> anyhow::Result<()> {
-    if git(&repo.dir(), &["check-ignore", "-q", ".claude/worktrees/x"], None).is_ok() {
+    if git(
+        &repo.dir(),
+        &["check-ignore", "-q", ".claude/worktrees/x"],
+        None,
+    )
+    .is_ok()
+    {
         return Ok(());
     }
     use std::io::Write;
@@ -53,8 +73,15 @@ pub(crate) fn ensure_excluded(repo: &Repo) -> anyhow::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(anyhow::anyhow!("{}: {e}", path.display())),
     };
-    let sep = if old.is_empty() || old.ends_with(b"\n") { "" } else { "\n" };
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    let sep = if old.is_empty() || old.ends_with(b"\n") {
+        ""
+    } else {
+        "\n"
+    };
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
     f.write_all(format!("{sep}/.claude/worktrees/\n").as_bytes())?;
     Ok(())
 }
@@ -103,7 +130,11 @@ pub(crate) fn make_worktree(
     }
     git(&repo.dir(), &args, None)?;
     // Claude Code's local settings (kitchen's hooks) serve a Claude cook only.
-    if ctx.ledger.agent(agent_id)?.is_none_or(|a| a.kind == "claude") {
+    if ctx
+        .ledger
+        .agent(agent_id)?
+        .is_none_or(|a| a.kind == "claude")
+    {
         super::hooks::copy_local_settings(&tenant.root, &path)?;
     }
     let oid = git(&path, &["rev-parse", "HEAD"], None)?;
@@ -122,13 +153,29 @@ pub(crate) fn make_worktree(
 
 /// `kitchen wt add <repo> [--suffix S] [--base B]`: a worktree of one of the tenant's repos
 /// for the calling cook's open task, from `origin/<default>` unless `--base` is given.
-pub fn add(ctx: &Ctx, repo: &str, suffix: Option<&str>, base: Option<&str>) -> anyhow::Result<String> {
+pub fn add(
+    ctx: &Ctx,
+    repo: &str,
+    suffix: Option<&str>,
+    base: Option<&str>,
+) -> anyhow::Result<String> {
     let me = ctx
         .caller()?
         .filter(|a| a.role == Role::Cook)
-        .ok_or_else(|| anyhow::anyhow!("only a cook makes worktrees with `kitchen wt add` (run it in the cook's pane)"))?;
-    let task = me.task_id.clone().ok_or_else(|| anyhow::anyhow!("you have no task"))?;
-    if ctx.ledger.task_of(me.id)?.is_some_and(|t| t.ended_at.is_some()) {
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "only a cook makes worktrees with `kitchen wt add` (run it in the cook's pane)"
+            )
+        })?;
+    let task = me
+        .task_id
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("you have no task"))?;
+    if ctx
+        .ledger
+        .task_of(me.id)?
+        .is_some_and(|t| t.ended_at.is_some())
+    {
         anyhow::bail!("your task {task} is finished");
     }
     let tenant = ctx.cfg.tenant(me.tenant.as_deref().unwrap_or_default())?;
@@ -140,7 +187,9 @@ pub fn add(ctx: &Ctx, repo: &str, suffix: Option<&str>, base: Option<&str>) -> a
             None => {
                 let d = crate::worktrees::scan::local_facts(&repo)
                     .default
-                    .ok_or_else(|| anyhow::anyhow!("{} has no origin/HEAD; pass --base", repo.top))?;
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("{} has no origin/HEAD; pass --base", repo.top)
+                    })?;
                 format!("origin/{d}")
             }
         };
@@ -159,9 +208,13 @@ use crate::worktrees::scan::{self, Facts, Gh, Pr, Registered, State};
 fn scope<'c>(ctx: &'c Ctx, tenant: Option<&str>) -> anyhow::Result<Vec<&'c Tenant>> {
     let me = ctx.caller()?;
     if me.as_ref().is_some_and(|a| a.role == Role::Cook) {
-        anyhow::bail!("a cook only makes worktrees (`kitchen wt add`); the sous, the chef or the human lists them");
+        anyhow::bail!(
+            "a cook only makes worktrees (`kitchen wt add`); the sous, the chef or the human lists them"
+        );
     }
-    let own = me.filter(|a| a.role != Role::Chef).map(|a| a.tenant.unwrap_or_default());
+    let own = me
+        .filter(|a| a.role != Role::Chef)
+        .map(|a| a.tenant.unwrap_or_default());
     if let (Some(own), Some(t)) = (&own, tenant)
         && own != t
     {
@@ -189,11 +242,16 @@ struct Row {
 /// An owned worktree is in use while its task is open, or, when the cook's pane starts in it,
 /// while the cook is not closed.
 fn in_use(ctx: &Ctx, w: &WorktreeRow) -> anyhow::Result<bool> {
-    let Some(agent) = ctx.ledger.agent(w.agent_id)? else { return Ok(false) };
+    let Some(agent) = ctx.ledger.agent(w.agent_id)? else {
+        return Ok(false);
+    };
     if w.is_cwd && agent.closed_at.is_none() {
         return Ok(true);
     }
-    Ok(ctx.ledger.task_of(w.agent_id)?.is_some_and(|t| t.task_id == w.task_id && t.ended_at.is_none()))
+    Ok(ctx
+        .ledger
+        .task_of(w.agent_id)?
+        .is_some_and(|t| t.task_id == w.task_id && t.ended_at.is_none()))
 }
 
 /// PR lookups when offline: unknown.
@@ -210,7 +268,10 @@ fn owner(ctx: &Ctx, r: &Registered) -> anyhow::Result<Option<WorktreeRow>> {
     Ok(ctx
         .ledger
         .worktree_at(&r.path.to_string_lossy())?
-        .filter(|w| normalize(Path::new(&w.repo)) == r.repo.common && r.branch.as_deref() == Some(w.branch.as_str())))
+        .filter(|w| {
+            normalize(Path::new(&w.repo)) == r.repo.common
+                && r.branch.as_deref() == Some(w.branch.as_str())
+        }))
 }
 
 /// Every worktree and leftover of the tenants in scope. `fetch`: fetch `origin <default>` of
@@ -236,7 +297,11 @@ fn collect(
             if mine.is_empty() {
                 continue;
             }
-            let facts: Facts = if fetch && mine.iter().any(|r| !r.missing) { scan::fetch(repo) } else { scan::local_facts(repo) };
+            let facts: Facts = if fetch && mine.iter().any(|r| !r.missing) {
+                scan::fetch(repo)
+            } else {
+                scan::local_facts(repo)
+            };
             // Without --fetch: no network, so no PR lookup either.
             let gh: &dyn Gh = if fetch { gh } else { &Offline };
             for r in mine {
@@ -246,7 +311,14 @@ fn collect(
                     None => false,
                 };
                 let state = scan::classify(r, &facts, gh, busy, Some(&settings_src));
-                rows.push(Row { tenant: t.id.clone(), reg: r.clone(), owned, state, settings_src: settings_src.clone(), local: !fetch });
+                rows.push(Row {
+                    tenant: t.id.clone(),
+                    reg: r.clone(),
+                    owned,
+                    state,
+                    settings_src: settings_src.clone(),
+                    local: !fetch,
+                });
             }
         }
     }
@@ -279,7 +351,10 @@ fn age_days(r: &Row) -> Option<i64> {
     let at = match &r.owned {
         Some(w) => w.created_at,
         None => {
-            let ct: i64 = git(&r.reg.path, &["log", "-1", "--format=%ct"], None).ok()?.parse().ok()?;
+            let ct: i64 = git(&r.reg.path, &["log", "-1", "--format=%ct"], None)
+                .ok()?
+                .parse()
+                .ok()?;
             chrono::DateTime::from_timestamp(ct, 0)?
         }
     };
@@ -289,7 +364,12 @@ fn age_days(r: &Row) -> Option<i64> {
 fn line(ctx: &Ctx, r: &Row) -> String {
     let mut flags = vec![match &r.owned {
         Some(w) => {
-            let cook = ctx.ledger.agent(w.agent_id).ok().flatten().map_or(format!("#{}", w.agent_id), |a| a.name);
+            let cook = ctx
+                .ledger
+                .agent(w.agent_id)
+                .ok()
+                .flatten()
+                .map_or(format!("#{}", w.agent_id), |a| a.name);
             format!("owned:{}/{cook}", w.task_id)
         }
         None => "unowned".to_string(),
@@ -301,8 +381,16 @@ fn line(ctx: &Ctx, r: &Row) -> String {
         flags.push(format!("age {d}d"));
     }
     let detail = match &r.state {
-        State::Unmerged { ahead, upstream, pr } => {
-            format!("ahead {ahead}, upstream {}, {}", upstream.as_deref().unwrap_or("none"), pr_word(*pr))
+        State::Unmerged {
+            ahead,
+            upstream,
+            pr,
+        } => {
+            format!(
+                "ahead {ahead}, upstream {}, {}",
+                upstream.as_deref().unwrap_or("none"),
+                pr_word(*pr)
+            )
         }
         State::Unknown(why) => why.clone(),
         State::Missing => "dir gone (`git worktree prune` or `repair` by hand)".into(),
@@ -312,17 +400,28 @@ fn line(ctx: &Ctx, r: &Row) -> String {
     if !r.reg.missing {
         let n = scan::ignored_count(&r.reg.path);
         if n > 0 {
-            detail = if detail.is_empty() { format!("ignored {n}") } else { format!("{detail}; ignored {n}") };
+            detail = if detail.is_empty() {
+                format!("ignored {n}")
+            } else {
+                format!("{detail}; ignored {n}")
+            };
         }
     }
     if r.local && matches!(r.state, State::Merged | State::Unmerged { .. }) {
-        detail = if detail.is_empty() { "local refs".into() } else { format!("{detail}; local refs") };
+        detail = if detail.is_empty() {
+            "local refs".into()
+        } else {
+            format!("{detail}; local refs")
+        };
     }
     format!(
         "{}  {}  {}  {}  {}  {}  {}",
         r.tenant,
         r.reg.repo.name(),
-        r.reg.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+        r.reg
+            .path
+            .file_name()
+            .map_or(String::new(), |n| n.to_string_lossy().into_owned()),
         r.reg.branch.as_deref().unwrap_or("(detached)"),
         state_word(&r.state),
         flags.join(" "),
@@ -335,7 +434,11 @@ fn line(ctx: &Ctx, r: &Row) -> String {
 fn report(ctx: &Ctx, rows: &[Row], left: &[Leftover], tail: &str) -> String {
     let mut out: Vec<String> = rows.iter().map(|r| line(ctx, r)).collect();
     for (t, p, empty) in left {
-        out.push(format!("{t}  leftover {} ({})", p.display(), if *empty { "empty" } else { "not empty" }));
+        out.push(format!(
+            "{t}  leftover {} ({})",
+            p.display(),
+            if *empty { "empty" } else { "not empty" }
+        ));
     }
     let count = |w: &str| rows.iter().filter(|r| state_word(&r.state) == w).count();
     out.push(format!(
@@ -365,7 +468,15 @@ fn drop_settings_copy(path: &Path, src: Option<&Path>) -> Option<Vec<u8>> {
     let dir = path.join(".claude");
     let copy = dir.join("settings.local.json");
     let real = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink());
-    if !real(&dir) || !real(&copy) || git(path, &["ls-files", "--error-unmatch", ".claude/settings.local.json"], None).is_ok() {
+    if !real(&dir)
+        || !real(&copy)
+        || git(
+            path,
+            &["ls-files", "--error-unmatch", ".claude/settings.local.json"],
+            None,
+        )
+        .is_ok()
+    {
         return None;
     }
     let body = std::fs::read(&copy).ok()?;
@@ -379,7 +490,10 @@ fn drop_settings_copy(path: &Path, src: Option<&Path>) -> Option<Vec<u8>> {
 
 /// A registered worktree of any tenant's repo inside `path` (git would delete it with it).
 fn held_worktree(ctx: &Ctx, path: &Path) -> anyhow::Result<Option<PathBuf>> {
-    let repos: Vec<Repo> = crate::worktrees::repo_owners(ctx.cfg)?.into_iter().map(|(_, r)| r).collect();
+    let repos: Vec<Repo> = crate::worktrees::repo_owners(ctx.cfg)?
+        .into_iter()
+        .map(|(_, r)| r)
+        .collect();
     let prefix = format!("{}/", normalize(&crate::worktrees::repos::canonical(path)));
     Ok(scan::index(&repos)
         .into_iter()
@@ -389,13 +503,27 @@ fn held_worktree(ctx: &Ctx, path: &Path) -> anyhow::Result<Option<PathBuf>> {
 
 /// Remove one worktree whose HEAD must still be `reg.head`, then its branch when no other
 /// worktree has it checked out (`update-ref -d` with the checked OID). Returns what was done.
-pub(crate) fn remove_one(ctx: &Ctx, reg: &Registered, owned: Option<&WorktreeRow>, settings_src: Option<&Path>) -> anyhow::Result<String> {
+pub(crate) fn remove_one(
+    ctx: &Ctx,
+    reg: &Registered,
+    owned: Option<&WorktreeRow>,
+    settings_src: Option<&Path>,
+) -> anyhow::Result<String> {
     let now = git(&reg.path, &["rev-parse", "HEAD"], None)?;
     if now != reg.head {
-        anyhow::bail!("{}: HEAD moved since the check ({} → {}); skipped", reg.path.display(), &reg.head[..7.min(reg.head.len())], &now[..7.min(now.len())]);
+        anyhow::bail!(
+            "{}: HEAD moved since the check ({} → {}); skipped",
+            reg.path.display(),
+            &reg.head[..7.min(reg.head.len())],
+            &now[..7.min(now.len())]
+        );
     }
     if let Some(inner) = held_worktree(ctx, &reg.path)? {
-        anyhow::bail!("{} holds worktree {}; skipped", reg.path.display(), inner.display());
+        anyhow::bail!(
+            "{} holds worktree {}; skipped",
+            reg.path.display(),
+            inner.display()
+        );
     }
     if scan::dirty(&reg.path, settings_src)? {
         anyhow::bail!("{} is dirty; not removed", reg.path.display());
@@ -404,7 +532,11 @@ pub(crate) fn remove_one(ctx: &Ctx, reg: &Registered, owned: Option<&WorktreeRow
     let p = reg.path.to_string_lossy().into_owned();
     // `--force` only past line-ending noise: the dirty check above just passed, and git
     // itself would refuse a worktree whose files differ from HEAD by CR alone.
-    if let Err(e) = git(&reg.repo.dir(), &["worktree", "remove", "--force", &p], None) {
+    if let Err(e) = git(
+        &reg.repo.dir(),
+        &["worktree", "remove", "--force", &p],
+        None,
+    ) {
         if let Some(body) = dropped {
             let dir = reg.path.join(".claude");
             let _ = std::fs::create_dir_all(&dir);
@@ -414,11 +546,17 @@ pub(crate) fn remove_one(ctx: &Ctx, reg: &Registered, owned: Option<&WorktreeRow
     }
     let mut done = format!("removed {}", reg.path.display());
     if let Some(b) = &reg.branch {
-        let elsewhere = scan::index(std::slice::from_ref(&reg.repo)).iter().any(|r| r.branch.as_deref() == Some(b));
+        let elsewhere = scan::index(std::slice::from_ref(&reg.repo))
+            .iter()
+            .any(|r| r.branch.as_deref() == Some(b));
         if elsewhere {
             done.push_str(&format!("; branch {b} kept (checked out elsewhere)"));
         } else {
-            match git(&reg.repo.dir(), &["update-ref", "-d", &format!("refs/heads/{b}"), &reg.head], None) {
+            match git(
+                &reg.repo.dir(),
+                &["update-ref", "-d", &format!("refs/heads/{b}"), &reg.head],
+                None,
+            ) {
                 Ok(_) => done.push_str(&format!("; branch {b} deleted")),
                 Err(e) => done.push_str(&format!("; branch {b} kept ({e})")),
             }
@@ -438,14 +576,24 @@ pub fn gc(ctx: &Ctx, tenant: Option<&str>, apply: bool, gh: &dyn Gh) -> anyhow::
         let (rows, left) = collect(ctx, &tenants, true, gh)?;
         let mut text = report(ctx, &rows, &left, "");
         if !apply {
-            return Ok(text + "\n(dry run: --apply removes owned merged worktrees and empty leftovers)");
+            return Ok(
+                text + "\n(dry run: --apply removes owned merged worktrees and empty leftovers)"
+            );
         }
         let mut removed = 0;
         let mut log = Vec::new();
-        for r in rows.iter().filter(|r| r.owned.is_some() && r.state == State::Merged && !scan::misplaced(&r.reg)) {
+        for r in rows
+            .iter()
+            .filter(|r| r.owned.is_some() && r.state == State::Merged && !scan::misplaced(&r.reg))
+        {
             // Re-check right before removing: the state may have changed since the listing.
             let facts = scan::local_facts(&r.reg.repo);
-            let busy = r.owned.as_ref().map(|w| in_use(ctx, w)).transpose()?.unwrap_or(false);
+            let busy = r
+                .owned
+                .as_ref()
+                .map(|w| in_use(ctx, w))
+                .transpose()?
+                .unwrap_or(false);
             if scan::classify(&r.reg, &facts, gh, busy, Some(&r.settings_src)) != State::Merged {
                 log.push(format!("{}: state changed; skipped", r.reg.path.display()));
                 continue;
@@ -483,32 +631,67 @@ pub fn rm(ctx: &Ctx, path: &Path, branch: bool, gh: &dyn Gh) -> anyhow::Result<S
     locked(ctx, || {
         for t in &ctx.cfg.tenants {
             let repos = tenant_repos(t);
-            let Some(reg) = scan::index(&repos).into_iter().find(|r| normalize(&crate::worktrees::repos::canonical(&r.path)) == want)
+            let Some(reg) = scan::index(&repos)
+                .into_iter()
+                .find(|r| normalize(&crate::worktrees::repos::canonical(&r.path)) == want)
             else {
                 continue;
             };
             // A detached HEAD that no ref holds would be lost with the worktree.
             if reg.branch.is_none()
-                && git(&reg.path, &["for-each-ref", "--count=1", "--contains", &reg.head], None).unwrap_or_default().is_empty()
+                && git(
+                    &reg.path,
+                    &["for-each-ref", "--count=1", "--contains", &reg.head],
+                    None,
+                )
+                .unwrap_or_default()
+                .is_empty()
             {
-                anyhow::bail!("{}: detached HEAD {} is on no ref; make a branch first; not removed", reg.path.display(), &reg.head[..7.min(reg.head.len())]);
+                anyhow::bail!(
+                    "{}: detached HEAD {} is on no ref; make a branch first; not removed",
+                    reg.path.display(),
+                    &reg.head[..7.min(reg.head.len())]
+                );
             }
             let owned = owner(ctx, &reg)?;
-            let busy = owned.as_ref().map(|w| in_use(ctx, w)).transpose()?.unwrap_or(false);
+            let busy = owned
+                .as_ref()
+                .map(|w| in_use(ctx, w))
+                .transpose()?
+                .unwrap_or(false);
             let src = t.root.join(".claude").join("settings.local.json");
             let state = scan::classify(&reg, &scan::local_facts(&reg.repo), gh, busy, Some(&src));
-            if matches!(state, State::Dirty | State::Busy | State::Missing | State::InUse) {
-                anyhow::bail!("{} is {}; not removed", reg.path.display(), state_word(&state));
+            if matches!(
+                state,
+                State::Dirty | State::Busy | State::Missing | State::InUse
+            ) {
+                anyhow::bail!(
+                    "{} is {}; not removed",
+                    reg.path.display(),
+                    state_word(&state)
+                );
             }
-            let on_remote = !git(&reg.path, &["branch", "-r", "--contains", "HEAD"], None).unwrap_or_default().is_empty();
-            let keep_branch = Registered { branch: if branch && on_remote { reg.branch.clone() } else { None }, ..reg.clone() };
+            let on_remote = !git(&reg.path, &["branch", "-r", "--contains", "HEAD"], None)
+                .unwrap_or_default()
+                .is_empty();
+            let keep_branch = Registered {
+                branch: if branch && on_remote {
+                    reg.branch.clone()
+                } else {
+                    None
+                },
+                ..reg.clone()
+            };
             let mut out = remove_one(ctx, &keep_branch, owned.as_ref(), Some(&src))?;
             if let Some(b) = reg.branch.as_ref().filter(|_| !(branch && on_remote)) {
                 out.push_str(&format!("; branch {b} kept"));
             }
             return Ok(out);
         }
-        anyhow::bail!("{} is no registered worktree of any tenant's repo", path.display())
+        anyhow::bail!(
+            "{} is no registered worktree of any tenant's repo",
+            path.display()
+        )
     })
 }
 
@@ -542,25 +725,41 @@ mod tests {
         assert!(!rows[0].is_cwd);
         assert_eq!(rows[0].branch, "kitchen/t-1");
         assert_eq!(rows[0].created_oid, run(&p, &["rev-parse", "HEAD"]));
-        let exclude = std::fs::read_to_string(code.join(".git").join("info").join("exclude")).unwrap();
-        assert!(exclude.lines().any(|l| l.trim() == "/.claude/worktrees/"), "{exclude}");
+        let exclude =
+            std::fs::read_to_string(code.join(".git").join("info").join("exclude")).unwrap();
+        assert!(
+            exclude.lines().any(|l| l.trim() == "/.claude/worktrees/"),
+            "{exclude}"
+        );
         let st = run(&code, &["status", "--porcelain"]);
-        assert!(st.is_empty(), "the main checkout does not see the worktree: {st}");
+        assert!(
+            st.is_empty(),
+            "the main checkout does not see the worktree: {st}"
+        );
     }
 
     #[test]
     fn add_with_a_suffix_and_by_last_segment() {
         let (k, _code) = kit();
         let out = add(&k.ctx(Some("p1")), "clone", Some("web"), None).unwrap();
-        assert!(out.replace('\\', "/").ends_with(".claude/worktrees/t-1-web"), "{out}");
-        assert_eq!(k.ledger.task_worktrees("t", "T-1").unwrap()[0].branch, "kitchen/t-1-web");
+        assert!(
+            out.replace('\\', "/")
+                .ends_with(".claude/worktrees/t-1-web"),
+            "{out}"
+        );
+        assert_eq!(
+            k.ledger.task_worktrees("t", "T-1").unwrap()[0].branch,
+            "kitchen/t-1-web"
+        );
     }
 
     #[test]
     fn add_refuses_a_repo_outside_the_tenant() {
         let (k, _code) = kit();
         let other = crate::worktrees::testgit::init(&k.dir.path().join("other"));
-        let e = add(&k.ctx(Some("p1")), &other.to_string_lossy(), None, None).unwrap_err().to_string();
+        let e = add(&k.ctx(Some("p1")), &other.to_string_lossy(), None, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("not one of tenant t's repos"), "{e}");
     }
 
@@ -568,7 +767,9 @@ mod tests {
     fn add_refuses_an_existing_unregistered_folder() {
         let (k, code) = kit();
         std::fs::create_dir_all(code.join(".claude").join("worktrees").join("t-1")).unwrap();
-        let e = add(&k.ctx(Some("p1")), "clone", None, None).unwrap_err().to_string();
+        let e = add(&k.ctx(Some("p1")), "clone", None, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("exists and is not this task's worktree"), "{e}");
         assert!(k.ledger.task_worktrees("t", "T-1").unwrap().is_empty());
     }
@@ -586,7 +787,11 @@ mod tests {
 
     struct NoGh;
     impl crate::worktrees::scan::Gh for NoGh {
-        fn pr(&self, _: &Path, _: &str) -> anyhow::Result<Option<(crate::worktrees::scan::Pr, String)>> {
+        fn pr(
+            &self,
+            _: &Path,
+            _: &str,
+        ) -> anyhow::Result<Option<(crate::worktrees::scan::Pr, String)>> {
             Ok(None)
         }
     }
@@ -609,7 +814,10 @@ mod tests {
         assert!(dry.contains("merged") && p.exists(), "{dry}");
         let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
         assert!(!p.exists(), "{out}");
-        assert!(run(&code, &["branch", "--list", "kitchen/t-1"]).is_empty(), "branch deleted: {out}");
+        assert!(
+            run(&code, &["branch", "--list", "kitchen/t-1"]).is_empty(),
+            "branch deleted: {out}"
+        );
         assert!(k.ledger.task_worktrees("t", "T-1").unwrap().is_empty());
         assert!(out.contains("removed 1"), "{out}");
     }
@@ -627,7 +835,17 @@ mod tests {
     fn gc_keeps_misplaced() {
         let (k, code) = kit();
         let elsewhere = k.dir.path().join("elsewhere-wt");
-        run(&code, &["worktree", "add", "-q", &elsewhere.to_string_lossy(), "-b", "e"]);
+        run(
+            &code,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                &elsewhere.to_string_lossy(),
+                "-b",
+                "e",
+            ],
+        );
         let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
         assert!(elsewhere.exists() && out.contains("misplaced"), "{out}");
     }
@@ -638,7 +856,17 @@ mod tests {
         let cook = k.ledger.agent_by_pane("p1").unwrap().unwrap().id;
         let repo = crate::worktrees::repos::repo_at(&code).unwrap();
         let ctx = k.ctx(Some("p1"));
-        let p = make_worktree(&ctx, &k.cfg.tenants[0], &repo, "T-1", None, Some("origin/main"), cook, true).unwrap();
+        let p = make_worktree(
+            &ctx,
+            &k.cfg.tenants[0],
+            &repo,
+            "T-1",
+            None,
+            Some("origin/main"),
+            cook,
+            true,
+        )
+        .unwrap();
         crate::worktrees::testgit::commit(&p, "f");
         run(&p, &["push", "-q", "origin", "HEAD:main"]);
         k.ledger.finish_task(cook, "done", None, None, "—").unwrap();
@@ -680,10 +908,23 @@ mod tests {
         let (k, code) = kit();
         let p = merged_owned(&k);
         let other = k.dir.path().join("other-wt");
-        run(&code, &["worktree", "add", "-q", "--force", &other.to_string_lossy(), "kitchen/t-1"]);
+        run(
+            &code,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--force",
+                &other.to_string_lossy(),
+                "kitchen/t-1",
+            ],
+        );
         let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
         assert!(!p.exists(), "{out}");
-        assert!(!run(&code, &["branch", "--list", "kitchen/t-1"]).is_empty(), "branch kept: {out}");
+        assert!(
+            !run(&code, &["branch", "--list", "kitchen/t-1"]).is_empty(),
+            "branch kept: {out}"
+        );
     }
 
     #[test]
@@ -694,8 +935,14 @@ mod tests {
         std::fs::create_dir_all(base.join("spec")).unwrap();
         std::fs::write(base.join("spec").join("a.txt"), "x").unwrap();
         let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
-        assert!(!base.join("empty").exists() && base.join("spec").exists(), "{out}");
-        assert!(out.contains("leftover") && out.contains("not empty"), "{out}");
+        assert!(
+            !base.join("empty").exists() && base.join("spec").exists(),
+            "{out}"
+        );
+        assert!(
+            out.contains("leftover") && out.contains("not empty"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -703,9 +950,13 @@ mod tests {
         let (k, _code) = kit();
         k.agent(Role::Sous, "ps");
         assert!(list(&k.ctx(Some("ps")), None, false, &NoGh).is_ok());
-        let e = list(&k.ctx(Some("ps")), Some("other"), false, &NoGh).unwrap_err().to_string();
+        let e = list(&k.ctx(Some("ps")), Some("other"), false, &NoGh)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("not yours"), "{e}");
-        let e = gc(&k.ctx(Some("p1")), None, false, &NoGh).unwrap_err().to_string();
+        let e = gc(&k.ctx(Some("p1")), None, false, &NoGh)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("a cook"), "{e}");
     }
 
@@ -726,13 +977,21 @@ mod tests {
         crate::worktrees::testgit::commit(&p, "f");
         rm(&k.ctx(None), &p, false, &NoGh).unwrap();
         assert!(!p.exists());
-        assert!(!run(&code, &["branch", "--list", "manual"]).is_empty(), "kept without --branch");
+        assert!(
+            !run(&code, &["branch", "--list", "manual"]).is_empty(),
+            "kept without --branch"
+        );
         let q = crate::worktrees::testgit::add_wt(&code, "pushed");
         crate::worktrees::testgit::commit(&q, "g");
         run(&q, &["push", "-q", "origin", "pushed"]);
         rm(&k.ctx(None), &q, true, &NoGh).unwrap();
-        assert!(run(&code, &["branch", "--list", "pushed"]).is_empty(), "on a remote ref: dropped");
-        let e = rm(&k.ctx(Some("p1")), &q, false, &NoGh).unwrap_err().to_string();
+        assert!(
+            run(&code, &["branch", "--list", "pushed"]).is_empty(),
+            "on a remote ref: dropped"
+        );
+        let e = rm(&k.ctx(Some("p1")), &q, false, &NoGh)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("human or the chef"), "{e}");
     }
 
@@ -740,9 +999,13 @@ mod tests {
     fn add_from_a_sous_is_refused() {
         let (k, _code) = kit();
         k.agent(Role::Sous, "ps");
-        let e = add(&k.ctx(Some("ps")), "clone", None, None).unwrap_err().to_string();
+        let e = add(&k.ctx(Some("ps")), "clone", None, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("only a cook"), "{e}");
-        let e = add(&k.ctx(None), "clone", None, None).unwrap_err().to_string();
+        let e = add(&k.ctx(None), "clone", None, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("only a cook"), "{e}");
     }
 
@@ -753,12 +1016,32 @@ mod tests {
         let (k, code) = kit();
         let repo = crate::worktrees::repos::repo_at(&code).unwrap();
         let p1 = k.ledger.agent_by_pane("p1").unwrap().unwrap().id;
-        let p = make_worktree(&k.ctx(Some("p1")), &k.cfg.tenants[0], &repo, "T-1", None, Some("origin/main"), p1, true).unwrap();
+        let p = make_worktree(
+            &k.ctx(Some("p1")),
+            &k.cfg.tenants[0],
+            &repo,
+            "T-1",
+            None,
+            Some("origin/main"),
+            p1,
+            true,
+        )
+        .unwrap();
         k.ledger.finish_task(p1, "failed", None, None, "—").unwrap();
         k.ledger.close_agent(p1, "test").unwrap();
         let p2 = k.agent(Role::Cook, "p2");
         k.ledger.create_task("t", "T-1", "one", p2).unwrap();
-        make_worktree(&k.ctx(Some("p2")), &k.cfg.tenants[0], &repo, "T-1", None, Some("origin/main"), p2, true).unwrap();
+        make_worktree(
+            &k.ctx(Some("p2")),
+            &k.cfg.tenants[0],
+            &repo,
+            "T-1",
+            None,
+            Some("origin/main"),
+            p2,
+            true,
+        )
+        .unwrap();
         let w = k.ledger.worktree_at(&p.to_string_lossy()).unwrap().unwrap();
         assert_eq!((w.agent_id, w.is_cwd), (p2, true));
         let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
@@ -827,7 +1110,17 @@ mod tests {
         let (k, code) = kit();
         let p = merged_owned(&k);
         let inner = p.join(".claude").join("worktrees").join("inner");
-        run(&code, &["worktree", "add", "-q", &inner.to_string_lossy(), "-b", "inner"]);
+        run(
+            &code,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                &inner.to_string_lossy(),
+                "-b",
+                "inner",
+            ],
+        );
         std::fs::write(inner.join("work.txt"), "x").unwrap();
         let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
         assert!(p.exists() && inner.join("work.txt").exists(), "{out}");
@@ -836,7 +1129,11 @@ mod tests {
 
     struct PanicGh;
     impl crate::worktrees::scan::Gh for PanicGh {
-        fn pr(&self, _: &Path, _: &str) -> anyhow::Result<Option<(crate::worktrees::scan::Pr, String)>> {
+        fn pr(
+            &self,
+            _: &Path,
+            _: &str,
+        ) -> anyhow::Result<Option<(crate::worktrees::scan::Pr, String)>> {
             panic!("no network without --fetch")
         }
     }
@@ -858,7 +1155,9 @@ mod tests {
         let mut u = k.cfg.tenants[0].clone();
         u.id = "u".into();
         k.cfg.tenants.push(u);
-        let e = add(&k.ctx(Some("p1")), "clone", None, None).unwrap_err().to_string();
+        let e = add(&k.ctx(Some("p1")), "clone", None, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("two tenants"), "{e}");
     }
 

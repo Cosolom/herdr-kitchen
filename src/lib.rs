@@ -4,32 +4,33 @@
 //! piece of logic is testable without a running Herdr server.
 
 pub mod agent;
-pub mod clipboard;
-pub mod config;
-pub mod lang;
-pub mod herdr;
-pub mod ledger;
-pub mod dialog;
-pub mod logline;
 pub mod bus;
-pub mod gates;
-pub mod plan;
-pub mod transcript;
-pub mod thread;
+pub mod clipboard;
 pub mod commands;
-pub mod tui;
+pub mod config;
+pub mod dialog;
+pub mod gates;
+pub mod herdr;
 pub mod inspector;
-pub mod subtasks;
-pub mod maintenance;
-pub mod worktrees;
-pub mod names;
 pub mod intake;
+pub mod lang;
+pub mod ledger;
+pub mod logline;
+pub mod maintenance;
+pub mod names;
+pub mod plan;
+pub mod subtasks;
+pub mod thread;
+pub mod transcript;
+pub mod tui;
+pub mod worktrees;
 
 /// `<Cargo version>.<build>`: the reload script numbers its builds (`KITCHEN_BUILD`), so the
 /// board and `--version` show which build is running. A plain `cargo build` has no number.
 pub fn build_version() -> &'static str {
-    static V: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| compose_version(env!("CARGO_PKG_VERSION"), option_env!("KITCHEN_BUILD")));
+    static V: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        compose_version(env!("CARGO_PKG_VERSION"), option_env!("KITCHEN_BUILD"))
+    });
     &V
 }
 
@@ -37,8 +38,9 @@ pub fn build_version() -> &'static str {
 /// whose last number stays the build. An exe with a newer schema migrates the live ledger on
 /// its first command, and an older one refuses it.
 pub fn version() -> &'static str {
-    static V: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| format!("ledger v{} · {}", ledger::SCHEMA_VERSION, build_version()));
+    static V: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!("ledger v{} · {}", ledger::SCHEMA_VERSION, build_version())
+    });
     &V
 }
 
@@ -54,7 +56,11 @@ mod version_tests {
     #[test]
     fn the_build_number_is_the_fourth_part() {
         assert_eq!(super::compose_version("0.2.0", Some("17")), "0.2.0.17");
-        assert_eq!(super::compose_version("0.2.0", None), "0.2.0", "a plain cargo build has none");
+        assert_eq!(
+            super::compose_version("0.2.0", None),
+            "0.2.0",
+            "a plain cargo build has none"
+        );
         assert_eq!(super::compose_version("0.2.0", Some(" ")), "0.2.0");
         assert!(super::build_version().starts_with(env!("CARGO_PKG_VERSION")));
     }
@@ -62,6 +68,13 @@ mod version_tests {
     #[test]
     fn the_ledger_schema_leads_and_the_build_stays_last() {
         let v = super::version();
-        assert_eq!(v, format!("ledger v{} · {}", crate::ledger::SCHEMA_VERSION, super::build_version()));
+        assert_eq!(
+            v,
+            format!(
+                "ledger v{} · {}",
+                crate::ledger::SCHEMA_VERSION,
+                super::build_version()
+            )
+        );
     }
 }

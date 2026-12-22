@@ -6,7 +6,9 @@
 
 use std::fmt;
 
-use chrono::{DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike};
+use chrono::{
+    DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Schedule {
@@ -34,8 +36,13 @@ impl Schedule {
         let s = s.trim();
         if let Some(rest) = s.strip_prefix("every") {
             let rest = rest.trim();
-            let (num, unit) = rest.split_at(rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len()));
-            let n: i64 = num.parse().map_err(|_| anyhow::anyhow!("schedule {s:?}: expected `every <n>m|h|d`"))?;
+            let (num, unit) = rest.split_at(
+                rest.find(|c: char| !c.is_ascii_digit())
+                    .unwrap_or(rest.len()),
+            );
+            let n: i64 = num
+                .parse()
+                .map_err(|_| anyhow::anyhow!("schedule {s:?}: expected `every <n>m|h|d`"))?;
             let mult = match unit {
                 "m" => 60,
                 "h" => 3600,
@@ -45,7 +52,10 @@ impl Schedule {
             if n == 0 {
                 anyhow::bail!("schedule {s:?}: the interval must be positive");
             }
-            return Ok(Schedule::Every { secs: n * mult, label: format!("every {n}{unit}") });
+            return Ok(Schedule::Every {
+                secs: n * mult,
+                label: format!("every {n}{unit}"),
+            });
         }
         Ok(Schedule::Cron(Cron::parse(s)?))
     }
@@ -78,7 +88,9 @@ fn field(text: &str, lo: u32, hi: u32) -> anyhow::Result<(u64, bool)> {
     for item in text.split(',') {
         let (range, step) = match item.split_once('/') {
             Some((r, st)) => {
-                let st: u32 = st.parse().map_err(|_| anyhow::anyhow!("bad step in {item:?}"))?;
+                let st: u32 = st
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("bad step in {item:?}"))?;
                 if st == 0 {
                     anyhow::bail!("step 0 in {item:?}");
                 }
@@ -87,7 +99,9 @@ fn field(text: &str, lo: u32, hi: u32) -> anyhow::Result<(u64, bool)> {
             None => (item, 1),
         };
         let num = |v: &str| -> anyhow::Result<u32> {
-            let n: u32 = v.parse().map_err(|_| anyhow::anyhow!("{v:?} is not a number (names are not supported)"))?;
+            let n: u32 = v
+                .parse()
+                .map_err(|_| anyhow::anyhow!("{v:?} is not a number (names are not supported)"))?;
             if n < lo || n > hi {
                 anyhow::bail!("{n} is outside {lo}-{hi}");
             }
@@ -136,10 +150,21 @@ impl Cron {
         if bit(weekday, 7) {
             weekday = (weekday & !(1 << 7)) | 1;
         }
-        let c = Cron { label: parts.join(" "), minute, hour, day, month, weekday, day_star, weekday_star };
+        let c = Cron {
+            label: parts.join(" "),
+            minute,
+            hour,
+            day,
+            month,
+            weekday,
+            day_star,
+            weekday_star,
+        };
         // Only a restricted day under an unrestricted weekday can be impossible (`31 4`).
         if weekday_star && !day_star {
-            let possible = (1..=12).filter(|m| bit(month, *m)).any(|m| (1..=days_in_month(m)).any(|d| bit(day, d)));
+            let possible = (1..=12)
+                .filter(|m| bit(month, *m))
+                .any(|m| (1..=days_in_month(m)).any(|d| bit(day, d)));
             if !possible {
                 anyhow::bail!("schedule {s:?}: no such date ever comes");
             }
@@ -153,7 +178,11 @@ impl Cron {
         }
         let dom = bit(self.day, d.day());
         let dow = bit(self.weekday, d.weekday().num_days_from_sunday());
-        if self.day_star || self.weekday_star { dom && dow } else { dom || dow }
+        if self.day_star || self.weekday_star {
+            dom && dow
+        } else {
+            dom || dow
+        }
     }
 
     /// The next local wall-clock minute after `start - 1 min` that matches, within the horizon.
@@ -187,7 +216,11 @@ pub fn next_after_with<Tz: TimeZone>(s: &Schedule, after: DateTime<Tz>, tz: &Tz)
         Schedule::Cron(c) => c,
     };
     let base = after.naive_local();
-    let mut t = base.with_second(0).and_then(|t| t.with_nanosecond(0)).unwrap_or(base) + Duration::minutes(1);
+    let mut t = base
+        .with_second(0)
+        .and_then(|t| t.with_nanosecond(0))
+        .unwrap_or(base)
+        + Duration::minutes(1);
     while let Some(m) = cron.next_naive(t) {
         let mut g = m;
         // Walk out of a gap minute by minute (a gap is at most a few hours).
@@ -219,13 +252,19 @@ mod tests {
     use super::*;
 
     fn local(y: i32, m: u32, d: u32, h: u32, min: u32) -> DateTime<Local> {
-        Local.with_ymd_and_hms(y, m, d, h, min, 0).earliest().unwrap()
+        Local
+            .with_ymd_and_hms(y, m, d, h, min, 0)
+            .earliest()
+            .unwrap()
     }
 
     #[test]
     fn every_parses_and_steps() {
         let s = Schedule::parse("every 15m").unwrap();
-        assert_eq!(s.next_after(local(2026, 11, 23, 13, 45)), local(2026, 11, 23, 14, 0));
+        assert_eq!(
+            s.next_after(local(2026, 11, 23, 13, 45)),
+            local(2026, 11, 23, 14, 0)
+        );
         assert!(s.is_every());
         assert_eq!(s.to_string(), "every 15m");
     }
@@ -234,36 +273,64 @@ mod tests {
     fn cron_next_weekday_evening() {
         let s = Schedule::parse("0 19 * * 1-5").unwrap();
         assert!(!s.is_every());
-        assert_eq!(s.next_after(local(2026, 11, 27, 19, 0)), local(2026, 11, 30, 19, 0)); // Fri → Mon
+        assert_eq!(
+            s.next_after(local(2026, 11, 27, 19, 0)),
+            local(2026, 11, 30, 19, 0)
+        ); // Fri → Mon
         assert_eq!(s.to_string(), "0 19 * * 1-5");
     }
 
     #[test]
     fn cron_lists_steps_and_sunday_seven() {
         let s = Schedule::parse("*/20 9,17 * * 7").unwrap();
-        assert_eq!(s.next_after(local(2026, 11, 29, 9, 5)), local(2026, 11, 29, 9, 20));
-        assert_eq!(s.next_after(local(2026, 11, 29, 9, 40)), local(2026, 11, 29, 17, 0));
+        assert_eq!(
+            s.next_after(local(2026, 11, 29, 9, 5)),
+            local(2026, 11, 29, 9, 20)
+        );
+        assert_eq!(
+            s.next_after(local(2026, 11, 29, 9, 40)),
+            local(2026, 11, 29, 17, 0)
+        );
     }
 
     #[test]
     fn cron_day_and_weekday_either_matches() {
         // classic cron: both restricted → either one matches
         let s = Schedule::parse("0 9 1 * 1").unwrap();
-        assert_eq!(s.next_after(local(2026, 11, 23, 10, 0)), local(2026, 11, 30, 9, 0)); // Monday
-        assert_eq!(s.next_after(local(2026, 11, 30, 10, 0)), local(2026, 12, 1, 9, 0)); // the 1st
+        assert_eq!(
+            s.next_after(local(2026, 11, 23, 10, 0)),
+            local(2026, 11, 30, 9, 0)
+        ); // Monday
+        assert_eq!(
+            s.next_after(local(2026, 11, 30, 10, 0)),
+            local(2026, 12, 1, 9, 0)
+        ); // the 1st
     }
 
     #[test]
     fn cron_leap_day_finds_the_next_leap_year() {
         let s = Schedule::parse("0 0 29 2 *").unwrap();
-        assert_eq!(s.next_after(local(2026, 3, 1, 0, 0)), local(2028, 2, 29, 0, 0));
+        assert_eq!(
+            s.next_after(local(2026, 3, 1, 0, 0)),
+            local(2028, 2, 29, 0, 0)
+        );
     }
 
     #[test]
     fn bad_schedules_are_refused() {
         for bad in [
-            "every", "every 0m", "every 5x", "every m", "61 * * * *", "* * *", "0 9 * * mon",
-            "0 0 31 4 *", "0 0 30 2 *", "*/0 * * * *", "5-1 * * * *", "* * * * 8",
+            "every",
+            "every 0m",
+            "every 5x",
+            "every m",
+            "61 * * * *",
+            "* * *",
+            "0 9 * * mon",
+            "0 0 31 4 *",
+            "0 0 30 2 *",
+            "*/0 * * * *",
+            "5-1 * * * *",
+            "* * * * 8",
         ] {
             assert!(Schedule::parse(bad).is_err(), "{bad}");
         }

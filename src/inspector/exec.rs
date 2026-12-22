@@ -69,12 +69,25 @@ struct JobFires {
 }
 
 /// The brief of a checkup's own run: the job's brief, plus the WARN checks its cook triages.
-fn checkup_brief(l: &Ledger, tenant: &str, job: &Job, run_id: i64, dir: Option<&Path>) -> anyhow::Result<String> {
+fn checkup_brief(
+    l: &Ledger,
+    tenant: &str,
+    job: &Job,
+    run_id: i64,
+    dir: Option<&Path>,
+) -> anyhow::Result<String> {
     let mut b = brief::job_brief(job, run_id, dir, true);
     let mut warns = Vec::new();
     for s in l.check_states(Some(tenant))? {
-        if s.job == job.id && s.triage.as_ref().is_some_and(|t| t.waiting() && t.to == "cook") {
-            let msg = l.last_result(tenant, &job.id, &s.check)?.map(|(r, _)| r.message).unwrap_or_default();
+        if s.job == job.id
+            && s.triage
+                .as_ref()
+                .is_some_and(|t| t.waiting() && t.to == "cook")
+        {
+            let msg = l
+                .last_result(tenant, &job.id, &s.check)?
+                .map(|(r, _)| r.message)
+                .unwrap_or_default();
             warns.push((s.check, msg));
         }
     }
@@ -100,7 +113,10 @@ fn retire_done_cooks(ctx: &Ctx, tenant: &str, job: &str, new: i64) {
                 continue;
             }
             if crate::commands::agent::retire(ctx, &a, "replaced")? {
-                l.log_event("cook_replaced", &json!({"agent": a.id, "by": new, "tenant": tenant, "job": job}))?;
+                l.log_event(
+                    "cook_replaced",
+                    &json!({"agent": a.id, "by": new, "tenant": tenant, "job": job}),
+                )?;
             }
         }
         Ok(())
@@ -111,22 +127,47 @@ fn retire_done_cooks(ctx: &Ctx, tenant: &str, job: &str, new: i64) {
 }
 
 /// The latest result of each check, with its streak.
-pub(super) fn last_results(l: &Ledger, tenant: &str, job: &str, checks: &[CheckState]) -> anyhow::Result<Vec<(CheckResult, u32)>> {
+pub(super) fn last_results(
+    l: &Ledger,
+    tenant: &str,
+    job: &str,
+    checks: &[CheckState],
+) -> anyhow::Result<Vec<(CheckResult, u32)>> {
     let mut out = Vec::new();
     for s in checks {
         out.push(l.last_result(tenant, job, &s.check)?.unwrap_or_else(|| {
-            (CheckResult { check: s.check.clone(), verdict: s.verdict, message: String::new(), accepted: false, keys: None }, s.streak)
+            (
+                CheckResult {
+                    check: s.check.clone(),
+                    verdict: s.verdict,
+                    message: String::new(),
+                    accepted: false,
+                    keys: None,
+                },
+                s.streak,
+            )
         }));
     }
     Ok(out)
 }
 
 /// The brief of a job's `create_task` cook: every bad check of the job. `None`: none is bad.
-fn investigation_brief(l: &Ledger, tenant: &str, job: &Job, bad: &[CheckState], dir: &Path) -> anyhow::Result<Option<String>> {
+fn investigation_brief(
+    l: &Ledger,
+    tenant: &str,
+    job: &Job,
+    bad: &[CheckState],
+    dir: &Path,
+) -> anyhow::Result<Option<String>> {
     if bad.is_empty() {
         return Ok(None);
     }
-    Ok(Some(brief::checks_brief(tenant, job, &last_results(l, tenant, &job.id, bad)?, dir)))
+    Ok(Some(brief::checks_brief(
+        tenant,
+        job,
+        &last_results(l, tenant, &job.id, bad)?,
+        dir,
+    )))
 }
 
 /// The hired cook investigates every bad check of its brief.
@@ -154,9 +195,14 @@ fn still_bad(l: &Ledger, run: &RunRow) -> anyhow::Result<Vec<String>> {
             continue;
         }
         match r.verdict {
-            Verdict::Fail | Verdict::Unknown => out.push(format!("{} {}", r.check, r.verdict.as_str())),
+            Verdict::Fail | Verdict::Unknown => {
+                out.push(format!("{} {}", r.check, r.verdict.as_str()))
+            }
             Verdict::Warn => {
-                let decided = l.check_state(&run.tenant, &run.job, &r.check)?.and_then(|s| s.triage).and_then(|t| t.decision);
+                let decided = l
+                    .check_state(&run.tenant, &run.job, &r.check)?
+                    .and_then(|s| s.triage)
+                    .and_then(|t| t.decision);
                 match decided {
                     Some(d) if d.ok => {}
                     Some(_) => out.push(format!("{} WARN triaged fail", r.check)),
@@ -169,20 +215,36 @@ fn still_bad(l: &Ledger, run: &RunRow) -> anyhow::Result<Vec<String>> {
     Ok(out)
 }
 
-fn forget_gone(l: &Ledger, run: &RunRow, job: &Job, reported: &[CheckResult]) -> anyhow::Result<()> {
+fn forget_gone(
+    l: &Ledger,
+    run: &RunRow,
+    job: &Job,
+    reported: &[CheckResult],
+) -> anyhow::Result<()> {
     let run_check = run_check(&job.id);
-    let states: Vec<CheckState> = l.check_states(Some(&run.tenant))?.into_iter().filter(|s| s.job == job.id).collect();
+    let states: Vec<CheckState> = l
+        .check_states(Some(&run.tenant))?
+        .into_iter()
+        .filter(|s| s.job == job.id)
+        .collect();
     // N/A on a check still bad says the same: it does not apply any more (found live: a sous
     // reported a non-store site N/A and its old FAIL stayed). A clean N/A state stays quiet.
-    let bad = |s: &CheckState| s.streak > 0 || s.verdict != Verdict::Pass || s.question_id.is_some() || s.triage.is_some();
+    let bad = |s: &CheckState| {
+        s.streak > 0 || s.verdict != Verdict::Pass || s.question_id.is_some() || s.triage.is_some()
+    };
     let gone_check = |s: &CheckState| match reported.iter().find(|r| r.check == s.check) {
         None => true,
         Some(r) => r.verdict == Verdict::NA && bad(s),
     };
-    let (gone, kept): (Vec<_>, Vec<_>) = states.into_iter().partition(|s| s.check != run_check && gone_check(s));
+    let (gone, kept): (Vec<_>, Vec<_>) = states
+        .into_iter()
+        .partition(|s| s.check != run_check && gone_check(s));
     for s in gone {
         l.delete_check_state(&s.tenant, &s.job, &s.check)?;
-        let shared = |q: i64| kept.iter().any(|k| k.streak > 0 && (k.question_id == Some(q) || k.report_qid == Some(q)));
+        let shared = |q: i64| {
+            kept.iter()
+                .any(|k| k.streak > 0 && (k.question_id == Some(q) || k.report_qid == Some(q)))
+        };
         let qids = [
             s.question_id.filter(|q| !shared(*q)),
             s.report_qid.filter(|q| !shared(*q)),
@@ -202,11 +264,18 @@ fn forget_gone(l: &Ledger, run: &RunRow, job: &Job, reported: &[CheckResult]) ->
 /// new incident's keys go in `new_keys`, not here).
 fn reaction(fires: &[Fire]) -> Option<&'static str> {
     let bookkeeping = |f: &&Fire| matches!(f, Fire::NewIncident { .. } | Fire::KeysFull);
-    fires.iter().find(|f| !bookkeeping(f)).or(fires.first()).map(Fire::name)
+    fires
+        .iter()
+        .find(|f| !bookkeeping(f))
+        .or(fires.first())
+        .map(Fire::name)
 }
 
 pub(super) fn log(msg: impl std::fmt::Display) {
-    crate::logline::emit(crate::logline::Out::Stderr, &format!("[{}] inspector: {msg}", Local::now().format("%H:%M:%S")));
+    crate::logline::emit(
+        crate::logline::Out::Stderr,
+        &format!("[{}] inspector: {msg}", Local::now().format("%H:%M:%S")),
+    );
 }
 
 pub(super) fn notify(ctx: &Ctx, title: &str, body: &str) {
@@ -218,7 +287,10 @@ pub(super) fn notify(ctx: &Ctx, title: &str, body: &str) {
 /// The first line of a run's `stderr.txt`, if any.
 fn stderr_line(run: &RunRow) -> Option<String> {
     let text = std::fs::read_to_string(Path::new(run.path.as_deref()?).join("stderr.txt")).ok()?;
-    text.lines().map(str::trim).find(|l| !l.is_empty()).map(String::from)
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(String::from)
 }
 
 impl Inspector {
@@ -226,9 +298,19 @@ impl Inspector {
     /// `running` by a previous bus end `UNKNOWN` "bus restarted" here.
     /// During a reload (`maintenance` marker) they end `UNKNOWN` "maintenance" with no
     /// reactions; the job runs again when it is next due.
-    pub fn new(home: PathBuf, state_dir: PathBuf, procs: Box<dyn Procs>, exe: PathBuf, ledger: &Ledger) -> Inspector {
+    pub fn new(
+        home: PathBuf,
+        state_dir: PathBuf,
+        procs: Box<dyn Procs>,
+        exe: PathBuf,
+        ledger: &Ledger,
+    ) -> Inspector {
         let maintenance = crate::maintenance::active(&state_dir);
-        let reason = if maintenance { "maintenance" } else { "bus restarted" };
+        let reason = if maintenance {
+            "maintenance"
+        } else {
+            "bus restarted"
+        };
         let mut interrupted = ledger.fail_interrupted_runs(reason).unwrap_or_else(|e| {
             log(format!("failing interrupted runs: {e:#}"));
             Vec::new()
@@ -297,7 +379,13 @@ impl Inspector {
         }
     }
 
-    fn finish(&self, l: &Ledger, run: &RunRow, v: Verdict, reason: Option<&str>) -> anyhow::Result<()> {
+    fn finish(
+        &self,
+        l: &Ledger,
+        run: &RunRow,
+        v: Verdict,
+        reason: Option<&str>,
+    ) -> anyhow::Result<()> {
         l.finish_run(run.id, v, reason)?;
         l.log_event(
             "job_run",
@@ -306,9 +394,22 @@ impl Inspector {
     }
 
     /// A failure of the run itself (`<job>!run`), then the run ends with `v`.
-    fn run_failure(&mut self, ctx: &Ctx, run: &RunRow, v: Verdict, msg: &str, now: DateTime<Local>) -> anyhow::Result<()> {
+    fn run_failure(
+        &mut self,
+        ctx: &Ctx,
+        run: &RunRow,
+        v: Verdict,
+        msg: &str,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<()> {
         if let Some(job) = self.sched.job(&run.tenant, &run.job).cloned() {
-            let r = CheckResult { check: run_check(&job.id), verdict: v, message: msg.to_string(), accepted: false, keys: None };
+            let r = CheckResult {
+                check: run_check(&job.id),
+                verdict: v,
+                message: msg.to_string(),
+                accepted: false,
+                keys: None,
+            };
             let mut jf = JobFires::default();
             self.apply(ctx, &run.tenant, &job, run, &r, &mut jf, now)?;
             self.react_job(ctx, &run.tenant, &job, run, jf, now)?;
@@ -320,17 +421,40 @@ impl Inspector {
     }
 
     /// A clean run closes an open `<job>!run` incident.
-    fn run_ok(&mut self, ctx: &Ctx, job: &Job, run: &RunRow, now: DateTime<Local>) -> anyhow::Result<()> {
+    fn run_ok(
+        &mut self,
+        ctx: &Ctx,
+        job: &Job,
+        run: &RunRow,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<()> {
         let mut jf = JobFires::default();
         self.apply_clean(ctx, job, run, &mut jf, now)?;
         self.react_job(ctx, &run.tenant, job, run, jf, now)
     }
 
     /// `PASS` for `<job>!run` when it has a streak to end.
-    fn apply_clean(&mut self, ctx: &Ctx, job: &Job, run: &RunRow, jf: &mut JobFires, now: DateTime<Local>) -> anyhow::Result<()> {
+    fn apply_clean(
+        &mut self,
+        ctx: &Ctx,
+        job: &Job,
+        run: &RunRow,
+        jf: &mut JobFires,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<()> {
         let check = run_check(&job.id);
-        if ctx.ledger.check_state(&run.tenant, &job.id, &check)?.is_some_and(|s| s.streak > 0) {
-            let r = CheckResult { check, verdict: Verdict::Pass, message: "clean run".into(), accepted: false, keys: None };
+        if ctx
+            .ledger
+            .check_state(&run.tenant, &job.id, &check)?
+            .is_some_and(|s| s.streak > 0)
+        {
+            let r = CheckResult {
+                check,
+                verdict: Verdict::Pass,
+                message: "clean run".into(),
+                accepted: false,
+                keys: None,
+            };
             self.apply(ctx, &run.tenant, job, run, &r, jf, now)?;
         }
         Ok(())
@@ -354,7 +478,15 @@ impl Inspector {
         let prev = l.check_state(tenant, &job.id, &r.check)?;
         if l.holds()?.check_held(tenant, &job.id, &r.check) {
             // Paused: recorded and shown, but the ladder does not move (nor does recovery).
-            return l.record_result(run.id, tenant, &job.id, r, prev.map_or(0, |s| s.streak), None, None);
+            return l.record_result(
+                run.id,
+                tenant,
+                &job.id,
+                r,
+                prev.map_or(0, |s| s.streak),
+                None,
+                None,
+            );
         }
         let (s, fires) = react::step(prev.as_ref(), tenant, job, r, now.with_timezone(&Utc));
         let s = self.act(ctx, tenant, job, run, r, s, &fires, jf, now)?;
@@ -363,7 +495,15 @@ impl Inspector {
             Fire::NewIncident { keys, .. } => Some(keys.as_slice()),
             _ => None,
         });
-        l.record_result(run.id, tenant, &job.id, r, s.streak, reaction(&fires), new_keys)
+        l.record_result(
+            run.id,
+            tenant,
+            &job.id,
+            r,
+            s.streak,
+            reaction(&fires),
+            new_keys,
+        )
     }
 
     /// Carry out what one step fired for the check alone (job-wide fires go into `jf`) and log
@@ -393,16 +533,29 @@ impl Inspector {
                 Fire::Notify => notify(ctx, &title, &line),
                 Fire::Triage => {
                     let to = if jf.to_cook { "cook" } else { "sous" };
-                    s.triage = Some(Triage { run: run.id, since: now.with_timezone(&Utc), to: to.into(), qid: None, decision: None, keys: r.keys.clone() });
+                    s.triage = Some(Triage {
+                        run: run.id,
+                        since: now.with_timezone(&Utc),
+                        to: to.into(),
+                        qid: None,
+                        decision: None,
+                        keys: r.keys.clone(),
+                    });
                     jf.triage.push((r.check.clone(), r.message.clone()));
                 }
                 Fire::TriageEnded { qid } => {
                     if let Some(q) = qid {
-                        l.close_question(*q, &format!("settled by the script: {}", r.verdict.as_str()))?;
+                        l.close_question(
+                            *q,
+                            &format!("settled by the script: {}", r.verdict.as_str()),
+                        )?;
                     }
                 }
                 Fire::Page => notify(ctx, &format!("‼ {title}"), &line),
-                Fire::Recovered { question_id, report_qid } => {
+                Fire::Recovered {
+                    question_id,
+                    report_qid,
+                } => {
                     notify(ctx, &title, "recovered");
                     // Both may stand for other checks of the job too: `react_job` closes them
                     // once no bad check points at them.
@@ -413,13 +566,20 @@ impl Inspector {
                 Fire::Escalate => jf.escalate = true,
                 Fire::ToSous => jf.sous = true,
                 Fire::HireCook => jf.hire = true,
-                Fire::NewIncident { question_id, report_qid, keys } => {
+                Fire::NewIncident {
+                    question_id,
+                    report_qid,
+                    keys,
+                } => {
                     // The acked incident ends without "recovered": its sous report question
                     // closes, and so does its escalation if the ack left it open and no other
                     // bad check of the job shares it.
                     let shared = |q: i64| -> anyhow::Result<bool> {
                         Ok(l.check_states(Some(tenant))?.iter().any(|o| {
-                            o.job == job.id && o.check != r.check && o.streak > 0 && (o.question_id == Some(q) || o.report_qid == Some(q))
+                            o.job == job.id
+                                && o.check != r.check
+                                && o.streak > 0
+                                && (o.question_id == Some(q) || o.report_qid == Some(q))
                         }))
                     };
                     if let Some(q) = question_id
@@ -442,7 +602,10 @@ impl Inspector {
                     )?;
                 }
                 Fire::KeysFull => {
-                    l.log_event("keys_full", &json!({"tenant": tenant, "job": job.id, "check": r.check, "run": run.id}))?;
+                    l.log_event(
+                        "keys_full",
+                        &json!({"tenant": tenant, "job": job.id, "check": r.check, "run": run.id}),
+                    )?;
                 }
             }
             l.log_event(
@@ -456,11 +619,26 @@ impl Inspector {
     /// What a run's checks asked of the job, once per run: one runbook, one escalation, one
     /// cook, whatever number of checks fired them. An escalation a recovered check left is
     /// closed only when no bad check of the job still points at it.
-    fn react_job(&mut self, ctx: &Ctx, tenant: &str, job: &Job, run: &RunRow, mut jf: JobFires, now: DateTime<Local>) -> anyhow::Result<()> {
+    fn react_job(
+        &mut self,
+        ctx: &Ctx,
+        tenant: &str,
+        job: &Job,
+        run: &RunRow,
+        mut jf: JobFires,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<()> {
         let l = ctx.ledger;
-        let bad: Vec<CheckState> = l.check_states(Some(tenant))?.into_iter().filter(|s| s.job == job.id && s.streak > 0).collect();
+        let bad: Vec<CheckState> = l
+            .check_states(Some(tenant))?
+            .into_iter()
+            .filter(|s| s.job == job.id && s.streak > 0)
+            .collect();
         for q in std::mem::take(&mut jf.close) {
-            if !bad.iter().any(|s| s.question_id == Some(q) || s.report_qid == Some(q)) {
+            if !bad
+                .iter()
+                .any(|s| s.question_id == Some(q) || s.report_qid == Some(q))
+            {
                 l.close_question(q, "recovered")?;
             }
         }
@@ -469,9 +647,12 @@ impl Inspector {
             // A fix was checked: a bad result goes to the human, not to another cook. A check
             // that started a new incident on this run is not the fix failing: it keeps its ladder.
             // (`act` dropped the job-wide steps of the held checks.)
-            let (renewed, held): (Vec<_>, Vec<_>) = bad.into_iter().partition(|s| jf.renewed.contains(&s.check));
-            let held: Vec<CheckState> =
-                held.into_iter().filter(|s| jf.only.as_ref().is_none_or(|o| o.contains(&s.check))).collect();
+            let (renewed, held): (Vec<_>, Vec<_>) =
+                bad.into_iter().partition(|s| jf.renewed.contains(&s.check));
+            let held: Vec<CheckState> = held
+                .into_iter()
+                .filter(|s| jf.only.as_ref().is_none_or(|o| o.contains(&s.check)))
+                .collect();
             if !held.is_empty() {
                 self.fix_did_not_hold(ctx, tenant, job, held, now)?;
             }
@@ -490,12 +671,24 @@ impl Inspector {
             super::sous::hand(ctx, tenant, job, run, &bad)?;
         }
         if jf.hire && !l.investigating(tenant, &job.id)? {
-            let rid = l.begin_run(tenant, &job.id, Purpose::Investigate, Phase::Queued, None, false)?;
+            let rid = l.begin_run(
+                tenant,
+                &job.id,
+                Purpose::Investigate,
+                Phase::Queued,
+                None,
+                false,
+            )?;
             l.set_run_check(rid, bad.first().map_or("", |s| s.check.as_str()))?;
             let dir = run.path.clone().unwrap_or_default();
             l.set_run_path(rid, &dir)?;
             let Some(b) = investigation_brief(l, tenant, job, &bad, Path::new(&dir))? else {
-                return self.finish(l, &l.run(rid)?.expect("just begun"), Verdict::NA, Some("no bad check to investigate"));
+                return self.finish(
+                    l,
+                    &l.run(rid)?.expect("just begun"),
+                    Verdict::NA,
+                    Some("no bad check to investigate"),
+                );
             };
             if let Some(agent) = self.try_hire(ctx, rid, tenant, job, b, now)? {
                 set_cook(l, bad, agent)?;
@@ -507,15 +700,28 @@ impl Inspector {
     /// A checkup's cook was refused (budget, slots): the WARN checks of its run waiting for
     /// that cook go to the sous instead, once (their triage then names the sous, and the
     /// cook's brief, if it is hired later, leaves them out).
-    fn triage_without_cook(&self, ctx: &Ctx, run_id: i64, tenant: &str, job: &Job) -> anyhow::Result<()> {
+    fn triage_without_cook(
+        &self,
+        ctx: &Ctx,
+        run_id: i64,
+        tenant: &str,
+        job: &Job,
+    ) -> anyhow::Result<()> {
         let l = ctx.ledger;
         let mut warns = Vec::new();
         for mut s in l.check_states(Some(tenant))? {
-            let Some(t) = s.triage.as_mut().filter(|t| s.job == job.id && t.run == run_id && t.waiting() && t.to == "cook") else {
+            let Some(t) = s
+                .triage
+                .as_mut()
+                .filter(|t| s.job == job.id && t.run == run_id && t.waiting() && t.to == "cook")
+            else {
                 continue;
             };
             t.to = "sous".into();
-            let msg = l.last_result(tenant, &job.id, &s.check)?.map(|(r, _)| r.message).unwrap_or_default();
+            let msg = l
+                .last_result(tenant, &job.id, &s.check)?
+                .map(|(r, _)| r.message)
+                .unwrap_or_default();
             warns.push((s.check.clone(), msg));
             l.put_check_state(&s)?;
         }
@@ -529,17 +735,36 @@ impl Inspector {
 
     /// The run's new WARN checks go to the tenant's sous to triage. Without a sous, or when the
     /// prompt fails, they wait: the pass gets them after `triage::WAIT`.
-    fn ask_sous_to_triage(&self, ctx: &Ctx, tenant: &str, job: &Job, run: &RunRow, warns: &[(String, String)]) {
+    fn ask_sous_to_triage(
+        &self,
+        ctx: &Ctx,
+        tenant: &str,
+        job: &Job,
+        run: &RunRow,
+        warns: &[(String, String)],
+    ) {
         let res = (|| -> anyhow::Result<()> {
             let Some(sous) = ctx.ledger.sous_of(tenant)? else {
-                log(format!("triage {tenant}/{}: no sous; the pass gets it in an hour", job.id));
+                log(format!(
+                    "triage {tenant}/{}: no sous; the pass gets it in an hour",
+                    job.id
+                ));
                 return Ok(());
             };
-            let text = super::triage::sous_prompt(tenant, &job.id, run.id, run.path.as_deref().unwrap_or(""), warns);
+            let text = super::triage::sous_prompt(
+                tenant,
+                &job.id,
+                run.id,
+                run.path.as_deref().unwrap_or(""),
+                warns,
+            );
             ctx.prompt(&sous, "kitchen", &text)
         })();
         if let Err(e) = res {
-            log(format!("triage {tenant}/{}: prompting the sous: {e:#}", job.id));
+            log(format!(
+                "triage {tenant}/{}: prompting the sous: {e:#}",
+                job.id
+            ));
         }
     }
 
@@ -555,17 +780,33 @@ impl Inspector {
             if holds.check_held(&s.tenant, &s.job, &s.check) {
                 continue;
             }
-            let Some(job) = self.sched.job(&s.tenant, &s.job).cloned() else { continue };
+            let Some(job) = self.sched.job(&s.tenant, &s.job).cloned() else {
+                continue;
+            };
             match &t.decision {
                 Some(d) if !d.applied => {
                     let Some(run) = l.run(t.run)? else { continue };
-                    let (v, word) = if d.ok { (Verdict::Pass, "ok") } else { (Verdict::Fail, "fail") };
+                    let (v, word) = if d.ok {
+                        (Verdict::Pass, "ok")
+                    } else {
+                        (Verdict::Fail, "fail")
+                    };
                     // A fail carries the WARN run's keys: on an acked check a new one starts a new incident.
                     let keys = if d.ok { None } else { t.keys.clone() };
-                    let r = CheckResult { check: s.check.clone(), verdict: v, message: format!("triaged {word} by {}: {}", d.by, d.why), accepted: false, keys };
-                    let mut jf = JobFires { only: Some(vec![s.check.clone()]), ..JobFires::default() };
+                    let r = CheckResult {
+                        check: s.check.clone(),
+                        verdict: v,
+                        message: format!("triaged {word} by {}: {}", d.by, d.why),
+                        accepted: false,
+                        keys,
+                    };
+                    let mut jf = JobFires {
+                        only: Some(vec![s.check.clone()]),
+                        ..JobFires::default()
+                    };
                     let (n, fires) = react::step(Some(&s), &s.tenant, &job, &r, now_utc);
-                    let mut n = self.act(ctx, &s.tenant, &job, &run, &r, n, &fires, &mut jf, now)?;
+                    let mut n =
+                        self.act(ctx, &s.tenant, &job, &run, &r, n, &fires, &mut jf, now)?;
                     for f in &fires {
                         if let Fire::NewIncident { keys, .. } = f {
                             l.set_new_keys(run.id, &s.check, keys)?;
@@ -581,20 +822,36 @@ impl Inspector {
                 None if t.qid.is_none() && now_utc - t.since >= super::triage::WAIT => {
                     let agent = match l.sous_of(&s.tenant)? {
                         Some(a) => Some(a.id),
-                        None => l.run(t.run)?.and_then(|r| r.agent_id).or(l.chef()?.map(|c| c.id)),
+                        None => l
+                            .run(t.run)?
+                            .and_then(|r| r.agent_id)
+                            .or(l.chef()?.map(|c| c.id)),
                     };
-                    let msg = l.last_result(&s.tenant, &s.job, &s.check)?.map(|(r, _)| r.message).unwrap_or_default();
+                    let msg = l
+                        .last_result(&s.tenant, &s.job, &s.check)?
+                        .map(|(r, _)| r.message)
+                        .unwrap_or_default();
                     let since = t.since.with_timezone(&Local).format("%H:%M").to_string();
                     let lang = ctx.cfg.lang(&s.tenant);
-                    let text = super::triage::question(lang, &s.tenant, &s.job, &s.check, &since, &msg);
+                    let text =
+                        super::triage::question(lang, &s.tenant, &s.job, &s.check, &since, &msg);
                     let Some(agent) = agent else {
                         notify(ctx, &format!("{} › {}/{}", s.tenant, s.job, s.check), &text);
                         continue;
                     };
                     let key = format!("{}/{}/{} triage", s.tenant, s.job, s.check);
-                    let qid = l.open_check_question(&s.tenant, agent, &key, &text, &super::triage::options(lang))?;
+                    let qid = l.open_check_question(
+                        &s.tenant,
+                        agent,
+                        &key,
+                        &text,
+                        &super::triage::options(lang),
+                    )?;
                     let mut n = s.clone();
-                    n.triage = Some(Triage { qid: Some(qid), ..t });
+                    n.triage = Some(Triage {
+                        qid: Some(qid),
+                        ..t
+                    });
                     l.put_check_state(&n)?;
                     l.log_event("triage_to_pass", &json!({"tenant": s.tenant, "job": s.job, "check": s.check, "question": qid}))?;
                 }
@@ -606,7 +863,14 @@ impl Inspector {
 
     /// One escalation per job: the bad checks without one join the job's open escalation,
     /// or get a new pass question that lists them all.
-    fn escalate(&mut self, ctx: &Ctx, tenant: &str, job: &Job, bad: Vec<CheckState>, now: DateTime<Local>) -> anyhow::Result<()> {
+    fn escalate(
+        &mut self,
+        ctx: &Ctx,
+        tenant: &str,
+        job: &Job,
+        bad: Vec<CheckState>,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<()> {
         let l = ctx.ledger;
         let now_utc = now.with_timezone(&Utc);
         let mut open = None;
@@ -620,16 +884,32 @@ impl Inspector {
         }
         let lang = ctx.cfg.lang(tenant);
         let text_of = |results: &[(CheckResult, u32)]| match results {
-            [(r, streak)] => format!("{tenant} › {}: {}", job.id, lang.bad_check_line(&r.check, r.verdict.as_str(), *streak, &r.message)),
-            _ => format!("{tenant} › {}: {}:\n{}", job.id, lang.bad_checks(results.len()), brief::bad_lines(lang, results)),
+            [(r, streak)] => format!(
+                "{tenant} › {}: {}",
+                job.id,
+                lang.bad_check_line(&r.check, r.verdict.as_str(), *streak, &r.message)
+            ),
+            _ => format!(
+                "{tenant} › {}: {}:\n{}",
+                job.id,
+                lang.bad_checks(results.len()),
+                brief::bad_lines(lang, results)
+            ),
         };
-        let (fresh, on): (Vec<CheckState>, Vec<CheckState>) = bad.into_iter().partition(|s| s.question_id.is_none());
-        let Some(first) = fresh.first() else { return Ok(()) };
+        let (fresh, on): (Vec<CheckState>, Vec<CheckState>) =
+            bad.into_iter().partition(|s| s.question_id.is_none());
+        let Some(first) = fresh.first() else {
+            return Ok(());
+        };
         let (qid, at) = match open {
             Some((q, at)) => {
                 // The question lists every check on it, with its newest message: the human never
                 // acks a check the text did not show.
-                let all: Vec<CheckState> = on.into_iter().filter(|s| s.question_id == Some(q)).chain(fresh.iter().cloned()).collect();
+                let all: Vec<CheckState> = on
+                    .into_iter()
+                    .filter(|s| s.question_id == Some(q))
+                    .chain(fresh.iter().cloned())
+                    .collect();
                 let text = text_of(&last_results(l, tenant, &job.id, &all)?);
                 l.set_question_text(q, &text)?;
                 notify(ctx, &format!("{tenant} › {}", job.id), &text);
@@ -644,7 +924,16 @@ impl Inspector {
                 };
                 let text = text_of(&results);
                 let key = format!("{tenant}/{}/{}", job.id, first.check);
-                (l.open_check_question(tenant, sous.id, &key, &text, &super::answer::options(lang, tenant))?, Some(now_utc))
+                (
+                    l.open_check_question(
+                        tenant,
+                        sous.id,
+                        &key,
+                        &text,
+                        &super::answer::options(lang, tenant),
+                    )?,
+                    Some(now_utc),
+                )
             }
         };
         for mut s in fresh {
@@ -656,7 +945,11 @@ impl Inspector {
     }
 
     fn start_runbook(&mut self, tenant: &str, job: &Job, run: &RunRow) {
-        let (Some(argv), Some(root), Some(dir)) = (&job.runbook, self.sched.root(tenant), &run.path) else { return };
+        let (Some(argv), Some(root), Some(dir)) =
+            (&job.runbook, self.sched.root(tenant), &run.path)
+        else {
+            return;
+        };
         let spec = RunSpec {
             run_id: run.id,
             purpose: Purpose::Runbook,
@@ -676,7 +969,15 @@ impl Inspector {
 
     /// Hire a scheduled cook for a run. `Ok(None)`: the run waits in `queued` (no slot, no
     /// budget, the per-tick limit, or a failed launch, retried next tick).
-    fn try_hire(&mut self, ctx: &Ctx, run_id: i64, tenant: &str, job: &Job, brief_text: String, now: DateTime<Local>) -> anyhow::Result<Option<i64>> {
+    fn try_hire(
+        &mut self,
+        ctx: &Ctx,
+        run_id: i64,
+        tenant: &str,
+        job: &Job,
+        brief_text: String,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<Option<i64>> {
         let l = ctx.ledger;
         if self.hires_left == 0 {
             l.set_run_phase(run_id, Phase::Queued, Some("waiting: hire limit per tick"))?;
@@ -715,7 +1016,9 @@ impl Inspector {
 
     fn finished(&mut self, ctx: &Ctx, f: &Finished, now: DateTime<Local>) -> anyhow::Result<()> {
         let l = ctx.ledger;
-        let Some(run) = l.run(f.run_id)? else { return Ok(()) };
+        let Some(run) = l.run(f.run_id)? else {
+            return Ok(());
+        };
         match f.purpose {
             Purpose::Runbook => {
                 l.log_event("runbook", &json!({"tenant": run.tenant, "job": run.job, "run": run.id, "exit": format!("{:?}", f.exit)}))
@@ -776,7 +1079,10 @@ impl Inspector {
         let l = ctx.ledger;
         for run in l.runs_in(Phase::Agent)? {
             let Some(agent) = run.agent_id else { continue };
-            let ended = l.task_of(agent)?.filter(|t| t.ended_at.is_some()).map(|t| t.status);
+            let ended = l
+                .task_of(agent)?
+                .filter(|t| t.ended_at.is_some())
+                .map(|t| t.status);
             let closed = l.agent(agent)?.is_none_or(|a| a.closed_at.is_some());
             let status = match (ended, closed) {
                 (Some(s), _) => s,
@@ -784,7 +1090,11 @@ impl Inspector {
                 (None, false) => continue,
             };
             if run.purpose == Purpose::Investigate {
-                let v = if status == "done" { Verdict::Pass } else { Verdict::Fail };
+                let v = if status == "done" {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail
+                };
                 self.finish(l, &run, v, Some(&format!("cook {status}")))?;
                 if status == "done" {
                     self.verify_fix(l, &run, agent)?;
@@ -794,7 +1104,10 @@ impl Inspector {
                     self.run_ok(ctx, &job, &run, now)?;
                 }
                 self.finish(l, &run, run.script_verdict.unwrap_or(Verdict::Pass), None)?;
-                if run.script_verdict.is_some_and(|v| matches!(v, Verdict::Fail | Verdict::Unknown)) {
+                if run
+                    .script_verdict
+                    .is_some_and(|v| matches!(v, Verdict::Fail | Verdict::Unknown))
+                {
                     self.verify_fix(l, &run, agent)?;
                 }
             } else if status == "canceled" {
@@ -825,15 +1138,24 @@ impl Inspector {
             return Ok(());
         }
         l.request_verify(&run.tenant, &run.job)?;
-        l.log_event("verify_requested", &json!({"tenant": run.tenant, "job": run.job, "run": run.id, "agent": agent}))
+        l.log_event(
+            "verify_requested",
+            &json!({"tenant": run.tenant, "job": run.job, "run": run.id, "agent": agent}),
+        )
     }
 
     /// A fix is worth a verification run: the job has a command and a check still bad.
     fn wants_verify(&self, l: &Ledger, tenant: &str, job: &str) -> anyhow::Result<bool> {
-        if self.sched.job(tenant, job).is_none_or(|j| j.command.is_none()) {
+        if self
+            .sched
+            .job(tenant, job)
+            .is_none_or(|j| j.command.is_none())
+        {
             return Ok(false);
         }
-        Ok(l.check_states(Some(tenant))?.iter().any(|s| s.job == job && s.streak > 0))
+        Ok(l.check_states(Some(tenant))?
+            .iter()
+            .any(|s| s.job == job && s.streak > 0))
     }
 
     /// A `fix-<job>` cook (the sous's, after the ladder's `sous` step or an assigned fix) ended
@@ -856,14 +1178,25 @@ impl Inspector {
 
     /// A verification run found checks still bad: the fix did not hold. No new cook in this
     /// streak; one pass question (ack, or hand to the sous) replaces the job's open escalation.
-    fn fix_did_not_hold(&mut self, ctx: &Ctx, tenant: &str, job: &Job, bad: Vec<CheckState>, now: DateTime<Local>) -> anyhow::Result<()> {
+    fn fix_did_not_hold(
+        &mut self,
+        ctx: &Ctx,
+        tenant: &str,
+        job: &Job,
+        bad: Vec<CheckState>,
+        now: DateTime<Local>,
+    ) -> anyhow::Result<()> {
         let l = ctx.ledger;
         let results = last_results(l, tenant, &job.id, &bad)?;
         let lang = ctx.cfg.lang(tenant);
         let lines = brief::bad_lines(lang, &results);
         l.log_event("fix_failed", &json!({"tenant": tenant, "job": job.id, "checks": bad.iter().map(|s| &s.check).collect::<Vec<_>>()}))?;
         let Some(sous) = l.sous_of(tenant)? else {
-            notify(ctx, &format!("{tenant} › {}", job.id), &format!("fix did not hold: {lines} (no sous)"));
+            notify(
+                ctx,
+                &format!("{tenant} › {}", job.id),
+                &format!("fix did not hold: {lines} (no sous)"),
+            );
             return Ok(());
         };
         let mut old: Vec<i64> = bad.iter().filter_map(|s| s.question_id).collect();
@@ -873,9 +1206,19 @@ impl Inspector {
                 l.close_question(q, "fix did not hold")?;
             }
         }
-        let text = format!("{tenant} › {}: {}:\n{lines}", job.id, lang.fix_did_not_hold());
+        let text = format!(
+            "{tenant} › {}: {}:\n{lines}",
+            job.id,
+            lang.fix_did_not_hold()
+        );
         let key = format!("{tenant}/{}/{}", job.id, bad[0].check);
-        let qid = l.open_check_question(tenant, sous.id, &key, &text, &super::answer::options(lang, tenant))?;
+        let qid = l.open_check_question(
+            tenant,
+            sous.id,
+            &key,
+            &text,
+            &super::answer::options(lang, tenant),
+        )?;
         let now_utc = now.with_timezone(&Utc);
         for mut s in bad {
             s.question_id = Some(qid);
@@ -896,7 +1239,10 @@ impl Inspector {
             }
             let job = self.sched.job(&run.tenant, &run.job).cloned();
             let paused = holds.tenant_held(&run.tenant)
-                || l.jobs(Some(&run.tenant))?.iter().find(|j| j.id == run.job).is_none_or(|j| j.paused);
+                || l.jobs(Some(&run.tenant))?
+                    .iter()
+                    .find(|j| j.id == run.job)
+                    .is_none_or(|j| j.paused);
             let Some(job) = job.filter(|_| !paused || run.purpose == Purpose::Investigate) else {
                 self.finish(l, &run, Verdict::NA, Some("job paused or removed"))?;
                 continue;
@@ -914,14 +1260,23 @@ impl Inspector {
             let dir = run.path.as_deref().map(Path::new);
             // An investigation briefs the job's checks that are bad now, not when it queued.
             let bad: Vec<CheckState> = if run.purpose == Purpose::Investigate {
-                l.check_states(Some(&run.tenant))?.into_iter().filter(|s| s.job == job.id && s.streak > 0).collect()
+                l.check_states(Some(&run.tenant))?
+                    .into_iter()
+                    .filter(|s| s.job == job.id && s.streak > 0)
+                    .collect()
             } else {
                 vec![]
             };
             let b = match run.purpose {
                 Purpose::Script => checkup_brief(l, &run.tenant, &job, run.id, dir)?,
                 Purpose::Agent => brief::job_brief(&job, run.id, None, false),
-                Purpose::Investigate => match investigation_brief(l, &run.tenant, &job, &bad, dir.unwrap_or(Path::new("")))? {
+                Purpose::Investigate => match investigation_brief(
+                    l,
+                    &run.tenant,
+                    &job,
+                    &bad,
+                    dir.unwrap_or(Path::new("")),
+                )? {
                     Some(b) => b,
                     None => {
                         self.finish(l, &run, Verdict::NA, Some("the checks recovered"))?;
@@ -959,23 +1314,53 @@ impl Inspector {
                 _ => (Purpose::Script, Phase::Script),
             };
             let phase = if d.skipped { Phase::Skipped } else { phase };
-            let rid = l.begin_run(&d.tenant, &job.id, purpose, phase, d.next_due.map(|t| t.with_timezone(&Utc)), d.took_request)?;
+            let rid = l.begin_run(
+                &d.tenant,
+                &job.id,
+                purpose,
+                phase,
+                d.next_due.map(|t| t.with_timezone(&Utc)),
+                d.took_request,
+            )?;
             if d.skipped {
-                l.log_event("job_skipped", &json!({"tenant": d.tenant, "job": job.id, "run": rid}))?;
+                l.log_event(
+                    "job_skipped",
+                    &json!({"tenant": d.tenant, "job": job.id, "run": rid}),
+                )?;
                 continue;
             }
-            let root = self.sched.root(&d.tenant).map(Path::to_path_buf).unwrap_or_default();
+            let root = self
+                .sched
+                .root(&d.tenant)
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
             let dir = run_dir(&root, &job.id, rid, now);
             l.set_run_path(rid, &dir.display().to_string())?;
-            l.log_event("job_run", &json!({"tenant": d.tenant, "job": job.id, "run": rid, "phase": "start"}))?;
+            l.log_event(
+                "job_run",
+                &json!({"tenant": d.tenant, "job": job.id, "run": rid, "phase": "start"}),
+            )?;
             let Some(run) = l.run(rid)? else { continue };
             if purpose == Purpose::Agent {
-                self.try_hire(ctx, rid, &d.tenant, job, brief::job_brief(job, rid, None, false), now)?;
+                self.try_hire(
+                    ctx,
+                    rid,
+                    &d.tenant,
+                    job,
+                    brief::job_brief(job, rid, None, false),
+                    now,
+                )?;
                 continue;
             }
             let argv = if is_chef {
                 chef_busy = true;
-                vec![self.exe.display().to_string(), "jobs".into(), "deliver".into(), "--run".into(), rid.to_string()]
+                vec![
+                    self.exe.display().to_string(),
+                    "jobs".into(),
+                    "deliver".into(),
+                    "--run".into(),
+                    rid.to_string(),
+                ]
             } else {
                 job.command.clone().unwrap_or_default()
             };
@@ -1009,13 +1394,22 @@ impl Inspector {
             if holds.check_held(&s.tenant, &s.job, &s.check) {
                 continue;
             }
-            let Some(job) = self.sched.job(&s.tenant, &s.job) else { continue };
+            let Some(job) = self.sched.job(&s.tenant, &s.job) else {
+                continue;
+            };
             if react::repage(&s, job, now_utc) {
                 if s.question_id.is_none_or(|q| paged.insert(q)) {
                     notify(
                         ctx,
                         &format!("‼ {} › {}/{}", s.tenant, s.job, s.check),
-                        &format!("still {} ×{}: ack with `kitchen jobs ack {}/{}/{}`", s.verdict.as_str(), s.streak, s.tenant, s.job, s.check),
+                        &format!(
+                            "still {} ×{}: ack with `kitchen jobs ack {}/{}/{}`",
+                            s.verdict.as_str(),
+                            s.streak,
+                            s.tenant,
+                            s.job,
+                            s.check
+                        ),
                     );
                 }
                 s.paged_at = Some(now_utc);
@@ -1037,7 +1431,14 @@ impl Inspector {
             .unwrap_or_default()
             .iter()
             .filter(|s| s.question_id.is_some())
-            .filter_map(|s| l.runs(&s.tenant, &s.job, 1).ok()?.into_iter().next()?.path.map(PathBuf::from))
+            .filter_map(|s| {
+                l.runs(&s.tenant, &s.job, 1)
+                    .ok()?
+                    .into_iter()
+                    .next()?
+                    .path
+                    .map(PathBuf::from)
+            })
             .collect();
         for (tenant, root) in self.sched.roots() {
             if tenant != CHEF {
@@ -1073,7 +1474,8 @@ mod tests {
         format!(r#"{{"check":"{check}","verdict":"{verdict}","message":"{check} is {verdict}"}}"#)
     }
 
-    const SERVER: &str = "[[job]]\nid = \"server\"\ncommand = [\"sh\", \"s.sh\"]\nschedule = \"every 15m\"\n";
+    const SERVER: &str =
+        "[[job]]\nid = \"server\"\ncommand = [\"sh\", \"s.sh\"]\nschedule = \"every 15m\"\n";
 
     impl H {
         fn new(checks: &str) -> H {
@@ -1095,7 +1497,13 @@ mod tests {
                 PathBuf::from("kitchen-exe"),
                 &ledger,
             );
-            let h = H { dir, api, ledger, procs, insp };
+            let h = H {
+                dir,
+                api,
+                ledger,
+                procs,
+                insp,
+            };
             h.write_home(max_cooks, home_extra);
             h.write_checks(checks);
             h
@@ -1136,14 +1544,22 @@ mod tests {
         }
 
         fn last(&self) -> RunSpec {
-            self.procs.started().last().cloned().expect("nothing started")
+            self.procs
+                .started()
+                .last()
+                .cloned()
+                .expect("nothing started")
         }
 
         /// Start the due run at `now`, finish it with `exit`/`stdout`, read the result a minute later.
         fn cycle(&mut self, now: DateTime<Local>, exit: Exit, stdout: &str) -> i64 {
             let before = self.procs.started().len();
             self.tick(now);
-            assert_eq!(self.procs.started().len(), before + 1, "a run starts at {now}");
+            assert_eq!(
+                self.procs.started().len(),
+                before + 1,
+                "a run starts at {now}"
+            );
             let id = self.last().run_id;
             self.procs.finish(id, exit, stdout);
             self.tick(now + Duration::minutes(1));
@@ -1155,15 +1571,29 @@ mod tests {
         }
 
         fn notes(&self) -> Vec<String> {
-            self.api.calls().into_iter().filter(|c| c.starts_with("notify ")).collect()
+            self.api
+                .calls()
+                .into_iter()
+                .filter(|c| c.starts_with("notify "))
+                .collect()
         }
 
         fn check_questions(&self) -> Vec<crate::ledger::Question> {
-            self.ledger.open_questions().unwrap().into_iter().filter(|q| q.kind == QKind::Check).collect()
+            self.ledger
+                .open_questions()
+                .unwrap()
+                .into_iter()
+                .filter(|q| q.kind == QKind::Check)
+                .collect()
         }
 
         fn job_cooks(&self) -> Vec<crate::ledger::Agent> {
-            self.ledger.live_agents().unwrap().into_iter().filter(|a| a.job.is_some()).collect()
+            self.ledger
+                .live_agents()
+                .unwrap()
+                .into_iter()
+                .filter(|a| a.job.is_some())
+                .collect()
         }
 
         fn fifteen(&self, n: i64) -> DateTime<Local> {
@@ -1177,21 +1607,40 @@ mod tests {
         h.tick(at(9, 0));
         let s = h.last();
         assert_eq!(s.argv, vec!["sh".to_string(), "s.sh".to_string()]);
-        assert_eq!((s.purpose, s.tenant.as_str(), s.job.as_str(), s.prod), (Purpose::Script, "t", "server", false));
+        assert_eq!(
+            (s.purpose, s.tenant.as_str(), s.job.as_str(), s.prod),
+            (Purpose::Script, "t", "server", false)
+        );
         assert_eq!(s.cwd, h.root());
-        assert!(s.out_dir.starts_with(h.root().join(".kitchen").join("runs").join("server")), "{}", s.out_dir.display());
+        assert!(
+            s.out_dir
+                .starts_with(h.root().join(".kitchen").join("runs").join("server")),
+            "{}",
+            s.out_dir.display()
+        );
         let run = h.ledger.run(s.run_id).unwrap().unwrap();
         assert_eq!(run.phase, Phase::Script);
-        assert_eq!(run.path.as_deref(), Some(s.out_dir.display().to_string().as_str()));
+        assert_eq!(
+            run.path.as_deref(),
+            Some(s.out_dir.display().to_string().as_str())
+        );
         h.tick(at(9, 0));
         h.tick(at(9, 5));
-        assert_eq!(h.procs.started().len(), 1, "no second run while the first runs or before it is due");
+        assert_eq!(
+            h.procs.started().len(),
+            1,
+            "no second run while the first runs or before it is due"
+        );
     }
 
     #[test]
     fn finished_run_records_results_and_notifies_fail() {
         let mut h = H::new(SERVER);
-        let id = h.cycle(at(9, 0), Exit::Code(0), &[env("disk", "FAIL"), env("cpu", "PASS")].join("\n"));
+        let id = h.cycle(
+            at(9, 0),
+            Exit::Code(0),
+            &[env("disk", "FAIL"), env("cpu", "PASS")].join("\n"),
+        );
         let run = h.ledger.run(id).unwrap().unwrap();
         assert_eq!((run.phase, run.verdict), (Phase::Done, Some(Verdict::Fail)));
         assert_eq!(h.ledger.results(id).unwrap().len(), 2);
@@ -1199,7 +1648,12 @@ mod tests {
         // The default ladder's first step is `sous`; without a sous it falls back to a notification.
         let n = h.notes();
         assert_eq!(n.len(), 1, "{n:?}");
-        assert!(n[0].contains("t › server") && n[0].contains("disk is FAIL") && n[0].contains("no sous"), "{n:?}");
+        assert!(
+            n[0].contains("t › server")
+                && n[0].contains("disk is FAIL")
+                && n[0].contains("no sous"),
+            "{n:?}"
+        );
     }
 
     #[test]
@@ -1209,8 +1663,17 @@ mod tests {
         h.cycle(at(9, 0), Exit::Code(0), &env("disk", "FAIL"));
         let s = h.state("server", "disk").unwrap();
         assert!(s.handed_at.is_some() && s.question_id.is_none(), "{s:?}");
-        let p: Vec<String> = h.api.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps ")).collect();
-        assert!(p.iter().any(|c| c.contains("the ladder hands it to you") && c.contains("fix-server")), "{p:?}");
+        let p: Vec<String> = h
+            .api
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt ps "))
+            .collect();
+        assert!(
+            p.iter()
+                .any(|c| c.contains("the ladder hands it to you") && c.contains("fix-server")),
+            "{p:?}"
+        );
         assert!(h.notes().is_empty(), "no notification: {:?}", h.notes());
     }
 
@@ -1222,9 +1685,15 @@ mod tests {
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "FAIL"));
         let qs = h.check_questions();
         assert_eq!(qs.len(), 1);
-        assert_eq!((qs[0].owner.as_str(), qs[0].agent_id, qs[0].tenant.as_str()), ("human", sous, "t"));
+        assert_eq!(
+            (qs[0].owner.as_str(), qs[0].agent_id, qs[0].tenant.as_str()),
+            ("human", sous, "t")
+        );
         assert!(qs[0].text.contains("disk"), "{}", qs[0].text);
-        assert_eq!(qs[0].options, crate::inspector::answer::options(crate::lang::Lang::En, "t"));
+        assert_eq!(
+            qs[0].options,
+            crate::inspector::answer::options(crate::lang::Lang::En, "t")
+        );
         let s = h.state("server", "disk").unwrap();
         assert_eq!(s.question_id, Some(qs[0].id));
         assert!(s.escalated_at.is_some());
@@ -1237,7 +1706,11 @@ mod tests {
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "FAIL"));
         let qs = h.check_questions();
-        assert_eq!(qs[0].text, "t › server: проверка `disk` FAIL 2 раз(а) подряд: disk is FAIL", "{}", qs[0].text);
+        assert_eq!(
+            qs[0].text, "t › server: проверка `disk` FAIL 2 раз(а) подряд: disk is FAIL",
+            "{}",
+            qs[0].text
+        );
         assert_eq!(qs[0].options, crate::lang::Lang::Ru.escalation_options("t"));
     }
 
@@ -1265,11 +1738,27 @@ mod tests {
         assert_eq!(cooks.len(), 1, "one investigation cook: {cooks:?}");
         assert_eq!(cooks[0].parent_id, Some(sous));
         assert_eq!(h.check_questions().len(), 1);
-        assert_eq!(h.ledger.question(dialog).unwrap().unwrap().status, QStatus::Open, "the sous dialog is untouched");
-        let inv: Vec<_> = h.ledger.runs("t", "server", 50).unwrap().into_iter().filter(|r| r.purpose == Purpose::Investigate).collect();
+        assert_eq!(
+            h.ledger.question(dialog).unwrap().unwrap().status,
+            QStatus::Open,
+            "the sous dialog is untouched"
+        );
+        let inv: Vec<_> = h
+            .ledger
+            .runs("t", "server", 50)
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.purpose == Purpose::Investigate)
+            .collect();
         assert_eq!(inv.len(), 1);
-        assert_eq!((inv[0].phase, inv[0].check.as_deref()), (Phase::Agent, Some("disk")));
-        assert_eq!(h.state("server", "disk").unwrap().cook_id, Some(cooks[0].id));
+        assert_eq!(
+            (inv[0].phase, inv[0].check.as_deref()),
+            (Phase::Agent, Some("disk"))
+        );
+        assert_eq!(
+            h.state("server", "disk").unwrap().cook_id,
+            Some(cooks[0].id)
+        );
     }
 
     const SITES: [&str; 5] = ["CWT", "HTB", "MTB", "SLZ", "TSO"];
@@ -1281,28 +1770,51 @@ mod tests {
     impl H {
         /// Every brief written so far, oldest first.
         fn briefs(&self) -> Vec<String> {
-            let Ok(rd) = std::fs::read_dir(self.dir.path().join("state").join("briefs")) else { return vec![] };
+            let Ok(rd) = std::fs::read_dir(self.dir.path().join("state").join("briefs")) else {
+                return vec![];
+            };
             let mut paths: Vec<_> = rd.map(|e| e.unwrap().path()).collect();
             paths.sort();
-            paths.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect()
+            paths
+                .iter()
+                .map(|p| std::fs::read_to_string(p).unwrap())
+                .collect()
         }
 
         fn investigations(&self) -> Vec<RunRow> {
-            self.ledger.runs("t", "server", 50).unwrap().into_iter().filter(|r| r.purpose == Purpose::Investigate).collect()
+            self.ledger
+                .runs("t", "server", 50)
+                .unwrap()
+                .into_iter()
+                .filter(|r| r.purpose == Purpose::Investigate)
+                .collect()
         }
     }
 
     #[test]
     fn one_bad_run_hires_one_cook_for_all_its_checks() {
-        let mut h = H::with(&format!("{SERVER}ladder = {{ 1 = \"create_task\" }}\n"), 5, "");
+        let mut h = H::with(
+            &format!("{SERVER}ladder = {{ 1 = \"create_task\" }}\n"),
+            5,
+            "",
+        );
         h.cycle(h.fifteen(0), Exit::Code(0), &five_fails());
         h.tick(h.fifteen(0) + Duration::minutes(2));
-        assert_eq!(h.job_cooks().len(), 1, "one cook for one bad run: {:?}", h.job_cooks());
+        assert_eq!(
+            h.job_cooks().len(),
+            1,
+            "one cook for one bad run: {:?}",
+            h.job_cooks()
+        );
         assert_eq!(h.investigations().len(), 1, "{:?}", h.investigations());
         let briefs = h.briefs();
         assert_eq!(briefs.len(), 1);
         for s in SITES {
-            assert!(briefs[0].contains(&format!("`{s}`")), "{s} missing from the brief:\n{}", briefs[0]);
+            assert!(
+                briefs[0].contains(&format!("`{s}`")),
+                "{s} missing from the brief:\n{}",
+                briefs[0]
+            );
         }
         let cook = h.job_cooks()[0].id;
         for s in SITES {
@@ -1312,7 +1824,11 @@ mod tests {
 
     #[test]
     fn no_new_cook_while_the_jobs_cook_is_live() {
-        let mut h = H::with(&format!("{SERVER}ladder = {{ 1 = \"create_task\", 2 = \"create_task\" }}\n"), 5, "");
+        let mut h = H::with(
+            &format!("{SERVER}ladder = {{ 1 = \"create_task\", 2 = \"create_task\" }}\n"),
+            5,
+            "",
+        );
         h.cycle(h.fifteen(0), Exit::Code(0), &env("CWT", "FAIL"));
         assert_eq!(h.job_cooks().len(), 1);
         // The next run: the same check again, and checks failing for the first time.
@@ -1324,7 +1840,11 @@ mod tests {
 
     #[test]
     fn no_new_cook_while_the_jobs_cook_is_queued() {
-        let mut h = H::with(&format!("{SERVER}ladder = {{ 1 = \"create_task\" }}\n"), 0, "");
+        let mut h = H::with(
+            &format!("{SERVER}ladder = {{ 1 = \"create_task\" }}\n"),
+            0,
+            "",
+        );
         h.cycle(h.fifteen(0), Exit::Code(0), &env("CWT", "FAIL"));
         h.cycle(h.fifteen(1), Exit::Code(0), &five_fails());
         let inv = h.investigations();
@@ -1336,7 +1856,11 @@ mod tests {
         let briefs = h.briefs();
         assert_eq!(briefs.len(), 1);
         for s in SITES {
-            assert!(briefs[0].contains(&format!("`{s}`")), "the queued hire briefs every bad check, {s}:\n{}", briefs[0]);
+            assert!(
+                briefs[0].contains(&format!("`{s}`")),
+                "the queued hire briefs every bad check, {s}:\n{}",
+                briefs[0]
+            );
         }
     }
 
@@ -1348,18 +1872,35 @@ mod tests {
         let qs = h.check_questions();
         assert_eq!(qs.len(), 1, "{qs:?}");
         for s in SITES {
-            assert!(qs[0].text.contains(&format!("`{s}`")), "{s}: {}", qs[0].text);
-            assert_eq!(h.state("server", s).unwrap().question_id, Some(qs[0].id), "{s}");
+            assert!(
+                qs[0].text.contains(&format!("`{s}`")),
+                "{s}: {}",
+                qs[0].text
+            );
+            assert_eq!(
+                h.state("server", s).unwrap().question_id,
+                Some(qs[0].id),
+                "{s}"
+            );
         }
         // A later run with the escalation still open adds no question.
-        h.cycle(h.fifteen(1), Exit::Code(0), &[five_fails(), env("XYZ", "FAIL")].join("\n"));
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[five_fails(), env("XYZ", "FAIL")].join("\n"),
+        );
         assert_eq!(h.check_questions().len(), 1);
-        assert_eq!(h.state("server", "XYZ").unwrap().question_id, Some(qs[0].id));
+        assert_eq!(
+            h.state("server", "XYZ").unwrap().question_id,
+            Some(qs[0].id)
+        );
     }
 
     #[test]
     fn shared_escalation_pages_once() {
-        let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"escalate\" }}\npage_after = \"30m\"\n"));
+        let mut h = H::new(&format!(
+            "{SERVER}ladder = {{ 1 = \"escalate\" }}\npage_after = \"30m\"\n"
+        ));
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &five_fails());
         let pages = |h: &H| h.notes().iter().filter(|n| n.contains("‼")).count();
@@ -1370,9 +1911,16 @@ mod tests {
 
     #[test]
     fn one_bad_run_starts_one_runbook() {
-        let mut h = H::new(&format!("{SERVER}runbook = [\"rb\"]\nladder = {{ 1 = \"run_runbook\" }}\n"));
+        let mut h = H::new(&format!(
+            "{SERVER}runbook = [\"rb\"]\nladder = {{ 1 = \"run_runbook\" }}\n"
+        ));
         h.cycle(h.fifteen(0), Exit::Code(0), &five_fails());
-        let rb = h.procs.started().into_iter().filter(|s| s.purpose == Purpose::Runbook).count();
+        let rb = h
+            .procs
+            .started()
+            .into_iter()
+            .filter(|s| s.purpose == Purpose::Runbook)
+            .count();
         assert_eq!(rb, 1);
     }
 
@@ -1380,16 +1928,39 @@ mod tests {
     fn shared_escalation_closes_when_the_last_check_recovers() {
         let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"escalate\" }}\n"));
         h.sous();
-        h.cycle(h.fifteen(0), Exit::Code(0), &[env("a", "FAIL"), env("b", "FAIL")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[env("a", "FAIL"), env("b", "FAIL")].join("\n"),
+        );
         let q = h.check_questions()[0].id;
-        h.cycle(h.fifteen(1), Exit::Code(0), &[env("a", "PASS"), env("b", "FAIL")].join("\n"));
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Open, "b is still bad");
-        h.cycle(h.fifteen(2), Exit::Code(0), &[env("a", "PASS"), env("b", "PASS")].join("\n"));
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Closed);
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[env("a", "PASS"), env("b", "FAIL")].join("\n"),
+        );
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Open,
+            "b is still bad"
+        );
+        h.cycle(
+            h.fifteen(2),
+            Exit::Code(0),
+            &[env("a", "PASS"), env("b", "PASS")].join("\n"),
+        );
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Closed
+        );
     }
 
     fn hold_check(h: &H, check: &str, on: bool) {
-        let c = crate::ledger::Hold::Check { tenant: "t".into(), job: "server".into(), check: check.into() };
+        let c = crate::ledger::Hold::Check {
+            tenant: "t".into(),
+            job: "server".into(),
+            check: check.into(),
+        };
         h.ledger.set_hold(&c, on).unwrap();
     }
 
@@ -1402,7 +1973,11 @@ mod tests {
         assert!(h.check_questions().is_empty());
         assert!(h.notes().is_empty(), "{:?}", h.notes());
         assert!(h.state("server", "disk").is_none_or(|s| s.streak == 0));
-        assert_eq!(h.ledger.results(id).unwrap().len(), 1, "the result is still recorded");
+        assert_eq!(
+            h.ledger.results(id).unwrap().len(),
+            1,
+            "the result is still recorded"
+        );
         hold_check(&h, "disk", false);
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "FAIL"));
         assert_eq!(h.check_questions().len(), 1);
@@ -1417,10 +1992,17 @@ mod tests {
         let q = h.check_questions()[0].id;
         hold_check(&h, "disk", true);
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "PASS"));
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Open, "held: no recovery");
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Open,
+            "held: no recovery"
+        );
         hold_check(&h, "disk", false);
         h.cycle(h.fifteen(2), Exit::Code(0), &env("disk", "PASS"));
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Closed);
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Closed
+        );
     }
 
     #[test]
@@ -1434,7 +2016,11 @@ mod tests {
         h.tick(at(9, 1));
         assert!(h.procs.started().is_empty());
         let r = h.ledger.runs("t", "server", 1).unwrap();
-        assert_eq!(r[0].phase, Phase::Skipped, "a request under a hold is skipped: {r:?}");
+        assert_eq!(
+            r[0].phase,
+            Phase::Skipped,
+            "a request under a hold is skipped: {r:?}"
+        );
         h.ledger.set_paused("t", "server", true).unwrap();
         h.ledger.set_hold(&t, false).unwrap();
         h.tick(at(9, 30));
@@ -1461,7 +2047,9 @@ mod tests {
         h.cycle(at(9, 0), Exit::Code(0), &env("disk", "FAIL"));
         let pages = |h: &H| h.notes().iter().filter(|n| n.contains("‼")).count();
         assert_eq!(pages(&h), 1);
-        h.ledger.set_hold(&crate::ledger::Hold::Tenant("t".into()), true).unwrap();
+        h.ledger
+            .set_hold(&crate::ledger::Hold::Tenant("t".into()), true)
+            .unwrap();
         h.tick(at(9, 12));
         assert_eq!(pages(&h), 1);
     }
@@ -1484,8 +2072,15 @@ mod tests {
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "FAIL"));
         let q = h.check_questions()[0].id;
         h.cycle(h.fifteen(2), Exit::Code(0), &env("disk", "PASS"));
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Closed);
-        assert!(h.notes().last().unwrap().contains("recovered"), "{:?}", h.notes());
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Closed
+        );
+        assert!(
+            h.notes().last().unwrap().contains("recovered"),
+            "{:?}",
+            h.notes()
+        );
         let s = h.state("server", "disk").unwrap();
         assert_eq!((s.streak, s.question_id), (0, None));
     }
@@ -1498,13 +2093,26 @@ mod tests {
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "FAIL"));
         let q = h.check_questions()[0].id;
         h.ledger.mark_answered(q, "to sous").unwrap();
-        let r = h.ledger.open_check_question("t", sous, "t/server/disk", "sous t on server/disk: x", &["Ack".into()]).unwrap();
+        let r = h
+            .ledger
+            .open_check_question(
+                "t",
+                sous,
+                "t/server/disk",
+                "sous t on server/disk: x",
+                &["Ack".into()],
+            )
+            .unwrap();
         let mut s = h.state("server", "disk").unwrap();
         s.report_qid = Some(r);
         h.ledger.put_check_state(&s).unwrap();
         h.cycle(h.fifteen(2), Exit::Code(0), &env("disk", "PASS"));
         for id in [q, r] {
-            assert_eq!(h.ledger.question(id).unwrap().unwrap().status, QStatus::Closed, "#{id}");
+            assert_eq!(
+                h.ledger.question(id).unwrap().unwrap().status,
+                QStatus::Closed,
+                "#{id}"
+            );
         }
     }
 
@@ -1515,16 +2123,39 @@ mod tests {
         let both = [env("disk", "FAIL"), env("cpu", "FAIL")].join("\n");
         h.cycle(h.fifteen(0), Exit::Code(0), &both);
         h.cycle(h.fifteen(1), Exit::Code(0), &both);
-        let r = h.ledger.open_check_question("t", sous, "t/server/cpu report", "sous t on server (cpu, disk): x", &["Ack".into()]).unwrap();
+        let r = h
+            .ledger
+            .open_check_question(
+                "t",
+                sous,
+                "t/server/cpu report",
+                "sous t on server (cpu, disk): x",
+                &["Ack".into()],
+            )
+            .unwrap();
         for c in ["disk", "cpu"] {
             let mut s = h.state("server", c).unwrap();
             s.report_qid = Some(r);
             h.ledger.put_check_state(&s).unwrap();
         }
-        h.cycle(h.fifteen(2), Exit::Code(0), &[env("disk", "PASS"), env("cpu", "FAIL")].join("\n"));
-        assert!(h.ledger.question(r).unwrap().unwrap().status.is_open(), "cpu still stands on it");
-        h.cycle(h.fifteen(3), Exit::Code(0), &[env("disk", "PASS"), env("cpu", "PASS")].join("\n"));
-        assert_eq!(h.ledger.question(r).unwrap().unwrap().status, QStatus::Closed);
+        h.cycle(
+            h.fifteen(2),
+            Exit::Code(0),
+            &[env("disk", "PASS"), env("cpu", "FAIL")].join("\n"),
+        );
+        assert!(
+            h.ledger.question(r).unwrap().unwrap().status.is_open(),
+            "cpu still stands on it"
+        );
+        h.cycle(
+            h.fifteen(3),
+            Exit::Code(0),
+            &[env("disk", "PASS"), env("cpu", "PASS")].join("\n"),
+        );
+        assert_eq!(
+            h.ledger.question(r).unwrap().unwrap().status,
+            QStatus::Closed
+        );
     }
 
     #[test]
@@ -1539,8 +2170,7 @@ mod tests {
         assert!(h.notes().last().unwrap().contains("recovered"));
     }
 
-    const CHECKUP: &str =
-        "[[job]]\nid = \"daily-checkup\"\ncommand = [\"sh\", \"c.sh\"]\nskill = \"daily-checkup\"\nschedule = \"0 9 * * *\"\nladder = { 9 = \"notify\" }\n";
+    const CHECKUP: &str = "[[job]]\nid = \"daily-checkup\"\ncommand = [\"sh\", \"c.sh\"]\nskill = \"daily-checkup\"\nschedule = \"0 9 * * *\"\nladder = { 9 = \"notify\" }\n";
 
     /// Start a cron job at 09:00 (the first tick only records its next due time).
     fn start_daily(h: &mut H) {
@@ -1553,7 +2183,11 @@ mod tests {
     const SERVER_LADDER: &str = "[[job]]\nid = \"server\"\ncommand = [\"sh\", \"s.sh\"]\nschedule = \"every 15m\"\nladder = { 1 = \"notify\", 2 = \"escalate\" }\n";
 
     fn prompts(h: &H) -> Vec<String> {
-        h.api.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps ")).collect()
+        h.api
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt ps "))
+            .collect()
     }
 
     #[test]
@@ -1565,10 +2199,23 @@ mod tests {
         assert_eq!((t.run, t.to.as_str(), t.waiting()), (run, "sous", true));
         let p = prompts(&h);
         assert_eq!(p.len(), 1, "{p:?}");
-        assert!(p[0].contains("- `disk`: disk is WARN") && p[0].contains("kitchen jobs triage server/<check> ok"), "{}", p[0]);
-        assert!(h.notes().is_empty(), "no WARN notification: {:?}", h.notes());
+        assert!(
+            p[0].contains("- `disk`: disk is WARN")
+                && p[0].contains("kitchen jobs triage server/<check> ok"),
+            "{}",
+            p[0]
+        );
+        assert!(
+            h.notes().is_empty(),
+            "no WARN notification: {:?}",
+            h.notes()
+        );
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "WARN"));
-        assert_eq!(prompts(&h).len(), 1, "a triage still waiting is not asked again");
+        assert_eq!(
+            prompts(&h).len(),
+            1,
+            "a triage still waiting is not asked again"
+        );
         assert_eq!(h.state("server", "disk").unwrap().triage.unwrap().run, run);
     }
 
@@ -1577,11 +2224,29 @@ mod tests {
         let mut h = H::new(SERVER_LADDER);
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "WARN"));
-        crate::inspector::triage::decide(&h.ledger, "t", "server", "disk", true, "sous", "stage noise").unwrap();
+        crate::inspector::triage::decide(
+            &h.ledger,
+            "t",
+            "server",
+            "disk",
+            true,
+            "sous",
+            "stage noise",
+        )
+        .unwrap();
         h.tick(h.fifteen(0) + Duration::minutes(2));
         let s = h.state("server", "disk").unwrap();
         assert_eq!((s.verdict, s.streak), (Verdict::Pass, 0));
-        assert!(s.triage.as_ref().unwrap().decision.as_ref().unwrap().applied, "{s:?}");
+        assert!(
+            s.triage
+                .as_ref()
+                .unwrap()
+                .decision
+                .as_ref()
+                .unwrap()
+                .applied,
+            "{s:?}"
+        );
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "WARN"));
         assert!(h.state("server", "disk").unwrap().triage.unwrap().waiting());
         assert_eq!(prompts(&h).len(), 2);
@@ -1592,11 +2257,26 @@ mod tests {
         let mut h = H::new(SERVER_LADDER);
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "WARN"));
-        crate::inspector::triage::decide(&h.ledger, "t", "server", "disk", false, "sous", "disk fills fast").unwrap();
+        crate::inspector::triage::decide(
+            &h.ledger,
+            "t",
+            "server",
+            "disk",
+            false,
+            "sous",
+            "disk fills fast",
+        )
+        .unwrap();
         h.tick(h.fifteen(0) + Duration::minutes(2));
         let s = h.state("server", "disk").unwrap();
         assert_eq!((s.verdict, s.streak), (Verdict::Fail, 1));
-        assert!(h.notes().iter().any(|n| n.contains("triaged fail by sous: disk fills fast")), "{:?}", h.notes());
+        assert!(
+            h.notes()
+                .iter()
+                .any(|n| n.contains("triaged fail by sous: disk fills fast")),
+            "{:?}",
+            h.notes()
+        );
         h.cycle(h.fifteen(1), Exit::Code(0), &env("disk", "FAIL"));
         assert_eq!(h.state("server", "disk").unwrap().streak, 2);
         assert_eq!(h.check_questions().len(), 1, "2nd FAIL escalates");
@@ -1613,13 +2293,28 @@ mod tests {
         h.tick(h.fifteen(0) + Duration::minutes(62));
         let qs = h.check_questions();
         assert_eq!(qs.len(), 1);
-        assert!(qs[0].text.contains("nobody triaged it in an hour") && qs[0].options[0].starts_with("ok:"), "{:?}", qs[0]);
+        assert!(
+            qs[0].text.contains("nobody triaged it in an hour")
+                && qs[0].options[0].starts_with("ok:"),
+            "{:?}",
+            qs[0]
+        );
         let cfg = crate::config::load(&h.dir.path().join("home")).unwrap();
         let ctx = Ctx::for_bus(&h.api, &h.ledger, &cfg, h.dir.path().join("state"));
-        crate::commands::answer::answer(&ctx, qs[0].id, crate::commands::answer::Reply::Option(1)).unwrap();
-        let d = h.state("server", "disk").unwrap().triage.unwrap().decision.unwrap();
+        crate::commands::answer::answer(&ctx, qs[0].id, crate::commands::answer::Reply::Option(1))
+            .unwrap();
+        let d = h
+            .state("server", "disk")
+            .unwrap()
+            .triage
+            .unwrap()
+            .decision
+            .unwrap();
         assert_eq!((d.ok, d.by.as_str()), (true, "you"));
-        assert_eq!(h.ledger.question(qs[0].id).unwrap().unwrap().status, QStatus::Answered);
+        assert_eq!(
+            h.ledger.question(qs[0].id).unwrap().unwrap().status,
+            QStatus::Answered
+        );
     }
 
     #[test]
@@ -1634,7 +2329,10 @@ mod tests {
         h.procs.finish(next, Exit::Code(0), &env("disk", "PASS"));
         h.tick(h.fifteen(0) + Duration::minutes(63));
         assert_eq!(h.state("server", "disk").unwrap().triage, None);
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Closed);
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Closed
+        );
     }
 
     #[test]
@@ -1645,10 +2343,22 @@ mod tests {
         let run = h.last().run_id;
         h.procs.finish(run, Exit::Code(0), &env("ads", "WARN"));
         h.tick(at(9, 1));
-        assert_eq!(h.state("daily-checkup", "ads").unwrap().triage.unwrap().to, "cook");
-        assert!(prompts(&h).is_empty(), "the sous is not asked: {:?}", prompts(&h));
+        assert_eq!(
+            h.state("daily-checkup", "ads").unwrap().triage.unwrap().to,
+            "cook"
+        );
+        assert!(
+            prompts(&h).is_empty(),
+            "the sous is not asked: {:?}",
+            prompts(&h)
+        );
         let briefs = h.briefs();
-        assert!(briefs[0].contains("- `ads`: ads is WARN") && briefs[0].contains("before `kitchen done`"), "{}", briefs[0]);
+        assert!(
+            briefs[0].contains("- `ads`: ads is WARN")
+                && briefs[0].contains("before `kitchen done`"),
+            "{}",
+            briefs[0]
+        );
     }
 
     #[test]
@@ -1663,7 +2373,10 @@ mod tests {
         h.tick(at(9, 1));
         let r = h.ledger.run(run).unwrap().unwrap();
         assert_eq!((r.phase, r.agent_id), (Phase::Queued, None), "{r:?}");
-        assert_eq!(h.state("daily-checkup", "ads").unwrap().triage.unwrap().to, "sous");
+        assert_eq!(
+            h.state("daily-checkup", "ads").unwrap().triage.unwrap().to,
+            "sous"
+        );
         let p = prompts(&h);
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(p[0].contains("- `ads`: ads is WARN"), "{}", p[0]);
@@ -1677,14 +2390,23 @@ mod tests {
         let mut h = H::new(CHECKUP);
         start_daily(&mut h);
         let run = h.last().run_id;
-        h.procs.finish(run, Exit::Code(0), &env("awin.orders", "FAIL"));
+        h.procs
+            .finish(run, Exit::Code(0), &env("awin.orders", "FAIL"));
         h.tick(at(9, 1));
         let r = h.ledger.run(run).unwrap().unwrap();
-        assert_eq!((r.phase, r.script_verdict), (Phase::Agent, Some(Verdict::Fail)));
+        assert_eq!(
+            (r.phase, r.script_verdict),
+            (Phase::Agent, Some(Verdict::Fail))
+        );
         let cook = r.agent_id.expect("a cook reads the envelopes");
         let a = h.ledger.agent(cook).unwrap().unwrap();
-        assert_eq!((a.job.as_deref(), a.title.as_deref()), (Some("daily-checkup"), Some("scheduled checkup")));
-        h.ledger.finish_task(cook, "done", None, None, "skipped (scheduled)").unwrap();
+        assert_eq!(
+            (a.job.as_deref(), a.title.as_deref()),
+            (Some("daily-checkup"), Some("scheduled checkup"))
+        );
+        h.ledger
+            .finish_task(cook, "done", None, None, "skipped (scheduled)")
+            .unwrap();
         h.tick(at(9, 30)); // the tab stays open; the task ended
         let r = h.ledger.run(run).unwrap().unwrap();
         assert_eq!((r.phase, r.verdict), (Phase::Done, Some(Verdict::Fail)));
@@ -1695,14 +2417,16 @@ mod tests {
         let mut h = H::new(CHECKUP);
         start_daily(&mut h);
         let run = h.last().run_id;
-        h.procs.finish(run, Exit::Code(0), &env("awin.orders", "PASS"));
+        h.procs
+            .finish(run, Exit::Code(0), &env("awin.orders", "PASS"));
         h.tick(at(9, 1));
         assert!(h.job_cooks().is_empty());
         let r = h.ledger.run(run).unwrap().unwrap();
         assert_eq!((r.phase, r.verdict), (Phase::Done, Some(Verdict::Pass)));
     }
 
-    const WRAP: &str = "[[job]]\nid = \"daily-wrap\"\nskill = \"daily-wrap\"\nschedule = \"0 9 * * *\"\n";
+    const WRAP: &str =
+        "[[job]]\nid = \"daily-wrap\"\nskill = \"daily-wrap\"\nschedule = \"0 9 * * *\"\n";
 
     #[test]
     fn scheduled_cook_is_job_and_kind() {
@@ -1734,27 +2458,51 @@ mod tests {
         let mut h = H::new(WRAP);
         start_daily(&mut h);
         let old = h.job_cooks()[0].clone();
-        let old_tab = h.api.snapshot().unwrap().pane(&old.pane_id).unwrap().tab_id.clone();
-        h.ledger.finish_task(old.id, "done", None, None, "skipped (scheduled)").unwrap();
+        let old_tab = h
+            .api
+            .snapshot()
+            .unwrap()
+            .pane(&old.pane_id)
+            .unwrap()
+            .tab_id
+            .clone();
+        h.ledger
+            .finish_task(old.id, "done", None, None, "skipped (scheduled)")
+            .unwrap();
         h.tick(at(9, 5));
-        assert_eq!(h.job_cooks().len(), 1, "the done cook stays readable until the next run");
+        assert_eq!(
+            h.job_cooks().len(),
+            1,
+            "the done cook stays readable until the next run"
+        );
         h.tick(at(9, 0) + Duration::days(1));
         let cooks = h.job_cooks();
         assert_eq!(cooks.len(), 1, "{cooks:?}");
         assert_ne!(cooks[0].id, old.id);
         assert!(h.ledger.agent(old.id).unwrap().unwrap().closed_at.is_some());
         let ev = h.ledger.events_of_kind("cook_replaced").unwrap();
-        assert!(ev.len() == 1 && ev[0].contains(&format!("\"agent\":{}", old.id)), "{ev:?}");
-        assert!(h.api.calls().contains(&format!("close_tab {old_tab}")), "{:#?}", h.api.calls());
+        assert!(
+            ev.len() == 1 && ev[0].contains(&format!("\"agent\":{}", old.id)),
+            "{ev:?}"
+        );
+        assert!(
+            h.api.calls().contains(&format!("close_tab {old_tab}")),
+            "{:#?}",
+            h.api.calls()
+        );
     }
 
     #[test]
     fn another_jobs_done_cook_stays_open() {
-        let later = WRAP.replace("daily-wrap", "late-wrap").replace("0 9", "0 10");
+        let later = WRAP
+            .replace("daily-wrap", "late-wrap")
+            .replace("0 9", "0 10");
         let mut h = H::with(&format!("{WRAP}{later}"), 5, "");
         start_daily(&mut h);
         let wrap = h.job_cooks()[0].id;
-        h.ledger.finish_task(wrap, "done", None, None, "skipped (scheduled)").unwrap();
+        h.ledger
+            .finish_task(wrap, "done", None, None, "skipped (scheduled)")
+            .unwrap();
         h.tick(at(10, 0));
         assert_eq!(h.job_cooks().len(), 2, "{:?}", h.job_cooks());
         assert_eq!(h.api.count("close_tab"), 0);
@@ -1764,7 +2512,11 @@ mod tests {
 
     impl H {
         fn sous_prompts(&self) -> Vec<String> {
-            self.api.calls().into_iter().filter(|c| c.starts_with("agent_prompt ps ")).collect()
+            self.api
+                .calls()
+                .into_iter()
+                .filter(|c| c.starts_with("agent_prompt ps "))
+                .collect()
         }
 
         fn assigned(&self) -> usize {
@@ -1781,7 +2533,13 @@ mod tests {
         assert!(h.ledger.has_assignment("t", "fix-server", "human").unwrap());
         let p = h.sous_prompts();
         assert_eq!(p.len(), 1, "{p:?}");
-        assert!(p[0].contains("fix-server") && p[0].contains("disk") && p[0].contains("only once the fix is live"), "{}", p[0]);
+        assert!(
+            p[0].contains("fix-server")
+                && p[0].contains("disk")
+                && p[0].contains("only once the fix is live"),
+            "{}",
+            p[0]
+        );
         assert!(h.check_questions().is_empty(), "nothing on the pass");
         let ev = h.ledger.events_of_kind("assigned").unwrap();
         assert!(ev[0].contains("\"source\":\"ladder\""), "{ev:?}");
@@ -1794,11 +2552,24 @@ mod tests {
         let mut h = H::new(&format!("{SERVER}{SOUS_LADDER}"));
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
-        h.cycle(h.fifteen(1), Exit::Code(0), &[env("disk", "FAIL"), env("cpu", "FAIL")].join("\n"));
-        let (disk, cpu) = (h.state("server", "disk").unwrap(), h.state("server", "cpu").unwrap());
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[env("disk", "FAIL"), env("cpu", "FAIL")].join("\n"),
+        );
+        let (disk, cpu) = (
+            h.state("server", "disk").unwrap(),
+            h.state("server", "cpu").unwrap(),
+        );
         assert!(disk.question_id.is_some(), "{disk:?}");
-        assert_eq!(cpu.question_id, disk.question_id, "cpu joined the escalation: {cpu:?}");
-        assert!(cpu.handed_at.is_some(), "and was handed to the sous: {cpu:?}");
+        assert_eq!(
+            cpu.question_id, disk.question_id,
+            "cpu joined the escalation: {cpu:?}"
+        );
+        assert!(
+            cpu.handed_at.is_some(),
+            "and was handed to the sous: {cpu:?}"
+        );
     }
 
     #[test]
@@ -1813,7 +2584,11 @@ mod tests {
         let tries = h.sous_prompts().len();
         h.api.fail.borrow_mut().clear();
         h.tick(h.fifteen(0) + Duration::minutes(2));
-        assert_eq!(h.sous_prompts().len(), tries + 1, "the retry reached the sous");
+        assert_eq!(
+            h.sous_prompts().len(),
+            tries + 1,
+            "the retry reached the sous"
+        );
         assert!(h.state("server", "disk").unwrap().told_at.is_some());
         h.tick(h.fifteen(0) + Duration::minutes(3));
         assert_eq!(h.sous_prompts().len(), tries + 1, "told once");
@@ -1822,7 +2597,11 @@ mod tests {
 
     #[test]
     fn sous_step_in_plan_mode_adds_a_plan_assignment() {
-        let mut h = H::with(&format!("{SERVER}{SOUS_LADDER}"), 3, "[defaults]\nautonomy = \"plan\"");
+        let mut h = H::with(
+            &format!("{SERVER}{SOUS_LADDER}"),
+            3,
+            "[defaults]\nautonomy = \"plan\"",
+        );
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
         assert!(h.ledger.has_assignment("t", "fix-server", "plan").unwrap());
@@ -1831,7 +2610,11 @@ mod tests {
 
     #[test]
     fn sous_step_in_auto_mode_adds_no_assignment() {
-        let mut h = H::with(&format!("{SERVER}{SOUS_LADDER}"), 3, "[defaults]\nautonomy = \"auto\"");
+        let mut h = H::with(
+            &format!("{SERVER}{SOUS_LADDER}"),
+            3,
+            "[defaults]\nautonomy = \"auto\"",
+        );
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
         assert_eq!(h.assigned(), 0);
@@ -1840,13 +2623,23 @@ mod tests {
 
     #[test]
     fn sous_step_hands_once_and_a_new_check_joins() {
-        let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"sous\", 3 = \"escalate\" }}\n"));
+        let mut h = H::new(&format!(
+            "{SERVER}ladder = {{ 1 = \"sous\", 3 = \"escalate\" }}\n"
+        ));
         h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
-        h.cycle(h.fifteen(1), Exit::Code(0), &format!("{}\n{}", env("disk", "FAIL"), env("cpu", "FAIL")));
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &format!("{}\n{}", env("disk", "FAIL"), env("cpu", "FAIL")),
+        );
         let p = h.sous_prompts();
         assert_eq!(p.len(), 2, "{p:?}");
-        assert!(p[1].contains("cpu") && !p[1].contains("disk"), "only the new check: {}", p[1]);
+        assert!(
+            p[1].contains("cpu") && !p[1].contains("disk"),
+            "only the new check: {}",
+            p[1]
+        );
         assert_eq!(h.assigned(), 1, "the pending assignment stays one");
     }
 
@@ -1865,20 +2658,34 @@ mod tests {
         let mut h = H::new(&format!("{SERVER}{SOUS_LADDER}"));
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
         assert_eq!(h.assigned(), 0);
-        assert!(h.notes().iter().any(|n| n.contains("no sous")), "{:?}", h.notes());
+        assert!(
+            h.notes().iter().any(|n| n.contains("no sous")),
+            "{:?}",
+            h.notes()
+        );
         assert!(h.state("server", "disk").unwrap().handed_at.is_none());
     }
 
     #[test]
     fn verify_run_does_not_hand_again() {
-        let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"create_task\", 2 = \"sous\" }}\n"));
+        let mut h = H::new(&format!(
+            "{SERVER}ladder = {{ 1 = \"create_task\", 2 = \"sous\" }}\n"
+        ));
         h.sous();
         h.fix_cook_ends("done");
         let v = h.last().run_id;
         h.procs.finish(v, Exit::Code(0), &env("disk", "FAIL"));
         h.tick(h.fifteen(0) + Duration::minutes(6));
-        assert!(h.sous_prompts().iter().all(|p| !p.contains("fix-server")), "{:?}", h.sous_prompts());
-        assert!(h.check_questions().iter().any(|q| q.text.contains("fix did not hold")));
+        assert!(
+            h.sous_prompts().iter().all(|p| !p.contains("fix-server")),
+            "{:?}",
+            h.sous_prompts()
+        );
+        assert!(
+            h.check_questions()
+                .iter()
+                .any(|q| q.text.contains("fix did not hold"))
+        );
     }
 
     impl H {
@@ -1887,10 +2694,18 @@ mod tests {
             self.api.add_pane(pane, "w1", AgentStatus::Idle);
             let id = self
                 .ledger
-                .register_agent(NewAgent { tenant: Some("t".into()), role: Some(Role::Cook), pane_id: pane.into(), name: "fixer".into(), ..Default::default() })
+                .register_agent(NewAgent {
+                    tenant: Some("t".into()),
+                    role: Some(Role::Cook),
+                    pane_id: pane.into(),
+                    name: "fixer".into(),
+                    ..Default::default()
+                })
                 .unwrap();
             self.ledger.create_task("t", task, "fix it", id).unwrap();
-            self.ledger.finish_task(id, status, None, None, "—").unwrap();
+            self.ledger
+                .finish_task(id, status, None, None, "—")
+                .unwrap();
             id
         }
 
@@ -1907,8 +2722,15 @@ mod tests {
         h.hand_cook_ends("pc", "fix-server", "done");
         h.tick(h.fifteen(0) + Duration::minutes(5));
         let ev = h.verify_events();
-        assert!(ev.len() == 1 && ev[0].contains("\"task\":\"fix-server\""), "{ev:?}");
-        assert_eq!(h.verify_runs("server").len(), 1, "the job's command runs now");
+        assert!(
+            ev.len() == 1 && ev[0].contains("\"task\":\"fix-server\""),
+            "{ev:?}"
+        );
+        assert_eq!(
+            h.verify_runs("server").len(),
+            1,
+            "the job's command runs now"
+        );
         h.tick(h.fifteen(0) + Duration::minutes(7));
         assert_eq!(h.verify_events().len(), 1, "once per finished task");
     }
@@ -1921,7 +2743,10 @@ mod tests {
         h.hand_cook_ends("pc", "fix-server", "failed");
         h.tick(h.fifteen(0) + Duration::minutes(5));
         assert!(h.verify_events().is_empty());
-        assert!(h.ledger.fix_tasks_ended().unwrap().is_empty(), "marked: it never fires later");
+        assert!(
+            h.ledger.fix_tasks_ended().unwrap().is_empty(),
+            "marked: it never fires later"
+        );
     }
 
     #[test]
@@ -1944,13 +2769,20 @@ mod tests {
         fn fix_cook_ends(&mut self, status: &str) -> i64 {
             self.cycle(self.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
             let cook = self.job_cooks()[0].id;
-            self.ledger.finish_task(cook, status, None, None, "—").unwrap();
+            self.ledger
+                .finish_task(cook, status, None, None, "—")
+                .unwrap();
             self.tick(self.fifteen(0) + Duration::minutes(5));
             cook
         }
 
         fn verify_runs(&self, job: &str) -> Vec<RunRow> {
-            self.ledger.runs("t", job, 50).unwrap().into_iter().filter(|r| r.verify).collect()
+            self.ledger
+                .runs("t", job, 50)
+                .unwrap()
+                .into_iter()
+                .filter(|r| r.verify)
+                .collect()
         }
     }
 
@@ -1962,7 +2794,11 @@ mod tests {
         let v = h.verify_runs("server");
         assert_eq!(v.len(), 1, "{v:?}");
         assert_eq!((v[0].purpose, v[0].phase), (Purpose::Script, Phase::Script));
-        assert_eq!(h.last().run_id, v[0].id, "the job's own command runs now, not at 09:15");
+        assert_eq!(
+            h.last().run_id,
+            v[0].id,
+            "the job's own command runs now, not at 09:15"
+        );
         assert_eq!(h.investigations()[0].verdict, Some(Verdict::Pass));
     }
 
@@ -1982,9 +2818,16 @@ mod tests {
         h.procs.finish(v, Exit::Code(0), &env("disk", "PASS"));
         h.tick(h.fifteen(0) + Duration::minutes(6));
         assert_eq!(h.state("server", "disk").unwrap().streak, 0);
-        assert!(h.notes().iter().any(|n| n.contains("recovered")), "{:?}", h.notes());
+        assert!(
+            h.notes().iter().any(|n| n.contains("recovered")),
+            "{:?}",
+            h.notes()
+        );
         assert!(h.check_questions().is_empty());
-        assert_eq!(h.ledger.run(v).unwrap().unwrap().verdict, Some(Verdict::Pass));
+        assert_eq!(
+            h.ledger.run(v).unwrap().unwrap().verdict,
+            Some(Verdict::Pass)
+        );
     }
 
     #[test]
@@ -1996,13 +2839,28 @@ mod tests {
         h.procs.finish(v, Exit::Code(0), &env("disk", "FAIL"));
         h.tick(h.fifteen(0) + Duration::minutes(6));
         let qs = h.check_questions();
-        assert_eq!(qs.len(), 1, "one question, not an escalation besides it: {qs:?}");
-        assert!(qs[0].text.contains("fix did not hold") && qs[0].text.contains("disk is FAIL"), "{}", qs[0].text);
-        assert_eq!(qs[0].options, crate::inspector::answer::options(crate::lang::Lang::En, "t"));
+        assert_eq!(
+            qs.len(),
+            1,
+            "one question, not an escalation besides it: {qs:?}"
+        );
+        assert!(
+            qs[0].text.contains("fix did not hold") && qs[0].text.contains("disk is FAIL"),
+            "{}",
+            qs[0].text
+        );
+        assert_eq!(
+            qs[0].options,
+            crate::inspector::answer::options(crate::lang::Lang::En, "t")
+        );
         let s = h.state("server", "disk").unwrap();
         assert_eq!((s.streak, s.question_id), (2, Some(qs[0].id)));
         assert_eq!(h.investigations().len(), 1, "no second fix cook");
-        assert!(h.job_cooks().iter().all(|a| a.id == cook), "{:?}", h.job_cooks());
+        assert!(
+            h.job_cooks().iter().all(|a| a.id == cook),
+            "{:?}",
+            h.job_cooks()
+        );
         assert!(h.verify_runs("server").len() == 1, "no verify of a verify");
     }
 
@@ -2016,9 +2874,18 @@ mod tests {
         let v = h.last().run_id;
         h.procs.finish(v, Exit::Code(0), &env("cpu", "PASS"));
         h.tick(h.fifteen(0) + Duration::minutes(6));
-        assert!(h.state("server", "disk").is_none(), "a check the job no longer reports is gone");
+        assert!(
+            h.state("server", "disk").is_none(),
+            "a check the job no longer reports is gone"
+        );
         assert!(h.check_questions().is_empty(), "{:?}", h.check_questions());
-        assert!(!h.ledger.events_of_kind("fix_failed").unwrap().iter().any(|_| true));
+        assert!(
+            !h.ledger
+                .events_of_kind("fix_failed")
+                .unwrap()
+                .iter()
+                .any(|_| true)
+        );
         assert_eq!(h.ledger.events_of_kind("check_gone").unwrap().len(), 1);
     }
 
@@ -2026,14 +2893,29 @@ mod tests {
     fn a_check_left_out_of_a_clean_run_is_gone_and_its_escalation_closed() {
         let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"escalate\" }}\n"));
         h.sous();
-        h.cycle(h.fifteen(0), Exit::Code(0), &[env("a", "FAIL"), env("b", "FAIL"), env("c", "PASS")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[env("a", "FAIL"), env("b", "FAIL"), env("c", "PASS")].join("\n"),
+        );
         let q = h.check_questions()[0].id;
-        h.cycle(h.fifteen(1), Exit::Code(0), &[env("b", "FAIL"), env("c", "PASS")].join("\n"));
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[env("b", "FAIL"), env("c", "PASS")].join("\n"),
+        );
         assert!(h.state("server", "a").is_none());
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Open, "b still points at it");
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Open,
+            "b still points at it"
+        );
         h.cycle(h.fifteen(2), Exit::Code(0), &env("c", "PASS"));
         assert!(h.state("server", "b").is_none());
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Closed);
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Closed
+        );
         assert!(h.state("server", "c").is_some());
     }
 
@@ -2041,25 +2923,58 @@ mod tests {
     fn a_bad_check_reported_na_by_a_clean_run_is_gone() {
         let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"escalate\" }}\n"));
         h.sous();
-        h.cycle(h.fifteen(0), Exit::Code(0), &[env("bfi", "FAIL"), env("c", "PASS")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[env("bfi", "FAIL"), env("c", "PASS")].join("\n"),
+        );
         let q = h.check_questions()[0].id;
-        h.cycle(h.fifteen(1), Exit::Code(0), &[env("bfi", "N/A"), env("c", "PASS")].join("\n"));
-        assert!(h.state("server", "bfi").is_none(), "N/A: the check does not apply, its FAIL goes");
-        assert_eq!(h.ledger.question(q).unwrap().unwrap().status, QStatus::Closed);
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[env("bfi", "N/A"), env("c", "PASS")].join("\n"),
+        );
+        assert!(
+            h.state("server", "bfi").is_none(),
+            "N/A: the check does not apply, its FAIL goes"
+        );
+        assert_eq!(
+            h.ledger.question(q).unwrap().unwrap().status,
+            QStatus::Closed
+        );
         let gone = h.ledger.events_of_kind("check_gone").unwrap().len();
-        h.cycle(h.fifteen(2), Exit::Code(0), &[env("bfi", "N/A"), env("c", "PASS")].join("\n"));
-        assert_eq!(h.ledger.events_of_kind("check_gone").unwrap().len(), gone, "a clean N/A is not gone again");
+        h.cycle(
+            h.fifteen(2),
+            Exit::Code(0),
+            &[env("bfi", "N/A"), env("c", "PASS")].join("\n"),
+        );
+        assert_eq!(
+            h.ledger.events_of_kind("check_gone").unwrap().len(),
+            gone,
+            "a clean N/A is not gone again"
+        );
     }
 
     #[test]
     fn a_failed_run_or_an_expected_check_is_not_gone() {
         let mut h = H::new(&format!("{SERVER}expects = [\"e\"]\n"));
-        h.cycle(h.fifteen(0), Exit::Code(0), &[env("a", "FAIL"), env("e", "PASS")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[env("a", "FAIL"), env("e", "PASS")].join("\n"),
+        );
         h.cycle(h.fifteen(1), Exit::Code(0), "");
-        assert!(h.state("server", "a").is_some(), "no envelopes: a run failure, not a report");
+        assert!(
+            h.state("server", "a").is_some(),
+            "no envelopes: a run failure, not a report"
+        );
         h.cycle(h.fifteen(2), Exit::Code(0), &env("b", "PASS"));
         assert!(h.state("server", "a").is_none());
-        assert_eq!(h.state("server", "e").unwrap().verdict, Verdict::Unknown, "expected: missing, not gone");
+        assert_eq!(
+            h.state("server", "e").unwrap().verdict,
+            Verdict::Unknown,
+            "expected: missing, not gone"
+        );
     }
 
     #[test]
@@ -2068,31 +2983,55 @@ mod tests {
         h.sous();
         start_daily(&mut h);
         let run = h.last().run_id;
-        h.procs.finish(run, Exit::Code(0), &env("awin.orders", "FAIL"));
+        h.procs
+            .finish(run, Exit::Code(0), &env("awin.orders", "FAIL"));
         h.tick(at(9, 1));
         let cook = h.ledger.run(run).unwrap().unwrap().agent_id.unwrap();
-        h.ledger.finish_task(cook, "done", None, None, "skipped (scheduled)").unwrap();
+        h.ledger
+            .finish_task(cook, "done", None, None, "skipped (scheduled)")
+            .unwrap();
         h.tick(at(9, 30));
         let v = h.verify_runs("daily-checkup");
         assert_eq!(v.len(), 1, "{v:?}");
-        h.procs.finish(v[0].id, Exit::Code(0), &env("awin.orders", "FAIL"));
+        h.procs
+            .finish(v[0].id, Exit::Code(0), &env("awin.orders", "FAIL"));
         h.tick(at(9, 31));
         let v = h.ledger.run(v[0].id).unwrap().unwrap();
-        assert_eq!((v.phase, v.agent_id), (Phase::Done, None), "a verify run wakes no cook");
-        assert!(h.check_questions().iter().any(|q| q.text.contains("fix did not hold")), "{:?}", h.check_questions());
+        assert_eq!(
+            (v.phase, v.agent_id),
+            (Phase::Done, None),
+            "a verify run wakes no cook"
+        );
+        assert!(
+            h.check_questions()
+                .iter()
+                .any(|q| q.text.contains("fix did not hold")),
+            "{:?}",
+            h.check_questions()
+        );
     }
 
     #[test]
     fn create_task_without_slot_is_queued_not_dropped() {
-        let mut h = H::with(&format!("{SERVER}ladder = {{ 1 = \"create_task\" }}\n"), 0, "");
+        let mut h = H::with(
+            &format!("{SERVER}ladder = {{ 1 = \"create_task\" }}\n"),
+            0,
+            "",
+        );
         h.cycle(at(9, 0), Exit::Code(0), &env("disk", "FAIL"));
         let inv = h.ledger.runs_in(Phase::Queued).unwrap();
         assert_eq!(inv.len(), 1);
-        assert_eq!((inv[0].purpose, inv[0].check.as_deref()), (Purpose::Investigate, Some("disk")));
+        assert_eq!(
+            (inv[0].purpose, inv[0].check.as_deref()),
+            (Purpose::Investigate, Some("disk"))
+        );
         h.write_home(1, "");
         h.tick(at(9, 5));
         assert_eq!(h.job_cooks().len(), 1);
-        assert_eq!(h.state("server", "disk").unwrap().cook_id, Some(h.job_cooks()[0].id));
+        assert_eq!(
+            h.state("server", "disk").unwrap().cook_id,
+            Some(h.job_cooks()[0].id)
+        );
     }
 
     #[test]
@@ -2101,7 +3040,11 @@ mod tests {
         start_daily(&mut h);
         let r = h.ledger.runs("t", "daily-wrap", 1).unwrap().remove(0);
         h.tick(at(9, 1));
-        assert_eq!(h.ledger.run(r.id).unwrap().unwrap().phase, Phase::Queued, "still waiting within the day");
+        assert_eq!(
+            h.ledger.run(r.id).unwrap().unwrap().phase,
+            Phase::Queued,
+            "still waiting within the day"
+        );
         h.ledger.backdate_run_for_test(r.id, 25);
         h.tick(at(9, 2));
         let r = h.ledger.run(r.id).unwrap().unwrap();
@@ -2114,13 +3057,19 @@ mod tests {
         let mut h = H::new(WRAP);
         start_daily(&mut h);
         let cook = h.job_cooks()[0].id;
-        h.ledger.finish_task(cook, "failed", None, None, "skipped (scheduled)").unwrap();
+        h.ledger
+            .finish_task(cook, "failed", None, None, "skipped (scheduled)")
+            .unwrap();
         h.tick(at(9, 5));
         let r = h.ledger.runs("t", "daily-wrap", 1).unwrap().remove(0);
         assert_eq!((r.phase, r.verdict), (Phase::Done, Some(Verdict::Fail)));
         let s = h.state("daily-wrap", "daily-wrap!run").unwrap();
         assert_eq!(s.streak, 1);
-        assert!(h.notes().iter().any(|n| n.contains("cook failed")), "{:?}", h.notes());
+        assert!(
+            h.notes().iter().any(|n| n.contains("cook failed")),
+            "{:?}",
+            h.notes()
+        );
     }
 
     // ----- `kitchen done --status canceled`: nothing needed doing -----
@@ -2136,7 +3085,16 @@ mod tests {
         h.tick(at(9, 1));
         let cook = h.job_cooks()[0].id;
         for c in ok_warns {
-            crate::inspector::triage::decide(&h.ledger, "t", "daily-checkup", c, true, &format!("cook #{cook}"), "noise").unwrap();
+            crate::inspector::triage::decide(
+                &h.ledger,
+                "t",
+                "daily-checkup",
+                c,
+                true,
+                &format!("cook #{cook}"),
+                "noise",
+            )
+            .unwrap();
         }
         h.ledger.finish_task(cook, status, None, None, "—").unwrap();
         h.tick(at(9, 5));
@@ -2147,22 +3105,54 @@ mod tests {
     fn canceled_with_every_warn_ok_is_a_clean_run() {
         let mut h = H::new(CHECKUP);
         h.sous();
-        let run = checkup_cook_ends(&mut h, &format!("{}\n{}", env("ads", "WARN"), env("orders", "PASS")), &["ads"], "canceled");
+        let run = checkup_cook_ends(
+            &mut h,
+            &format!("{}\n{}", env("ads", "WARN"), env("orders", "PASS")),
+            &["ads"],
+            "canceled",
+        );
         let r = h.ledger.run(run).unwrap().unwrap();
-        assert_eq!((r.phase, r.verdict), (Phase::Done, Some(Verdict::Pass)), "{r:?}");
-        assert!(h.state("daily-checkup", "daily-checkup!run").is_none_or(|s| s.streak == 0));
-        assert!(!h.notes().iter().any(|n| n.contains("canceled")), "{:?}", h.notes());
+        assert_eq!(
+            (r.phase, r.verdict),
+            (Phase::Done, Some(Verdict::Pass)),
+            "{r:?}"
+        );
+        assert!(
+            h.state("daily-checkup", "daily-checkup!run")
+                .is_none_or(|s| s.streak == 0)
+        );
+        assert!(
+            !h.notes().iter().any(|n| n.contains("canceled")),
+            "{:?}",
+            h.notes()
+        );
     }
 
     #[test]
     fn canceled_with_a_check_still_failing_stays_bad_and_says_why() {
         let mut h = H::new(CHECKUP);
         h.sous();
-        let run = checkup_cook_ends(&mut h, &format!("{}\n{}", env("ads", "WARN"), env("orders", "FAIL")), &["ads"], "canceled");
+        let run = checkup_cook_ends(
+            &mut h,
+            &format!("{}\n{}", env("ads", "WARN"), env("orders", "FAIL")),
+            &["ads"],
+            "canceled",
+        );
         let r = h.ledger.run(run).unwrap().unwrap();
         assert_eq!(r.verdict, Some(Verdict::Fail));
-        assert!(r.reason.as_deref().unwrap_or_default().contains("orders FAIL"), "{r:?}");
-        assert_eq!(h.state("daily-checkup", "daily-checkup!run").unwrap().streak, 1);
+        assert!(
+            r.reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("orders FAIL"),
+            "{r:?}"
+        );
+        assert_eq!(
+            h.state("daily-checkup", "daily-checkup!run")
+                .unwrap()
+                .streak,
+            1
+        );
     }
 
     #[test]
@@ -2172,7 +3162,13 @@ mod tests {
         let run = checkup_cook_ends(&mut h, &env("ads", "WARN"), &[], "canceled");
         let r = h.ledger.run(run).unwrap().unwrap();
         assert_eq!(r.verdict, Some(Verdict::Fail));
-        assert!(r.reason.as_deref().unwrap_or_default().contains("ads WARN not triaged"), "{r:?}");
+        assert!(
+            r.reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("ads WARN not triaged"),
+            "{r:?}"
+        );
     }
 
     /// A routine (no command): `canceled` is a clean run and recovers an earlier FAIL.
@@ -2181,13 +3177,22 @@ mod tests {
         let mut h = H::new(WRAP);
         start_daily(&mut h);
         let cook = h.job_cooks()[0].id;
-        h.ledger.finish_task(cook, "failed", None, None, "—").unwrap();
+        h.ledger
+            .finish_task(cook, "failed", None, None, "—")
+            .unwrap();
         h.tick(at(9, 5));
         assert_eq!(h.state("daily-wrap", "daily-wrap!run").unwrap().streak, 1);
         let next = Local.with_ymd_and_hms(2026, 11, 24, 9, 0, 0).unwrap();
         h.tick(next);
-        let cook = h.job_cooks().into_iter().find(|a| a.id != cook).expect("the next run's cook").id;
-        h.ledger.finish_task(cook, "canceled", None, None, "—").unwrap();
+        let cook = h
+            .job_cooks()
+            .into_iter()
+            .find(|a| a.id != cook)
+            .expect("the next run's cook")
+            .id;
+        h.ledger
+            .finish_task(cook, "canceled", None, None, "—")
+            .unwrap();
         h.tick(next + Duration::minutes(5));
         assert_eq!(h.state("daily-wrap", "daily-wrap!run").unwrap().streak, 0);
         let r = h.ledger.runs("t", "daily-wrap", 1).unwrap().remove(0);
@@ -2220,7 +3225,10 @@ mod tests {
         );
         h.tick(at(9, 1));
         let r = h.ledger.run(id).unwrap().unwrap();
-        assert_eq!((r.phase, r.verdict, r.reason.as_deref()), (Phase::Done, Some(Verdict::Unknown), Some("bus restarted")));
+        assert_eq!(
+            (r.phase, r.verdict, r.reason.as_deref()),
+            (Phase::Done, Some(Verdict::Unknown), Some("bus restarted"))
+        );
         assert_eq!(h.state("server", "server!run").unwrap().streak, 1);
     }
 
@@ -2239,8 +3247,14 @@ mod tests {
         );
         h.tick(at(9, 1));
         let r = h.ledger.run(id).unwrap().unwrap();
-        assert_eq!((r.phase, r.verdict, r.reason.as_deref()), (Phase::Done, Some(Verdict::Unknown), Some("maintenance")));
-        assert!(h.state("server", "server!run").is_none_or(|s| s.streak == 0));
+        assert_eq!(
+            (r.phase, r.verdict, r.reason.as_deref()),
+            (Phase::Done, Some(Verdict::Unknown), Some("maintenance"))
+        );
+        assert!(
+            h.state("server", "server!run")
+                .is_none_or(|s| s.streak == 0)
+        );
     }
 
     #[test]
@@ -2261,7 +3275,10 @@ mod tests {
     const ACME_LADDER: &str = "ladder = { 1 = \"escalate\", 2 = \"escalate\", 3 = \"page_me\" }\n";
 
     fn kenv(check: &str, verdict: &str, keys: &[&str]) -> String {
-        format!(r#"{{"check":"{check}","verdict":"{verdict}","message":"{check} is {verdict}","keys":{}}}"#, serde_json::to_string(keys).unwrap())
+        format!(
+            r#"{{"check":"{check}","verdict":"{verdict}","message":"{check} is {verdict}","keys":{}}}"#,
+            serde_json::to_string(keys).unwrap()
+        )
     }
 
     impl H {
@@ -2285,19 +3302,41 @@ mod tests {
         h.cycle(h.fifteen(1), Exit::Code(0), &kenv("disk", "FAIL", &["A"]));
         assert!(h.check_questions().is_empty(), "nothing new: silent");
         let notes = h.notes().len();
-        let run = h.cycle(h.fifteen(2), Exit::Code(0), &kenv("disk", "FAIL", &["A", "B"]));
+        let run = h.cycle(
+            h.fifteen(2),
+            Exit::Code(0),
+            &kenv("disk", "FAIL", &["A", "B"]),
+        );
         let qs = h.check_questions();
         assert_eq!(qs.len(), 1, "{qs:?}");
         assert_ne!(qs[0].id, q1);
         let s = h.state("server", "disk").unwrap();
-        assert_eq!((s.streak, s.acked_at, s.question_id), (1, None, Some(qs[0].id)));
-        assert!(!h.notes()[notes..].iter().any(|n| n.contains("recovered")), "{:?}", h.notes());
+        assert_eq!(
+            (s.streak, s.acked_at, s.question_id),
+            (1, None, Some(qs[0].id))
+        );
+        assert!(
+            !h.notes()[notes..].iter().any(|n| n.contains("recovered")),
+            "{:?}",
+            h.notes()
+        );
         let ev = h.ledger.events_of_kind("new_incident").unwrap();
         assert_eq!(ev.len(), 1);
-        assert!(ev[0].contains(r#""keys":["B"]"#) && ev[0].contains(&format!(r#""run":{run}"#)), "{}", ev[0]);
-        assert_eq!(h.ledger.new_keys(run).unwrap(), vec![("disk".to_string(), vec!["B".to_string()])]);
+        assert!(
+            ev[0].contains(r#""keys":["B"]"#) && ev[0].contains(&format!(r#""run":{run}"#)),
+            "{}",
+            ev[0]
+        );
+        assert_eq!(
+            h.ledger.new_keys(run).unwrap(),
+            vec![("disk".to_string(), vec!["B".to_string()])]
+        );
         let r = h.ledger.results(run).unwrap();
-        assert_eq!(r[0].2.as_deref(), Some("escalate"), "the run's reaction is the ladder's step");
+        assert_eq!(
+            r[0].2.as_deref(),
+            Some("escalate"),
+            "the run's reaction is the ladder's step"
+        );
     }
 
     #[test]
@@ -2309,26 +3348,48 @@ mod tests {
         h.cycle(h.fifteen(0), Exit::Code(0), &kenv("disk", "FAIL", &["A"]));
         let q1 = h.check_questions()[0].id;
         h.ledger.ack_check("t", "server", "disk").unwrap();
-        h.cycle(h.fifteen(1), Exit::Code(0), &kenv("disk", "FAIL", &["A", "B"]));
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &kenv("disk", "FAIL", &["A", "B"]),
+        );
         let qs = h.check_questions();
         assert_eq!(qs.len(), 1, "{qs:?}");
         assert_ne!(qs[0].id, q1);
-        assert!(qs[0].text.contains("1 time(s)"), "the new incident's text: {}", qs[0].text);
-        assert_eq!(h.ledger.close_reason(q1).unwrap().as_deref(), Some("new incident"));
+        assert!(
+            qs[0].text.contains("1 time(s)"),
+            "the new incident's text: {}",
+            qs[0].text
+        );
+        assert_eq!(
+            h.ledger.close_reason(q1).unwrap().as_deref(),
+            Some("new incident")
+        );
     }
 
     #[test]
     fn a_new_incident_keeps_a_question_another_check_shares() {
         let mut h = H::new(&format!("{SERVER}{ACME_LADDER}"));
         h.sous();
-        h.cycle(h.fifteen(0), Exit::Code(0), &[kenv("disk", "FAIL", &["A"]), env("cpu", "FAIL")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A"]), env("cpu", "FAIL")].join("\n"),
+        );
         let q1 = h.check_questions()[0].id;
         h.ledger.ack_check("t", "server", "disk").unwrap();
         let mut cpu = h.state("server", "cpu").unwrap();
         cpu.acked_at = None; // cpu still on the question, not acked
         h.ledger.put_check_state(&cpu).unwrap();
-        h.cycle(h.fifteen(1), Exit::Code(0), &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "FAIL")].join("\n"));
-        assert!(h.ledger.question(q1).unwrap().unwrap().status.is_open(), "cpu still needs it");
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "FAIL")].join("\n"),
+        );
+        assert!(
+            h.ledger.question(q1).unwrap().unwrap().status.is_open(),
+            "cpu still needs it"
+        );
         assert_eq!(h.state("server", "cpu").unwrap().question_id, Some(q1));
     }
 
@@ -2349,32 +3410,68 @@ mod tests {
         let mut h = H::new(&format!("{SERVER}{ACME_LADDER}"));
         let sous = h.sous();
         h.cycle(h.fifteen(0), Exit::Code(0), &kenv("disk", "FAIL", &["A"]));
-        let r = h.ledger.open_check_question("t", sous, "t/server/disk report", "sous: x", &["Ack".into()]).unwrap();
+        let r = h
+            .ledger
+            .open_check_question(
+                "t",
+                sous,
+                "t/server/disk report",
+                "sous: x",
+                &["Ack".into()],
+            )
+            .unwrap();
         let mut s = h.state("server", "disk").unwrap();
         s.report_qid = Some(r);
         h.ledger.put_check_state(&s).unwrap();
         h.ack("disk");
-        h.cycle(h.fifteen(1), Exit::Code(0), &kenv("disk", "FAIL", &["A", "B"]));
-        assert_eq!(h.ledger.question(r).unwrap().unwrap().status, QStatus::Closed);
-        assert_eq!(h.ledger.close_reason(r).unwrap().as_deref(), Some("new incident"));
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &kenv("disk", "FAIL", &["A", "B"]),
+        );
+        assert_eq!(
+            h.ledger.question(r).unwrap().unwrap().status,
+            QStatus::Closed
+        );
+        assert_eq!(
+            h.ledger.close_reason(r).unwrap().as_deref(),
+            Some("new incident")
+        );
     }
 
     #[test]
     fn a_new_key_on_a_verify_run_gets_its_ladder() {
         let mut h = H::new(&format!("{SERVER}{ACME_LADDER}"));
         h.sous();
-        h.cycle(h.fifteen(0), Exit::Code(0), &[kenv("disk", "FAIL", &["A"]), env("cpu", "FAIL")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A"]), env("cpu", "FAIL")].join("\n"),
+        );
         h.ack("disk");
         h.ledger.request_verify("t", "server").unwrap();
-        let v = h.cycle(h.fifteen(0) + Duration::minutes(5), Exit::Code(0), &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "FAIL")].join("\n"));
+        let v = h.cycle(
+            h.fifteen(0) + Duration::minutes(5),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "FAIL")].join("\n"),
+        );
         assert!(h.ledger.run(v).unwrap().unwrap().verify);
-        let (disk, cpu) = (h.state("server", "disk").unwrap(), h.state("server", "cpu").unwrap());
+        let (disk, cpu) = (
+            h.state("server", "disk").unwrap(),
+            h.state("server", "cpu").unwrap(),
+        );
         let qs = h.check_questions();
         assert_eq!(qs.len(), 2, "{qs:?}");
-        let held = qs.iter().find(|q| q.text.contains("fix did not hold")).expect("cpu's fix did not hold");
+        let held = qs
+            .iter()
+            .find(|q| q.text.contains("fix did not hold"))
+            .expect("cpu's fix did not hold");
         assert!(!held.text.contains("disk"), "{}", held.text);
         assert_eq!(cpu.question_id, Some(held.id));
-        assert!(disk.question_id.is_some_and(|q| q != held.id), "disk escalates anew: {disk:?}");
+        assert!(
+            disk.question_id.is_some_and(|q| q != held.id),
+            "disk escalates anew: {disk:?}"
+        );
         assert_eq!((disk.streak, disk.acked_at), (1, None));
     }
 
@@ -2382,14 +3479,32 @@ mod tests {
     fn on_a_verify_run_a_held_check_fires_nothing_for_a_renewed_one() {
         // Codex #6: cpu reaches create_task on the verify run while disk starts anew; the
         // verify rule still holds cpu's step, and disk's step is only a notify.
-        let mut h = H::new(&format!("{SERVER}ladder = {{ 1 = \"notify\", 2 = \"create_task\" }}\n"));
+        let mut h = H::new(&format!(
+            "{SERVER}ladder = {{ 1 = \"notify\", 2 = \"create_task\" }}\n"
+        ));
         h.sous();
-        h.cycle(h.fifteen(0), Exit::Code(0), &[kenv("disk", "FAIL", &["A"]), env("cpu", "FAIL")].join("\n"));
+        h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A"]), env("cpu", "FAIL")].join("\n"),
+        );
         h.ledger.ack_check("t", "server", "disk").unwrap();
         h.ledger.request_verify("t", "server").unwrap();
-        h.cycle(h.fifteen(0) + Duration::minutes(5), Exit::Code(0), &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "FAIL")].join("\n"));
-        assert!(h.investigations().is_empty(), "no cook: {:?}", h.investigations());
-        assert!(h.check_questions().iter().any(|q| q.text.contains("fix did not hold") && q.text.contains("cpu")));
+        h.cycle(
+            h.fifteen(0) + Duration::minutes(5),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "FAIL")].join("\n"),
+        );
+        assert!(
+            h.investigations().is_empty(),
+            "no cook: {:?}",
+            h.investigations()
+        );
+        assert!(
+            h.check_questions()
+                .iter()
+                .any(|q| q.text.contains("fix did not hold") && q.text.contains("cpu"))
+        );
     }
 
     #[test]
@@ -2400,13 +3515,28 @@ mod tests {
         h.cycle(h.fifteen(0), Exit::Code(0), &kenv("disk", "FAIL", &["A"]));
         h.ack("disk");
         h.ledger.request_verify("t", "server").unwrap();
-        h.cycle(h.fifteen(0) + Duration::minutes(5), Exit::Code(0), &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "WARN")].join("\n"));
-        let q2 = h.state("server", "disk").unwrap().question_id.expect("disk escalated anew");
-        crate::inspector::triage::decide(&h.ledger, "t", "server", "cpu", true, "sous", "noise").unwrap();
+        h.cycle(
+            h.fifteen(0) + Duration::minutes(5),
+            Exit::Code(0),
+            &[kenv("disk", "FAIL", &["A", "B"]), env("cpu", "WARN")].join("\n"),
+        );
+        let q2 = h
+            .state("server", "disk")
+            .unwrap()
+            .question_id
+            .expect("disk escalated anew");
+        crate::inspector::triage::decide(&h.ledger, "t", "server", "cpu", true, "sous", "noise")
+            .unwrap();
         h.tick(h.fifteen(0) + Duration::minutes(7));
         assert!(h.ledger.question(q2).unwrap().unwrap().status.is_open());
         assert_eq!(h.state("server", "disk").unwrap().question_id, Some(q2));
-        assert!(!h.check_questions().iter().any(|q| q.text.contains("fix did not hold")), "{:?}", h.check_questions());
+        assert!(
+            !h.check_questions()
+                .iter()
+                .any(|q| q.text.contains("fix did not hold")),
+            "{:?}",
+            h.check_questions()
+        );
     }
 
     #[test]
@@ -2420,14 +3550,18 @@ mod tests {
         let s = h.state("server", "disk").unwrap();
         assert!(s.acked_at.is_some(), "a WARN does not lift the ack at once");
         assert_eq!(s.triage.as_ref().unwrap().keys, Some(vec!["B".to_string()]));
-        crate::inspector::triage::decide(&h.ledger, "t", "server", "disk", false, "sous", "real").unwrap();
+        crate::inspector::triage::decide(&h.ledger, "t", "server", "disk", false, "sous", "real")
+            .unwrap();
         h.tick(h.fifteen(1) + Duration::minutes(2));
         let s = h.state("server", "disk").unwrap();
         assert_eq!((s.streak, s.acked_at), (1, None), "{s:?}");
         let qs = h.check_questions();
         assert!(qs.len() == 1 && qs[0].id != q1, "{qs:?}");
         // Codex #11: the WARN run's log shows the new incident.
-        assert_eq!(h.ledger.new_keys(warn_run).unwrap(), vec![("disk".to_string(), vec!["B".to_string()])]);
+        assert_eq!(
+            h.ledger.new_keys(warn_run).unwrap(),
+            vec![("disk".to_string(), vec!["B".to_string()])]
+        );
     }
 
     #[test]
@@ -2437,21 +3571,43 @@ mod tests {
         h.cycle(h.fifteen(0), Exit::Code(0), &env("disk", "FAIL"));
         let q1 = h.check_questions()[0].id;
         let notes = h.notes().len();
-        h.cycle(h.fifteen(1), Exit::Code(0), &[env("disk", "FAIL"), env("cpu", "FAIL")].join("\n"));
+        h.cycle(
+            h.fifteen(1),
+            Exit::Code(0),
+            &[env("disk", "FAIL"), env("cpu", "FAIL")].join("\n"),
+        );
         let qs = h.check_questions();
         assert_eq!(qs.len(), 1, "{qs:?}");
         assert_eq!(qs[0].id, q1, "cpu joins the open escalation");
-        assert!(qs[0].text.contains("disk is FAIL") && qs[0].text.contains("cpu is FAIL"), "{}", qs[0].text);
-        assert!(h.notes()[notes..].iter().any(|n| n.contains("cpu")), "the human hears of it: {:?}", h.notes());
+        assert!(
+            qs[0].text.contains("disk is FAIL") && qs[0].text.contains("cpu is FAIL"),
+            "{}",
+            qs[0].text
+        );
+        assert!(
+            h.notes()[notes..].iter().any(|n| n.contains("cpu")),
+            "the human hears of it: {:?}",
+            h.notes()
+        );
     }
 
     #[test]
     fn ignored_keys_reach_the_run_reason() {
         let mut h = H::new(SERVER);
         let long = "k".repeat(201);
-        let run = h.cycle(h.fifteen(0), Exit::Code(0), &kenv("disk", "FAIL", &[long.as_str()]));
+        let run = h.cycle(
+            h.fifteen(0),
+            Exit::Code(0),
+            &kenv("disk", "FAIL", &[long.as_str()]),
+        );
         let r = h.ledger.run(run).unwrap().unwrap();
-        assert!(r.reason.as_deref().unwrap_or("").contains("keys ignored: disk"), "{r:?}");
+        assert!(
+            r.reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("keys ignored: disk"),
+            "{r:?}"
+        );
     }
 
     #[test]
@@ -2478,11 +3634,19 @@ mod tests {
         std::fs::write(h.dir.path().join("home").join("kitchen.toml"), "[[tenant").unwrap();
         let polls = h.procs.polls();
         h.tick(at(9, 1));
-        assert_eq!(h.procs.polls(), polls + 1, "the runner is polled (deadlines enforced) without a config");
+        assert_eq!(
+            h.procs.polls(),
+            polls + 1,
+            "the runner is polled (deadlines enforced) without a config"
+        );
         let id = h.last().run_id;
         h.procs.finish(id, Exit::Timeout, "");
         h.tick(at(9, 2));
-        assert_eq!(h.ledger.run(id).unwrap().unwrap().verdict, Some(Verdict::Unknown), "the last good config is used");
+        assert_eq!(
+            h.ledger.run(id).unwrap().unwrap().verdict,
+            Some(Verdict::Unknown),
+            "the last good config is used"
+        );
     }
 
     fn chef_job(id: &str) -> String {
@@ -2497,7 +3661,15 @@ mod tests {
         assert_eq!(s.purpose, Purpose::Deliver);
         assert_eq!(
             s.argv,
-            ["kitchen-exe", "jobs", "deliver", "--run", &s.run_id.to_string()].map(String::from).to_vec()
+            [
+                "kitchen-exe",
+                "jobs",
+                "deliver",
+                "--run",
+                &s.run_id.to_string()
+            ]
+            .map(String::from)
+            .to_vec()
         );
         assert_eq!(s.cwd, h.dir.path().join("home"));
         h.procs.finish(s.run_id, Exit::Code(0), "sent to chef");
@@ -2525,7 +3697,11 @@ mod tests {
         h.tick(at(9, 0));
         h.procs.finish(h.last().run_id, Exit::Code(1), "");
         h.tick(at(9, 1));
-        let s = h.ledger.check_state("chef", "drift", "drift!run").unwrap().unwrap();
+        let s = h
+            .ledger
+            .check_state("chef", "drift", "drift!run")
+            .unwrap()
+            .unwrap();
         assert_eq!((s.streak, s.verdict), (1, Verdict::Fail));
     }
 

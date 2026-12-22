@@ -129,10 +129,15 @@ pub struct Group {
 pub fn groups(tenants: &[TenantView]) -> Vec<Group> {
     let mut out: Vec<Group> = vec![];
     for t in tenants {
-        let Some(name) = t.group.as_deref() else { continue };
+        let Some(name) = t.group.as_deref() else {
+            continue;
+        };
         match out.iter_mut().find(|g| g.name == name) {
             Some(g) => g.tenants.push(t.id.clone()),
-            None => out.push(Group { name: name.into(), tenants: vec![t.id.clone()] }),
+            None => out.push(Group {
+                name: name.into(),
+                tenants: vec![t.id.clone()],
+            }),
         }
     }
     out
@@ -189,16 +194,29 @@ impl InspData {
         if jobs.is_empty() {
             return None;
         }
-        let next = jobs.iter().filter(|j| !j.paused).filter_map(|j| j.next_due).min();
-        Some(Checks { counts: self.counts(tenant), next })
+        let next = jobs
+            .iter()
+            .filter(|j| !j.paused)
+            .filter_map(|j| j.next_due)
+            .min();
+        Some(Checks {
+            counts: self.counts(tenant),
+            next,
+        })
     }
 
     /// The inspector row's text (canvas `Main`): `14 ok · 1 warn · 0 fail · next 14:00`, with
     /// `· 2 unknown` when some are; `no checks` for a tenant without jobs.
     pub fn checks_line(&self, tenant: &str, now: DateTime<Utc>) -> String {
-        let Some(c) = self.checks(tenant) else { return "no checks".into() };
+        let Some(c) = self.checks(tenant) else {
+            return "no checks".into();
+        };
         let [p, w, f, u] = c.counts;
-        let mut s = if c.counts == [0; 4] { "no results yet".to_string() } else { format!("{p} ok · {w} warn · {f} fail") };
+        let mut s = if c.counts == [0; 4] {
+            "no results yet".to_string()
+        } else {
+            format!("{p} ok · {w} warn · {f} fail")
+        };
         if u > 0 {
             s.push_str(&format!(" · {u} unknown"));
         }
@@ -333,7 +351,9 @@ pub fn disp_of(
 
 /// `"6m"`, `"2h"`, `"3d"` since an RFC 3339 timestamp.
 pub fn age(since: &str, now: DateTime<Utc>) -> String {
-    let Ok(t) = DateTime::parse_from_rfc3339(since) else { return String::new() };
+    let Ok(t) = DateTime::parse_from_rfc3339(since) else {
+        return String::new();
+    };
     let m = (now - t.with_timezone(&Utc)).num_minutes().max(0);
     match m {
         0..60 => format!("{m}m"),
@@ -401,9 +421,16 @@ fn agent_node(a: &Agent, role: NodeRole, i: &Inputs) -> Node {
     let task = i.tasks.iter().rfind(|t| t.agent_id == Some(a.id));
     use crate::ledger::QKind;
     // A plan or a check question names the sous but never blocks its pane.
-    let q = i.human.iter().find(|q| q.agent_id == a.id && !matches!(q.kind, QKind::Plan | QKind::Check));
+    let q = i
+        .human
+        .iter()
+        .find(|q| q.agent_id == a.id && !matches!(q.kind, QKind::Plan | QKind::Check));
     let disp = if role == NodeRole::Commis {
-        if a.closed_at.is_some() { Disp::Done } else { Disp::Working }
+        if a.closed_at.is_some() {
+            Disp::Done
+        } else {
+            Disp::Working
+        }
     } else if a.session_id.is_some() && i.asleep.contains(&a.pane_id) && q.is_none() {
         // Claude ran here (it has a session) and is gone: asleep, not starting.
         Disp::Asleep
@@ -423,15 +450,25 @@ fn agent_node(a: &Agent, role: NodeRole, i: &Inputs) -> Node {
     n.agent_id = Some(a.id);
     n.kind = a.kind.clone();
     n.task_id = a.task_id.clone();
-    n.title = clean_title(a.title.as_deref().or_else(|| task.and_then(|t| t.title.as_deref())).unwrap_or_default());
+    n.title = clean_title(
+        a.title
+            .as_deref()
+            .or_else(|| task.and_then(|t| t.title.as_deref()))
+            .unwrap_or_default(),
+    );
     n.disp = disp;
     n.queued = i.queued.get(&a.id).copied().unwrap_or(0);
     // Needs the author: its own question on the pass (a sous's plan or proposal too), or a
     // blocked pane whose question the sous was not handed.
-    let own = i.human.iter().any(|q| q.agent_id == a.id && q.kind != QKind::Check);
+    let own = i
+        .human
+        .iter()
+        .any(|q| q.agent_id == a.id && q.kind != QKind::Check);
     let delegated = i.sous_q.iter().any(|q| q.agent_id == a.id);
     // An `ask` alone (snoozed, handed, or answered) waits without needing the author.
-    let ask_only = q.is_none() && i.asking.contains(&a.id) && i.statuses.get(&a.pane_id) != Some(&AgentStatus::Blocked);
+    let ask_only = q.is_none()
+        && i.asking.contains(&a.id)
+        && i.statuses.get(&a.pane_id) != Some(&AgentStatus::Blocked);
     n.needs = own || (disp == Disp::Waiting && !delegated && !ask_only);
     n.task_status = task.map(|t| t.status.clone());
     // Herdr's cost covers the whole Claude session; a commis has none of its own, and a
@@ -456,7 +493,11 @@ fn sous_line(on_pass: usize, cooks: usize) -> String {
         1 => "1 cook".to_string(),
         n => format!("{n} cooks"),
     };
-    if on_pass == 0 { cooks } else { format!("{on_pass} on the pass · {cooks}") }
+    if on_pass == 0 {
+        cooks
+    } else {
+        format!("{on_pass} on the pass · {cooks}")
+    }
 }
 
 /// A title as the board draws it. Older scheduled cooks carry `⏲ ` in front, which terminals
@@ -497,11 +538,18 @@ pub fn build_tree(i: &Inputs) -> Node {
         None => blank(NodeKey::Root, NodeRole::Kitchen, "kitchen"),
     };
     let budget: f64 = i.tenants.iter().map(|t| t.budget_usd).sum();
-    let spent = i.tenants.iter().fold(None, |acc, t| sum_f(acc, t.spent_today));
+    let spent = i
+        .tenants
+        .iter()
+        .fold(None, |acc, t| sum_f(acc, t.spent_today));
     root.budget = Some((spent, budget));
     root.title = format!("{} tenants", i.tenants.len());
     for t in &i.tenants {
-        let mut node = match i.agents.iter().rfind(|a| a.role == Role::Sous && a.tenant.as_deref() == Some(&t.id)) {
+        let mut node = match i
+            .agents
+            .iter()
+            .rfind(|a| a.role == Role::Sous && a.tenant.as_deref() == Some(&t.id))
+        {
             Some(s) => {
                 let mut n = agent_node(s, NodeRole::Sous, i);
                 n.name = t.id.clone();
@@ -519,8 +567,11 @@ pub fn build_tree(i: &Inputs) -> Node {
         node.budget = Some((t.spent_today, t.budget_usd));
         node.about = t.about.clone();
         node.checks = i.insp.checks(&t.id);
-        let cooks: Vec<&Agent> =
-            i.agents.iter().filter(|a| a.role == Role::Cook && a.tenant.as_deref() == Some(&t.id)).collect();
+        let cooks: Vec<&Agent> = i
+            .agents
+            .iter()
+            .filter(|a| a.role == Role::Cook && a.tenant.as_deref() == Some(&t.id))
+            .collect();
         if node.role == NodeRole::Sous {
             let on_pass = i.human.iter().filter(|q| q.tenant == t.id).count();
             node.title = sous_line(on_pass, cooks.len());
@@ -538,10 +589,17 @@ pub fn build_tree(i: &Inputs) -> Node {
             }
             node.children.push(cn);
         }
-        let mut insp = blank(NodeKey::Inspector(t.id.clone()), NodeRole::Inspector, "checks");
+        let mut insp = blank(
+            NodeKey::Inspector(t.id.clone()),
+            NodeRole::Inspector,
+            "checks",
+        );
         insp.tenant = Some(t.id.clone());
         insp.checks = i.insp.checks(&t.id);
-        insp.needs = i.human.iter().any(|q| q.tenant == t.id && q.kind == crate::ledger::QKind::Check);
+        insp.needs = i
+            .human
+            .iter()
+            .any(|q| q.tenant == t.id && q.kind == crate::ledger::QKind::Check);
         insp.title = i.insp.checks_line(&t.id, i.now);
         node.children.push(insp);
         root.children.push(node);
@@ -575,8 +633,9 @@ pub fn default_badge(id: &str) -> String {
         .collect();
     // First letter, then the word's consonants, then the earliest letters left; in word order.
     let pick = |w: &[char], n: usize| -> Vec<char> {
-        let mut idx: Vec<usize> =
-            std::iter::once(0).chain((1..w.len()).filter(|&i| !is_vowel(w[i])).take(n - 1)).collect();
+        let mut idx: Vec<usize> = std::iter::once(0)
+            .chain((1..w.len()).filter(|&i| !is_vowel(w[i])).take(n - 1))
+            .collect();
         for i in 1..w.len() {
             if idx.len() >= n {
                 break;
@@ -601,8 +660,11 @@ pub fn default_badge(id: &str) -> String {
 /// Badge of every tenant: the configured text and color, else `default_badge` and a palette
 /// color by tenant order. Default codes never clash: a taken one gets a digit at the end.
 pub fn badges(tenants: &[TenantView]) -> HashMap<String, Badge> {
-    let mut taken: std::collections::HashSet<String> =
-        tenants.iter().filter_map(|t| t.badge.as_ref()).map(|b| b.trim().to_uppercase()).collect();
+    let mut taken: std::collections::HashSet<String> = tenants
+        .iter()
+        .filter_map(|t| t.badge.as_ref())
+        .map(|b| b.trim().to_uppercase())
+        .collect();
     tenants
         .iter()
         .enumerate()
@@ -626,8 +688,13 @@ pub fn badges(tenants: &[TenantView]) -> HashMap<String, Badge> {
                 .as_deref()
                 .and_then(super::theme::parse_hex)
                 .unwrap_or(super::theme::PALETTE[n % super::theme::PALETTE.len()]);
-            let title =
-                t.title.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&t.id).to_string();
+            let title = t
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&t.id)
+                .to_string();
             (t.id.clone(), Badge { text, title, color })
         })
         .collect()
@@ -712,11 +779,19 @@ pub struct Summary {
 
 pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Duration>) -> Model {
     let (pass, delegated) = pass_rows(i);
-    let questions =
-        i.human.iter().chain(i.sous_q.iter()).chain(i.undelivered.iter()).map(|q| (q.id, q.clone())).collect();
+    let questions = i
+        .human
+        .iter()
+        .chain(i.sous_q.iter())
+        .chain(i.undelivered.iter())
+        .map(|q| (q.id, q.clone()))
+        .collect();
     let rollup = crate::tui::presence::Rollup::of(
         pass.len(),
-        i.agents.iter().chain(i.commis.iter()).filter_map(|a| i.statuses.get(&a.pane_id).copied()),
+        i.agents
+            .iter()
+            .chain(i.commis.iter())
+            .filter_map(|a| i.statuses.get(&a.pane_id).copied()),
     );
     Model {
         badges: badges(&i.tenants),
@@ -735,7 +810,9 @@ pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Dura
             let mut ids: Vec<String> = i.tenants.iter().map(|t| t.id.clone()).collect();
             // The chef home: with jobs, or a job file (a first jobs section that does not parse).
             let chef = crate::inspector::sched::CHEF;
-            if i.insp.jobs.iter().any(|j| j.tenant == chef) || i.insp.files.iter().any(|f| f.tenant == chef) {
+            if i.insp.jobs.iter().any(|j| j.tenant == chef)
+                || i.insp.files.iter().any(|f| f.tenant == chef)
+            {
                 ids.push(crate::inspector::sched::CHEF.into());
             }
             ids
@@ -744,7 +821,11 @@ pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Dura
         steps: i.steps.clone(),
         groups: groups(&i.tenants),
         rollup,
-        unread: i.agents.iter().filter_map(|a| Some((a.id, *i.unread.get(&a.pane_id)?))).collect(),
+        unread: i
+            .agents
+            .iter()
+            .filter_map(|a| Some((a.id, *i.unread.get(&a.pane_id)?)))
+            .collect(),
         now: i.now,
     }
 }
@@ -752,7 +833,10 @@ pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Dura
 impl Model {
     /// The group `tenant` belongs to, if any.
     pub fn group_of(&self, tenant: &str) -> Option<&str> {
-        self.groups.iter().find(|g| g.tenants.iter().any(|t| t == tenant)).map(|g| g.name.as_str())
+        self.groups
+            .iter()
+            .find(|g| g.tenants.iter().any(|t| t == tenant))
+            .map(|g| g.name.as_str())
     }
 
     /// The subtask list of a cook node's task, if the bus has stored one.
@@ -761,7 +845,8 @@ impl Model {
             return None;
         }
         // The poller keys lists by the trimmed task id.
-        self.subtasks.get(&(n.tenant.clone()?, n.task_id.as_deref()?.trim().to_string()))
+        self.subtasks
+            .get(&(n.tenant.clone()?, n.task_id.as_deref()?.trim().to_string()))
     }
 
     /// The step list of a cook node's open task, when it has steps.
@@ -777,11 +862,19 @@ impl Model {
     pub fn progress_of(&self, n: &Node) -> Option<Progress> {
         if let Some(l) = self.subtasks_of(n).filter(|l| !l.items.is_empty()) {
             let (done, total) = crate::subtasks::progress(&l.items);
-            return Some(Progress { done, skipped: 0, total });
+            return Some(Progress {
+                done,
+                skipped: 0,
+                total,
+            });
         }
         let l = self.steps_of(n)?;
         let count = |s: &str| l.items.iter().filter(|i| i.state == s).count();
-        Some(Progress { done: count("done") + count("skipped"), skipped: count("skipped"), total: l.items.len() })
+        Some(Progress {
+            done: count("done") + count("skipped"),
+            skipped: count("skipped"),
+            total: l.items.len(),
+        })
     }
 
     /// A tenant row's summary (spec 2026-12-13 brigade focus, goal 4): its cooks by state,
@@ -807,7 +900,10 @@ impl Model {
             (s.warn, s.fail) = (warn, fail);
         }
         fn max_ctx(n: &Node) -> Option<i64> {
-            n.children.iter().map(max_ctx).fold(n.ctx_k, |a, b| a.max(b))
+            n.children
+                .iter()
+                .map(max_ctx)
+                .fold(n.ctx_k, |a, b| a.max(b))
         }
         s.ctx_k = max_ctx(tenant);
         s
@@ -817,7 +913,9 @@ impl Model {
     /// up, as Herdr rolls up a workspace, then green while a cook rests unaccepted.
     pub fn dot(&self, n: &Node) -> Dot {
         fn all(n: &Node) -> Vec<&Node> {
-            std::iter::once(n).chain(n.children.iter().flat_map(all)).collect()
+            std::iter::once(n)
+                .chain(n.children.iter().flat_map(all))
+                .collect()
         }
         let nodes = all(n);
         let any = |f: &dyn Fn(&Node) -> bool| nodes.iter().any(|x| f(x));
@@ -827,7 +925,8 @@ impl Model {
             Dot::Working
         } else if any(&|x| x.disp == Disp::Unread) {
             Dot::Unread
-        } else if any(&|x| x.role == NodeRole::Cook && matches!(x.disp, Disp::Idle | Disp::Asleep)) {
+        } else if any(&|x| x.role == NodeRole::Cook && matches!(x.disp, Disp::Idle | Disp::Asleep))
+        {
             Dot::Idle
         } else {
             Dot::AllDone
@@ -836,12 +935,23 @@ impl Model {
 
     /// A model with nothing in it (before the first refresh).
     pub fn empty() -> Self {
-        build_model(&Inputs { now: Utc::now(), ..Default::default() }, true, None)
+        build_model(
+            &Inputs {
+                now: Utc::now(),
+                ..Default::default()
+            },
+            true,
+            None,
+        )
     }
 }
 
 fn pass_row(q: &Question, i: &Inputs) -> PassRow {
-    let asker = i.agents.iter().chain(i.commis.iter()).find(|a| a.id == q.agent_id);
+    let asker = i
+        .agents
+        .iter()
+        .chain(i.commis.iter())
+        .find(|a| a.id == q.agent_id);
     PassRow {
         qid: q.id,
         tenant: q.tenant.clone(),
@@ -860,15 +970,23 @@ fn pass_row(q: &Question, i: &Inputs) -> PassRow {
 /// yet delivered; and, separately, the questions delegated to a sous.
 pub fn pass_rows(i: &Inputs) -> (Vec<PassRow>, Vec<PassRow>) {
     let mut rows: Vec<PassRow> = i.human.iter().map(|q| pass_row(q, i)).collect();
-    rows.extend(i.undelivered.iter().map(|q| PassRow { undelivered: true, ..pass_row(q, i) }));
+    rows.extend(i.undelivered.iter().map(|q| PassRow {
+        undelivered: true,
+        ..pass_row(q, i)
+    }));
     (rows, i.sous_q.iter().map(|q| pass_row(q, i)).collect())
 }
 
 fn matches(n: &Node, q: &str) -> bool {
-    [Some(n.name.as_str()), n.tenant.as_deref(), n.task_id.as_deref(), Some(n.title.as_str())]
-        .into_iter()
-        .flatten()
-        .any(|s| s.to_lowercase().contains(q))
+    [
+        Some(n.name.as_str()),
+        n.tenant.as_deref(),
+        n.task_id.as_deref(),
+        Some(n.title.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|s| s.to_lowercase().contains(q))
 }
 
 /// The subtree of nodes matching `q` (case-insensitive over name, tenant, task, title),
@@ -886,18 +1004,35 @@ pub fn filter_tree(n: &Node, q: &str) -> Option<Node> {
         if kids.is_empty() {
             return None;
         }
-        Some(Node { children: kids, ..n.clone() })
+        Some(Node {
+            children: kids,
+            ..n.clone()
+        })
     }
     go(n, &q, true)
 }
 
 fn duration(from: &str, to: Option<&str>, now: DateTime<Utc>) -> String {
-    let parse = |s: &str| DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(&Utc));
-    let Some(start) = parse(from) else { return String::new() };
+    let parse = |s: &str| {
+        DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|t| t.with_timezone(&Utc))
+    };
+    let Some(start) = parse(from) else {
+        return String::new();
+    };
     let end = to.and_then(parse);
     let m = (end.unwrap_or(now) - start).num_minutes().max(0);
-    let text = if m < 60 { format!("{m}m") } else { format!("{}h {:02}m", m / 60, m % 60) };
-    if end.is_none() { format!("{text}…") } else { text }
+    let text = if m < 60 {
+        format!("{m}m")
+    } else {
+        format!("{}h {:02}m", m / 60, m % 60)
+    };
+    if end.is_none() {
+        format!("{text}…")
+    } else {
+        text
+    }
 }
 
 pub fn history_rows(tasks: &[TaskRow], now: DateTime<Utc>) -> Vec<HistRow> {
@@ -920,9 +1055,15 @@ pub fn history_rows(tasks: &[TaskRow], now: DateTime<Utc>) -> Vec<HistRow> {
 
 pub fn totals(i: &Inputs) -> Totals {
     Totals {
-        spent: i.tenants.iter().fold(None, |acc, t| sum_f(acc, t.spent_today)),
+        spent: i
+            .tenants
+            .iter()
+            .fold(None, |acc, t| sum_f(acc, t.spent_today)),
         budget: i.tenants.iter().map(|t| t.budget_usd).sum(),
-        tokens: i.tenants.iter().fold(None, |acc, t| sum_i(acc, t.tokens_today)),
+        tokens: i
+            .tenants
+            .iter()
+            .fold(None, |acc, t| sum_i(acc, t.tokens_today)),
         cooks: i.tenants.iter().map(|t| t.active_cooks).sum(),
         on_pass: i.human.len() as u32,
     }
@@ -934,7 +1075,12 @@ mod tests {
     use crate::ledger::{QKind, QStatus};
 
     /// `super::disp_of` with nothing unread.
-    fn disp_of(herdr: Option<AgentStatus>, ledger_state: &str, task: Option<(&str, bool)>, waiting: bool) -> Disp {
+    fn disp_of(
+        herdr: Option<AgentStatus>,
+        ledger_state: &str,
+        task: Option<(&str, bool)>,
+        waiting: bool,
+    ) -> Disp {
         super::disp_of(herdr, ledger_state, task, waiting, false)
     }
 
@@ -989,12 +1135,25 @@ mod tests {
         ts[0].group = Some("work".into());
         ts[1].group = Some("home".into());
         ts[3].group = Some("work".into());
-        let m = build_model(&Inputs { tenants: ts, ..Default::default() }, true, None);
+        let m = build_model(
+            &Inputs {
+                tenants: ts,
+                ..Default::default()
+            },
+            true,
+            None,
+        );
         assert_eq!(
             m.groups,
             vec![
-                Group { name: "work".into(), tenants: vec!["a".into(), "d".into()] },
-                Group { name: "home".into(), tenants: vec!["b".into()] },
+                Group {
+                    name: "work".into(),
+                    tenants: vec!["a".into(), "d".into()]
+                },
+                Group {
+                    name: "home".into(),
+                    tenants: vec!["b".into()]
+                },
             ]
         );
         assert_eq!(m.group_of("c"), None);
@@ -1003,18 +1162,47 @@ mod tests {
 
     #[test]
     fn tenant_badges_default_to_initials_and_the_palette_and_follow_config() {
-        let mut i = Inputs { tenants: vec![tenant("acme"), tenant("bot-b"), tenant("nova"), tenant("market")], ..Default::default() };
+        let mut i = Inputs {
+            tenants: vec![
+                tenant("acme"),
+                tenant("bot-b"),
+                tenant("nova"),
+                tenant("market"),
+            ],
+            ..Default::default()
+        };
         i.tenants[2].badge = Some("v".into());
         i.tenants[2].color = Some("#112233".into());
         i.tenants[3].color = Some("not a color".into());
         i.tenants[3].title = Some(" Marketplace ".into());
         let m = build_model(&i, true, None);
-        let b = |text: &str, title: &str, color| Badge { text: text.into(), title: title.into(), color };
-        assert_eq!(m.badges["acme"], b("ACM", "acme", crate::tui::theme::PALETTE[0]), "the title defaults to the id");
-        assert_eq!(m.badges["bot-b"], b("BTB", "bot-b", crate::tui::theme::PALETTE[1]));
-        assert_eq!(m.badges["nova"], b("V", "nova", ratatui::style::Color::Rgb(0x11, 0x22, 0x33)));
-        assert_eq!(m.badges["market"].color, crate::tui::theme::PALETTE[3], "a bad color falls back to the palette");
-        assert_eq!(m.badges["market"].title, "Marketplace", "a configured title, trimmed");
+        let b = |text: &str, title: &str, color| Badge {
+            text: text.into(),
+            title: title.into(),
+            color,
+        };
+        assert_eq!(
+            m.badges["acme"],
+            b("ACM", "acme", crate::tui::theme::PALETTE[0]),
+            "the title defaults to the id"
+        );
+        assert_eq!(
+            m.badges["bot-b"],
+            b("BTB", "bot-b", crate::tui::theme::PALETTE[1])
+        );
+        assert_eq!(
+            m.badges["nova"],
+            b("V", "nova", ratatui::style::Color::Rgb(0x11, 0x22, 0x33))
+        );
+        assert_eq!(
+            m.badges["market"].color,
+            crate::tui::theme::PALETTE[3],
+            "a bad color falls back to the palette"
+        );
+        assert_eq!(
+            m.badges["market"].title, "Marketplace",
+            "a configured title, trimmed"
+        );
     }
 
     #[test]
@@ -1032,10 +1220,19 @@ mod tests {
         ] {
             assert_eq!(default_badge(id), want, "{id}");
         }
-        let i = Inputs { tenants: vec![tenant("acme"), tenant("acm"), tenant("a-c-m")], ..Default::default() };
+        let i = Inputs {
+            tenants: vec![tenant("acme"), tenant("acm"), tenant("a-c-m")],
+            ..Default::default()
+        };
         let m = build_model(&i, true, None);
-        let codes: std::collections::HashSet<_> = m.badges.values().map(|b| b.text.clone()).collect();
-        assert_eq!(codes.len(), 3, "clashing defaults are told apart: {:?}", m.badges);
+        let codes: std::collections::HashSet<_> =
+            m.badges.values().map(|b| b.text.clone()).collect();
+        assert_eq!(
+            codes.len(),
+            3,
+            "clashing defaults are told apart: {:?}",
+            m.badges
+        );
         assert_eq!(m.badges["acme"].text, "ACM", "the first keeps its code");
     }
 
@@ -1080,7 +1277,13 @@ mod tests {
     /// does not need the author.
     #[test]
     fn an_agent_with_an_open_ask_reads_waiting() {
-        let mut i = inputs(vec![agent(5, Role::Sous, Some("a"), None), agent(7, Role::Cook, Some("a"), Some(5))], &["a"]);
+        let mut i = inputs(
+            vec![
+                agent(5, Role::Sous, Some("a"), None),
+                agent(7, Role::Cook, Some("a"), Some(5)),
+            ],
+            &["a"],
+        );
         i.statuses.insert("p7".into(), AgentStatus::Working);
         i.asking.insert(7);
         let m = build_model(&i, true, None);
@@ -1099,31 +1302,68 @@ mod tests {
     fn a_strip_dot_rolls_up_the_items_agents() {
         let dot_of = |setup: &dyn Fn(&mut Inputs)| {
             let mut i = inputs(
-                vec![agent(1, Role::Chef, None, None), agent(5, Role::Sous, Some("a"), None), agent(7, Role::Cook, Some("a"), None)],
+                vec![
+                    agent(1, Role::Chef, None, None),
+                    agent(5, Role::Sous, Some("a"), None),
+                    agent(7, Role::Cook, Some("a"), None),
+                ],
                 &["a", "b"],
             );
             i.statuses.insert("p5".into(), AgentStatus::Idle);
             setup(&mut i);
             let m = build_model(&i, true, None);
-            (m.dot(find(&m.tree, &NodeKey::Agent(5)).unwrap()), m.dot(find(&m.tree, &NodeKey::Tenant("b".into())).unwrap()))
+            (
+                m.dot(find(&m.tree, &NodeKey::Agent(5)).unwrap()),
+                m.dot(find(&m.tree, &NodeKey::Tenant("b".into())).unwrap()),
+            )
         };
         let done = |i: &mut Inputs, accepted: bool| {
-            let mut t = task("T-7", "done", "2026-11-21T10:00:00Z", Some("2026-11-21T10:30:00Z"));
+            let mut t = task(
+                "T-7",
+                "done",
+                "2026-11-21T10:00:00Z",
+                Some("2026-11-21T10:30:00Z"),
+            );
             t.agent_id = Some(7);
             t.accepted_at = accepted.then(|| "2026-11-21T10:40:00Z".into());
             i.tasks.push(t);
         };
-        assert_eq!(dot_of(&|i| i.human = vec![question(1, 7, "a")]).0, Dot::Waiting);
-        assert_eq!(dot_of(&|i| _ = i.statuses.insert("p7".into(), AgentStatus::Working)).0, Dot::Working);
-        assert_eq!(dot_of(&|i| _ = i.statuses.insert("p5".into(), AgentStatus::Working)).0, Dot::Working, "the sous counts");
-        assert_eq!(dot_of(&|i| _ = i.unread.insert("p7".into(), 3)).0, Dot::Unread);
-        assert_ne!(dot_of(&|i| _ = i.statuses.insert("p7".into(), AgentStatus::Done)).0, Dot::Unread, "Herdr's API `done` is not the sidebar's");
-        assert_eq!(dot_of(&|i| _ = i.statuses.insert("p7".into(), AgentStatus::Idle)).0, Dot::Idle, "a cook rests");
+        assert_eq!(
+            dot_of(&|i| i.human = vec![question(1, 7, "a")]).0,
+            Dot::Waiting
+        );
+        assert_eq!(
+            dot_of(&|i| _ = i.statuses.insert("p7".into(), AgentStatus::Working)).0,
+            Dot::Working
+        );
+        assert_eq!(
+            dot_of(&|i| _ = i.statuses.insert("p5".into(), AgentStatus::Working)).0,
+            Dot::Working,
+            "the sous counts"
+        );
+        assert_eq!(
+            dot_of(&|i| _ = i.unread.insert("p7".into(), 3)).0,
+            Dot::Unread
+        );
+        assert_ne!(
+            dot_of(&|i| _ = i.statuses.insert("p7".into(), AgentStatus::Done)).0,
+            Dot::Unread,
+            "Herdr's API `done` is not the sidebar's"
+        );
+        assert_eq!(
+            dot_of(&|i| _ = i.statuses.insert("p7".into(), AgentStatus::Idle)).0,
+            Dot::Idle,
+            "a cook rests"
+        );
         let (accepted, none) = dot_of(&|i| {
             i.statuses.insert("p7".into(), AgentStatus::Idle);
             done(i, true);
         });
-        assert_eq!((accepted, none), (Dot::AllDone, Dot::AllDone), "every cook accepted; no cooks at all");
+        assert_eq!(
+            (accepted, none),
+            (Dot::AllDone, Dot::AllDone),
+            "every cook accepted; no cooks at all"
+        );
         assert_eq!(
             dot_of(&|i| {
                 i.statuses.insert("p7".into(), AgentStatus::Idle);
@@ -1156,7 +1396,13 @@ mod tests {
 
     #[test]
     fn pass_rows_keep_queue_order_and_mark_delegated_and_undelivered() {
-        let mut i = inputs(vec![agent(7, Role::Cook, Some("a"), None), agent(8, Role::Cook, Some("a"), None)], &["a"]);
+        let mut i = inputs(
+            vec![
+                agent(7, Role::Cook, Some("a"), None),
+                agent(8, Role::Cook, Some("a"), None),
+            ],
+            &["a"],
+        );
         let mut d = question(3, 8, "a");
         d.owner = "sous".into();
         i.human = vec![question(2, 7, "a"), question(1, 8, "a")];
@@ -1166,19 +1412,32 @@ mod tests {
         plan.status = QStatus::Answered;
         i.undelivered = vec![plan];
         let (rows, delegated) = pass_rows(&i);
-        assert_eq!(rows.iter().map(|r| r.qid).collect::<Vec<_>>(), vec![2, 1, 4]);
+        assert_eq!(
+            rows.iter().map(|r| r.qid).collect::<Vec<_>>(),
+            vec![2, 1, 4]
+        );
         assert_eq!(rows[0].who, "cook7");
         assert_eq!(rows[0].task.as_deref(), Some("T-7"));
         assert_eq!(rows[0].age, "30m");
         assert_eq!(rows[0].first_line, "Block the IPs?");
         assert!(rows[2].undelivered && !rows[0].undelivered);
-        assert_eq!(delegated.iter().map(|r| (r.qid, r.delegated)).collect::<Vec<_>>(), vec![(3, true)]);
+        assert_eq!(
+            delegated
+                .iter()
+                .map(|r| (r.qid, r.delegated))
+                .collect::<Vec<_>>(),
+            vec![(3, true)]
+        );
     }
 
     #[test]
     fn filter_keeps_ancestors() {
         let t = build_tree(&inputs(
-            vec![agent(5, Role::Sous, Some("a"), None), agent(7, Role::Cook, Some("a"), None), agent(8, Role::Cook, Some("a"), None)],
+            vec![
+                agent(5, Role::Sous, Some("a"), None),
+                agent(7, Role::Cook, Some("a"), None),
+                agent(8, Role::Cook, Some("a"), None),
+            ],
             &["a", "b"],
         ));
         let f = filter_tree(&t, "T-8").unwrap();
@@ -1198,7 +1457,12 @@ mod tests {
         let rows = history_rows(
             &[
                 task("T-2", "in progress", "2026-11-21T11:30:00+00:00", None),
-                task("T-1", "done", "2026-11-21T09:00:00+00:00", Some("2026-11-21T10:05:00+00:00")),
+                task(
+                    "T-1",
+                    "done",
+                    "2026-11-21T09:00:00+00:00",
+                    Some("2026-11-21T10:05:00+00:00"),
+                ),
             ],
             now,
         );
@@ -1216,7 +1480,16 @@ mod tests {
         i.tenants[1].tokens_today = Some(500);
         i.human = vec![question(1, 7, "a")];
         let t = totals(&i);
-        assert_eq!(t, Totals { spent: Some(2.0), budget: 100.0, tokens: Some(500), cooks: 2, on_pass: 1 });
+        assert_eq!(
+            t,
+            Totals {
+                spent: Some(2.0),
+                budget: 100.0,
+                tokens: Some(500),
+                cooks: 2,
+                on_pass: 1
+            }
+        );
     }
 
     #[test]
@@ -1258,7 +1531,10 @@ mod tests {
     fn restarted_sous_keeps_cooks_under_tenant() {
         // The cook's parent_id points at a sous row that is closed now.
         let t = build_tree(&inputs(
-            vec![agent(5, Role::Sous, Some("a"), None), agent(7, Role::Cook, Some("a"), Some(2))],
+            vec![
+                agent(5, Role::Sous, Some("a"), None),
+                agent(7, Role::Cook, Some("a"), Some(2)),
+            ],
             &["a"],
         ));
         let sous = find(&t, &NodeKey::Agent(5)).unwrap();
@@ -1275,7 +1551,11 @@ mod tests {
         let t = build_tree(&i);
         let cook = find(&t, &NodeKey::Agent(7)).unwrap();
         let kids: Vec<_> = cook.children.iter().map(|c| (c.agent_id, c.disp)).collect();
-        assert_eq!(kids, vec![(Some(8), Disp::Working)], "a finished commis is gone from the tree");
+        assert_eq!(
+            kids,
+            vec![(Some(8), Disp::Working)],
+            "a finished commis is gone from the tree"
+        );
     }
 
     #[test]
@@ -1306,38 +1586,136 @@ mod tests {
         };
         let t = build_tree(&i);
         assert_eq!(find(&t, &NodeKey::Agent(5)).unwrap().disp, Disp::Asleep);
-        assert_ne!(find(&t, &NodeKey::Agent(6)).unwrap().disp, Disp::Asleep, "no session yet: still starting");
+        assert_ne!(
+            find(&t, &NodeKey::Agent(6)).unwrap().disp,
+            Disp::Asleep,
+            "no session yet: still starting"
+        );
     }
 
     #[test]
     fn herdr_done_is_idle_task_done_is_done() {
-        assert_eq!(disp_of(Some(AgentStatus::Done), "done", None, false), Disp::Idle, "the API's done is not the sidebar's");
-        assert_eq!(disp_of(Some(AgentStatus::Working), "idle", None, false), Disp::Working);
-        assert_eq!(disp_of(Some(AgentStatus::Blocked), "idle", None, false), Disp::Waiting);
-        assert_eq!(disp_of(None, "working", None, false), Disp::Working, "ledger state when stale");
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", None, true), Disp::Waiting);
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", Some(("done", true)), false), Disp::Done);
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", Some(("failed", false)), false), Disp::Failed);
-        assert_eq!(disp_of(Some(AgentStatus::Unknown), "unknown", Some(("in progress", false)), false), Disp::Idle);
+        assert_eq!(
+            disp_of(Some(AgentStatus::Done), "done", None, false),
+            Disp::Idle,
+            "the API's done is not the sidebar's"
+        );
+        assert_eq!(
+            disp_of(Some(AgentStatus::Working), "idle", None, false),
+            Disp::Working
+        );
+        assert_eq!(
+            disp_of(Some(AgentStatus::Blocked), "idle", None, false),
+            Disp::Waiting
+        );
+        assert_eq!(
+            disp_of(None, "working", None, false),
+            Disp::Working,
+            "ledger state when stale"
+        );
+        assert_eq!(
+            disp_of(Some(AgentStatus::Idle), "idle", None, true),
+            Disp::Waiting
+        );
+        assert_eq!(
+            disp_of(Some(AgentStatus::Idle), "idle", Some(("done", true)), false),
+            Disp::Done
+        );
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Idle),
+                "idle",
+                Some(("failed", false)),
+                false
+            ),
+            Disp::Failed
+        );
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Unknown),
+                "unknown",
+                Some(("in progress", false)),
+                false
+            ),
+            Disp::Idle
+        );
     }
 
     #[test]
     fn a_done_cook_at_work_again_shows_its_pane() {
         // Resumed or given more work after `kitchen done`: the live pane wins.
-        assert_eq!(disp_of(Some(AgentStatus::Working), "idle", Some(("done", true)), false), Disp::Working);
-        assert_eq!(disp_of(Some(AgentStatus::Blocked), "idle", Some(("done", true)), false), Disp::Waiting);
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", Some(("done", true)), true), Disp::Waiting);
-        assert_eq!(disp_of(Some(AgentStatus::Working), "idle", Some(("failed", false)), false), Disp::Working);
-        assert_eq!(disp_of(None, "working", Some(("done", true)), false), Disp::Done, "a stale ledger state does not revive it");
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Working),
+                "idle",
+                Some(("done", true)),
+                false
+            ),
+            Disp::Working
+        );
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Blocked),
+                "idle",
+                Some(("done", true)),
+                false
+            ),
+            Disp::Waiting
+        );
+        assert_eq!(
+            disp_of(Some(AgentStatus::Idle), "idle", Some(("done", true)), true),
+            Disp::Waiting
+        );
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Working),
+                "idle",
+                Some(("failed", false)),
+                false
+            ),
+            Disp::Working
+        );
+        assert_eq!(
+            disp_of(None, "working", Some(("done", true)), false),
+            Disp::Done,
+            "a stale ledger state does not revive it"
+        );
     }
 
     #[test]
     fn a_done_task_shows_done_only_once_accepted() {
         // `kitchen done` alone is the cook's word; ✓ needs the sous's `kitchen accept`.
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", Some(("done", false)), false), Disp::Idle);
-        assert_eq!(disp_of(Some(AgentStatus::Done), "done", Some(("done", false)), false), Disp::Idle);
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", Some(("done", true)), false), Disp::Done);
-        assert_eq!(disp_of(Some(AgentStatus::Idle), "idle", Some(("failed", false)), false), Disp::Failed);
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Idle),
+                "idle",
+                Some(("done", false)),
+                false
+            ),
+            Disp::Idle
+        );
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Done),
+                "done",
+                Some(("done", false)),
+                false
+            ),
+            Disp::Idle
+        );
+        assert_eq!(
+            disp_of(Some(AgentStatus::Idle), "idle", Some(("done", true)), false),
+            Disp::Done
+        );
+        assert_eq!(
+            disp_of(
+                Some(AgentStatus::Idle),
+                "idle",
+                Some(("failed", false)),
+                false
+            ),
+            Disp::Failed
+        );
     }
 
     #[test]
@@ -1345,11 +1723,23 @@ mod tests {
         // Herdr's `done` (a finished turn not yet looked at) wins over resting and accepted,
         // gives way to working, waiting and a failed task (canvas `Main`, `Legend`).
         let unread = |h, t, w| super::disp_of(Some(h), "idle", t, w, true);
-        assert_eq!(unread(AgentStatus::Idle, Some(("done", true)), false), Disp::Unread);
-        assert_eq!(unread(AgentStatus::Idle, Some(("done", false)), false), Disp::Unread);
-        assert_eq!(unread(AgentStatus::Idle, Some(("in progress", false)), false), Disp::Unread);
+        assert_eq!(
+            unread(AgentStatus::Idle, Some(("done", true)), false),
+            Disp::Unread
+        );
+        assert_eq!(
+            unread(AgentStatus::Idle, Some(("done", false)), false),
+            Disp::Unread
+        );
+        assert_eq!(
+            unread(AgentStatus::Idle, Some(("in progress", false)), false),
+            Disp::Unread
+        );
         assert_eq!(unread(AgentStatus::Idle, None, false), Disp::Unread);
-        assert_eq!(unread(AgentStatus::Idle, Some(("failed", false)), false), Disp::Failed);
+        assert_eq!(
+            unread(AgentStatus::Idle, Some(("failed", false)), false),
+            Disp::Failed
+        );
         assert_eq!(unread(AgentStatus::Idle, None, true), Disp::Waiting);
         assert_eq!(unread(AgentStatus::Working, None, false), Disp::Working);
     }
@@ -1357,21 +1747,40 @@ mod tests {
     #[test]
     fn a_cook_with_a_done_unaccepted_task_rests_idle() {
         let mut i = inputs(
-            vec![agent(1, Role::Chef, None, None), agent(2, Role::Sous, Some("a"), Some(1)), agent(3, Role::Cook, Some("a"), Some(2))],
+            vec![
+                agent(1, Role::Chef, None, None),
+                agent(2, Role::Sous, Some("a"), Some(1)),
+                agent(3, Role::Cook, Some("a"), Some(2)),
+            ],
             &["a"],
         );
         i.statuses.insert("p3".into(), AgentStatus::Idle);
-        let mut t = task("T-1", "done", "2026-12-11T10:00:00Z", Some("2026-12-11T10:05:00Z"));
+        let mut t = task(
+            "T-1",
+            "done",
+            "2026-12-11T10:00:00Z",
+            Some("2026-12-11T10:05:00Z"),
+        );
         t.agent_id = Some(3);
         i.tasks.push(t.clone());
-        assert_eq!(find(&build_tree(&i), &NodeKey::Agent(3)).unwrap().disp, Disp::Idle);
+        assert_eq!(
+            find(&build_tree(&i), &NodeKey::Agent(3)).unwrap().disp,
+            Disp::Idle
+        );
         i.tasks[0].accepted_at = Some("2026-12-11T10:06:00Z".into());
-        assert_eq!(find(&build_tree(&i), &NodeKey::Agent(3)).unwrap().disp, Disp::Done);
+        assert_eq!(
+            find(&build_tree(&i), &NodeKey::Agent(3)).unwrap().disp,
+            Disp::Done
+        );
     }
 
     fn brigade_a() -> Inputs {
         inputs(
-            vec![agent(1, Role::Chef, None, None), agent(5, Role::Sous, Some("a"), None), agent(7, Role::Cook, Some("a"), None)],
+            vec![
+                agent(1, Role::Chef, None, None),
+                agent(5, Role::Sous, Some("a"), None),
+                agent(7, Role::Cook, Some("a"), None),
+            ],
             &["a", "b"],
         )
     }
@@ -1386,9 +1795,15 @@ mod tests {
         let sous = find(&t, &NodeKey::Agent(5)).unwrap();
         assert_eq!((sous.needs, sous.needs_below), (false, 1));
         let cook = find(&t, &NodeKey::Agent(7)).unwrap();
-        assert_eq!((cook.disp, cook.needs, cook.needs_below), (Disp::Waiting, true, 0));
+        assert_eq!(
+            (cook.disp, cook.needs, cook.needs_below),
+            (Disp::Waiting, true, 0)
+        );
         assert_eq!(cook.question.as_deref(), Some("Block the IPs?"));
-        assert_eq!(find(&t, &NodeKey::Tenant("b".into())).unwrap().needs_below, 0);
+        assert_eq!(
+            find(&t, &NodeKey::Tenant("b".into())).unwrap().needs_below,
+            0
+        );
     }
 
     #[test]
@@ -1398,10 +1813,17 @@ mod tests {
         q.kind = QKind::Check;
         i.human = vec![q];
         let t = build_tree(&i);
-        assert!(find(&t, &NodeKey::Inspector("a".into())).unwrap().needs, "the check's row");
+        assert!(
+            find(&t, &NodeKey::Inspector("a".into())).unwrap().needs,
+            "the check's row"
+        );
         let sous = find(&t, &NodeKey::Agent(5)).unwrap();
         assert!(!sous.needs, "the sous only relays it");
-        assert_ne!(sous.disp, Disp::Waiting, "its pane is not blocked by a check");
+        assert_ne!(
+            sous.disp,
+            Disp::Waiting,
+            "its pane is not blocked by a check"
+        );
         assert_eq!(sous.needs_below, 1);
         assert_eq!(t.needs_below, 1);
     }
@@ -1427,7 +1849,10 @@ mod tests {
         q.owner = "sous".into();
         i.sous_q = vec![q];
         let t = build_tree(&i);
-        assert!(!find(&t, &NodeKey::Agent(7)).unwrap().needs, "the sous decides it");
+        assert!(
+            !find(&t, &NodeKey::Agent(7)).unwrap().needs,
+            "the sous decides it"
+        );
         assert_eq!(t.needs_below, 0);
     }
 
@@ -1455,7 +1880,12 @@ mod tests {
         i.unread.insert("p12".into(), 9);
         for (id, accepted) in [(10, None), (11, Some("2026-11-21T10:40:00Z"))] {
             i.statuses.insert(format!("p{id}"), AgentStatus::Idle);
-            let mut t = task(&format!("T-{id}"), "done", "2026-11-21T10:00:00Z", Some("2026-11-21T10:30:00Z"));
+            let mut t = task(
+                &format!("T-{id}"),
+                "done",
+                "2026-11-21T10:00:00Z",
+                Some("2026-11-21T10:30:00Z"),
+            );
             t.agent_id = Some(id);
             t.accepted_at = accepted.map(String::from);
             i.tasks.push(t);
@@ -1477,16 +1907,37 @@ mod tests {
             crate::ledger::StepList {
                 template: None,
                 why: None,
-                items: states.iter().enumerate().map(|(k, s)| step(k as u32, s)).collect(),
+                items: states
+                    .iter()
+                    .enumerate()
+                    .map(|(k, s)| step(k as u32, s))
+                    .collect(),
             },
         );
         let mut tenant = find(&m.tree, &NodeKey::Agent(5)).unwrap().clone();
-        tenant.checks = Some(Checks { counts: [3, 1, 1, 0], next: None });
+        tenant.checks = Some(Checks {
+            counts: [3, 1, 1, 0],
+            next: None,
+        });
         assert_eq!(
             m.summary(&tenant),
-            Summary { waiting: 1, working: 1, unread: 1, done: 1, idle: 1, cooks: 5, fail: 1, warn: 1, prog: Some((2, 5)), ctx_k: Some(300) }
+            Summary {
+                waiting: 1,
+                working: 1,
+                unread: 1,
+                done: 1,
+                idle: 1,
+                cooks: 5,
+                fail: 1,
+                warn: 1,
+                prog: Some((2, 5)),
+                ctx_k: Some(300)
+            }
         );
-        assert_eq!(m.summary(&blank(NodeKey::Tenant("x".into()), NodeRole::Tenant, "x")), Summary::default());
+        assert_eq!(
+            m.summary(&blank(NodeKey::Tenant("x".into()), NodeRole::Tenant, "x")),
+            Summary::default()
+        );
     }
 
     #[test]
@@ -1512,9 +1963,17 @@ mod tests {
         let t = build_tree(&i);
         let c = find(&t, &NodeKey::Agent(7)).unwrap();
         assert_eq!((c.tok_own, c.tok_tree), (Some(1000), Some(1400)));
-        assert_eq!((c.cost_own, c.cost_tree), (Some(2.5), Some(2.5)), "commis money is in the cook's");
+        assert_eq!(
+            (c.cost_own, c.cost_tree),
+            (Some(2.5), Some(2.5)),
+            "commis money is in the cook's"
+        );
         assert_eq!(find(&t, &NodeKey::Agent(9)).unwrap().cost_own, None);
-        assert_eq!(find(&t, &NodeKey::Agent(8)).unwrap().cost_own, None, "no cost published yet");
+        assert_eq!(
+            find(&t, &NodeKey::Agent(8)).unwrap().cost_own,
+            None,
+            "no cost published yet"
+        );
         let s = find(&t, &NodeKey::Agent(5)).unwrap();
         assert_eq!((s.cost_own, s.cost_tree), (Some(1.0), Some(3.5)));
         assert_eq!(s.tok_tree, Some(1500));

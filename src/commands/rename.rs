@@ -9,7 +9,10 @@ use crate::ledger::Role;
 /// Rename the cook's tab (`<name>@<tenant>`) and its pane title. Best effort: the ledger
 /// already holds the name.
 pub fn retitle(api: &dyn HerdrApi, pane: &str, name: &str, tenant: &str) {
-    let tab = api.snapshot().ok().and_then(|s| s.pane(pane).map(|p| p.tab_id.clone()));
+    let tab = api
+        .snapshot()
+        .ok()
+        .and_then(|s| s.pane(pane).map(|p| p.tab_id.clone()));
     if let Some(tab) = tab {
         let _ = api.tab_rename(&tab, &super::agent_tab(name, tenant));
     }
@@ -21,31 +24,42 @@ pub fn retitle(api: &dyn HerdrApi, pane: &str, name: &str, tenant: &str) {
     });
 }
 
-pub fn rename(ctx: &Ctx, r#ref: Option<&str>, short: &str, cook: Option<&str>) -> anyhow::Result<String> {
+pub fn rename(
+    ctx: &Ctx,
+    r#ref: Option<&str>,
+    short: &str,
+    cook: Option<&str>,
+) -> anyhow::Result<String> {
     let caller = ctx.caller()?;
     // The live cook `name` (its full name or its ref), of `tenant` or of any tenant (`None`).
-    let find = |name: &str, tenant: Option<&Option<String>>| -> anyhow::Result<crate::ledger::Agent> {
-        let mut found: Vec<_> = ctx
-            .ledger
-            .live_agents()?
-            .into_iter()
-            .filter(|c| {
-                c.role == Role::Cook
-                    && tenant.is_none_or(|t| &c.tenant == t)
-                    && !c.pane_id.starts_with("starting:")
-                    && crate::names::matches(&c.name, name)
-            })
-            .collect();
-        match found.len() {
-            1 => Ok(found.remove(0)),
-            0 => Err(exit(super::spawn::DENIED, format!("no live cook {name}"))),
-            _ => {
-                let names: Vec<_> =
-                    found.iter().map(|c| format!("{} ({})", c.name, c.tenant.as_deref().unwrap_or("-"))).collect();
-                anyhow::bail!("{name} names several live cooks: {}; pass the full name", names.join(", "))
+    let find =
+        |name: &str, tenant: Option<&Option<String>>| -> anyhow::Result<crate::ledger::Agent> {
+            let mut found: Vec<_> = ctx
+                .ledger
+                .live_agents()?
+                .into_iter()
+                .filter(|c| {
+                    c.role == Role::Cook
+                        && tenant.is_none_or(|t| &c.tenant == t)
+                        && !c.pane_id.starts_with("starting:")
+                        && crate::names::matches(&c.name, name)
+                })
+                .collect();
+            match found.len() {
+                1 => Ok(found.remove(0)),
+                0 => Err(exit(super::spawn::DENIED, format!("no live cook {name}"))),
+                _ => {
+                    let names: Vec<_> = found
+                        .iter()
+                        .map(|c| format!("{} ({})", c.name, c.tenant.as_deref().unwrap_or("-")))
+                        .collect();
+                    anyhow::bail!(
+                        "{name} names several live cooks: {}; pass the full name",
+                        names.join(", ")
+                    )
+                }
             }
-        }
-    };
+        };
     let target = match (caller.as_ref().map(|c| c.role), cook) {
         (Some(Role::Cook), None) => caller.expect("a cook"),
         // The sous: its own tenant's cooks only.
@@ -67,8 +81,16 @@ pub fn rename(ctx: &Ctx, r#ref: Option<&str>, short: &str, cook: Option<&str>) -
         None => None,
     };
     let r#ref = r#ref.map(str::to_string).or(stored);
-    let open = ctx.ledger.task_of(target.id)?.filter(|t| t.ended_at.is_none()).map(|t| t.task_id);
-    let lead = r#ref.clone().or(open).or_else(|| target.task_id.clone()).unwrap_or_else(|| target.name.clone());
+    let open = ctx
+        .ledger
+        .task_of(target.id)?
+        .filter(|t| t.ended_at.is_none())
+        .map(|t| t.task_id);
+    let lead = r#ref
+        .clone()
+        .or(open)
+        .or_else(|| target.task_id.clone())
+        .unwrap_or_else(|| target.name.clone());
     let name = crate::names::compose(&lead, &short);
     ctx.ledger.immediate(|l| {
         l.rename_agent(target.id, &name)?;
@@ -81,7 +103,12 @@ pub fn rename(ctx: &Ctx, r#ref: Option<&str>, short: &str, cook: Option<&str>) -
         "cook_renamed",
         &serde_json::json!({"agent": target.id, "from": target.name, "to": name}),
     )?;
-    retitle(ctx.api, &target.pane_id, &name, target.tenant.as_deref().unwrap_or_default());
+    retitle(
+        ctx.api,
+        &target.pane_id,
+        &name,
+        target.tenant.as_deref().unwrap_or_default(),
+    );
     Ok(format!("cook #{} {} is now {name}", target.id, target.name))
 }
 
@@ -97,22 +124,45 @@ mod tests {
         k.ledger.create_task("t", "T-1", "x", c).unwrap();
         let out = rename(&k.ctx(Some("p1")), Some("ACME-3609"), "CrowdSec bans", None).unwrap();
         assert!(out.contains("ACME-3609 crowdsec-bans"), "{out}");
-        assert_eq!(k.ledger.agent(c).unwrap().unwrap().name, "ACME-3609 crowdsec-bans");
+        assert_eq!(
+            k.ledger.agent(c).unwrap().unwrap().name,
+            "ACME-3609 crowdsec-bans"
+        );
         let row = k.ledger.open_task_row(c).unwrap().unwrap();
-        assert_eq!(k.ledger.task_names(row).unwrap(), (Some("ACME-3609".into()), Some("crowdsec-bans".into())));
-        assert!(k.api.calls().iter().any(|c| c.starts_with("tab_rename") && c.ends_with(" ACME-3609 crowdsec-bans@t")), "{:?}", k.api.calls());
+        assert_eq!(
+            k.ledger.task_names(row).unwrap(),
+            (Some("ACME-3609".into()), Some("crowdsec-bans".into()))
+        );
+        assert!(
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("tab_rename") && c.ends_with(" ACME-3609 crowdsec-bans@t")),
+            "{:?}",
+            k.api.calls()
+        );
     }
 
     #[test]
     fn rename_without_ref_keeps_the_stored_ref() {
         let k = Kit::new();
         let c = k.agent(Role::Cook, "p1");
-        k.ledger.create_task("t", "fix-emergency-channel", "x", c).unwrap();
+        k.ledger
+            .create_task("t", "fix-emergency-channel", "x", c)
+            .unwrap();
         let row = k.ledger.open_task_row(c).unwrap().unwrap();
-        k.ledger.set_task_names(row, Some("ACME-3609"), "crowdsec").unwrap();
+        k.ledger
+            .set_task_names(row, Some("ACME-3609"), "crowdsec")
+            .unwrap();
         rename(&k.ctx(Some("p1")), None, "crowdsec unban", None).unwrap();
-        assert_eq!(k.ledger.agent(c).unwrap().unwrap().name, "ACME-3609 crowdsec-unban");
-        assert_eq!(k.ledger.task_names(row).unwrap().0.as_deref(), Some("ACME-3609"));
+        assert_eq!(
+            k.ledger.agent(c).unwrap().unwrap().name,
+            "ACME-3609 crowdsec-unban"
+        );
+        assert_eq!(
+            k.ledger.task_names(row).unwrap().0.as_deref(),
+            Some("ACME-3609")
+        );
     }
 
     #[test]
@@ -123,9 +173,15 @@ mod tests {
         k.ledger.rename_agent(c, "checkout").unwrap();
         k.ledger.create_task("t", "MRK-524", "x", c).unwrap();
         rename(&k.ctx(Some("ps")), None, "chad edits", Some("checkout")).unwrap();
-        assert_eq!(k.ledger.agent(c).unwrap().unwrap().name, "MRK-524 chad-edits", "no ref: the task id leads");
+        assert_eq!(
+            k.ledger.agent(c).unwrap().unwrap().name,
+            "MRK-524 chad-edits",
+            "no ref: the task id leads"
+        );
         // The sous must name the cook.
-        let e = rename(&k.ctx(Some("ps")), None, "x", None).unwrap_err().to_string();
+        let e = rename(&k.ctx(Some("ps")), None, "x", None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("--cook"), "{e}");
     }
 
@@ -144,7 +200,9 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let e = rename(&k.ctx(Some("pu")), None, "x", Some("cook-p1")).unwrap_err().to_string();
+        let e = rename(&k.ctx(Some("pu")), None, "x", Some("cook-p1"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("no live cook"), "{e}");
         assert_eq!(k.ledger.agent(c).unwrap().unwrap().name, "cook-p1");
     }
@@ -156,10 +214,15 @@ mod tests {
         let k = Kit::new();
         let c = k.agent(Role::Cook, "p1");
         k.ledger.create_task("t", "MRK-524", "x", c).unwrap();
-        let e = rename(&k.ctx(None), None, "x", None).unwrap_err().to_string();
+        let e = rename(&k.ctx(None), None, "x", None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("--cook"), "{e}");
         rename(&k.ctx(None), None, "chad edits", Some("cook-p1")).unwrap();
-        assert_eq!(k.ledger.agent(c).unwrap().unwrap().name, "MRK-524 chad-edits");
+        assert_eq!(
+            k.ledger.agent(c).unwrap().unwrap().name,
+            "MRK-524 chad-edits"
+        );
     }
 
     #[test]
@@ -169,7 +232,9 @@ mod tests {
             let c = k.agent(Role::Cook, pane);
             k.ledger.rename_agent(c, name).unwrap();
         }
-        let e = rename(&k.ctx(None), None, "x", Some("X-1")).unwrap_err().to_string();
+        let e = rename(&k.ctx(None), None, "x", Some("X-1"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("X-1 a") && e.contains("X-1 b"), "{e}");
     }
 }

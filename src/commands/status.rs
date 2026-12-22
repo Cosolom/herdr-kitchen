@@ -9,14 +9,26 @@ use crate::ledger::Role;
 pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
     // Tenant isolation: an agent of one tenant sees only that tenant; the chef and the
     // human see everything.
-    let scope = ctx.caller()?.filter(|a| a.role != Role::Chef).and_then(|a| a.tenant);
+    let scope = ctx
+        .caller()?
+        .filter(|a| a.role != Role::Chef)
+        .and_then(|a| a.tenant);
     let in_scope = |tenant: Option<&str>| scope.is_none() || scope.as_deref() == tenant;
-    let agents: Vec<_> =
-        ctx.ledger.live_agents()?.into_iter().filter(|a| in_scope(a.tenant.as_deref())).collect();
+    let agents: Vec<_> = ctx
+        .ledger
+        .live_agents()?
+        .into_iter()
+        .filter(|a| in_scope(a.tenant.as_deref()))
+        .collect();
     let mut out = String::new();
     // Agents read status first thing: name the language they write the human's texts in.
     if let Some(l) = ctx.cfg.language(scope.as_deref()) {
-        writeln!(out, "language: {} (write everything the human reads in {})", l.name(), l.name())?;
+        writeln!(
+            out,
+            "language: {} (write everything the human reads in {})",
+            l.name(),
+            l.name()
+        )?;
     }
     for t in ctx.cfg.tenants.iter().filter(|t| in_scope(Some(&t.id))) {
         let cooks: Vec<_> = agents
@@ -38,12 +50,31 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
         // The step templates the sous picks from at hire (`spawn --steps`).
         let tpls = ctx.cfg.templates(&t.id);
         if !tpls.is_empty() {
-            let names: Vec<String> = tpls.iter().map(|(n, s)| format!("{n} ({})", s.when)).collect();
-            writeln!(out, "  templates: {}, {}", names.join(", "), crate::config::NO_STEPS)?;
+            let names: Vec<String> = tpls
+                .iter()
+                .map(|(n, s)| format!("{n} ({})", s.when))
+                .collect();
+            writeln!(
+                out,
+                "  templates: {}, {}",
+                names.join(", "),
+                crate::config::NO_STEPS
+            )?;
         }
-        match agents.iter().find(|a| a.role == Role::Sous && a.tenant.as_deref() == Some(t.id.as_str())) {
-            Some(s) => writeln!(out, "  sous #{} {} {} ${:.2}", s.id, s.pane_id, s.state, s.cost_usd)?,
-            None => writeln!(out, "  sous: not started (kitchen start-sous --tenant {})", t.id)?,
+        match agents
+            .iter()
+            .find(|a| a.role == Role::Sous && a.tenant.as_deref() == Some(t.id.as_str()))
+        {
+            Some(s) => writeln!(
+                out,
+                "  sous #{} {} {} ${:.2}",
+                s.id, s.pane_id, s.state, s.cost_usd
+            )?,
+            None => writeln!(
+                out,
+                "  sous: not started (kitchen start-sous --tenant {})",
+                t.id
+            )?,
         }
         for c in cooks {
             let finished = ctx
@@ -75,11 +106,18 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
     if let Some(chef) = agents.iter().find(|a| a.role == Role::Chef) {
         writeln!(out, "chef #{} {} {}", chef.id, chef.pane_id, chef.state)?;
     }
-    let pass: Vec<_> =
-        ctx.ledger.open_questions()?.into_iter().filter(|q| in_scope(Some(&q.tenant))).collect();
+    let pass: Vec<_> = ctx
+        .ledger
+        .open_questions()?
+        .into_iter()
+        .filter(|q| in_scope(Some(&q.tenant)))
+        .collect();
     writeln!(out, "\nTHE PASS ({})", pass.len())?;
     for q in pass {
-        let who = agents.iter().find(|a| a.id == q.agent_id).map_or("?", |a| a.name.as_str());
+        let who = agents
+            .iter()
+            .find(|a| a.id == q.agent_id)
+            .map_or("?", |a| a.name.as_str());
         let flag = if q.status.is_open() && q.status != crate::ledger::QStatus::Open {
             " (delivery failed)"
         } else {
@@ -93,7 +131,11 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
             writeln!(out, "    {}) {o}", i + 1)?;
         }
         if let Some(n) = q.type_option {
-            writeln!(out, "    {n}) type an answer: kitchen answer {} --text \"...\"", q.id)?;
+            writeln!(
+                out,
+                "    {n}) type an answer: kitchen answer {} --text \"...\"",
+                q.id
+            )?;
         }
         if q.kind == crate::ledger::QKind::Raw {
             writeln!(out, "    (raw screen) kitchen open {}", q.id)?;
@@ -101,12 +143,19 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
     }
     // A sous also sees what the human handed to it ("let sous decide").
     if let Some(me) = ctx.caller()?.filter(|a| a.role == Role::Sous) {
-        let mine: Vec<_> =
-            ctx.ledger.sous_queue()?.into_iter().filter(|q| Some(&q.tenant) == me.tenant.as_ref()).collect();
+        let mine: Vec<_> = ctx
+            .ledger
+            .sous_queue()?
+            .into_iter()
+            .filter(|q| Some(&q.tenant) == me.tenant.as_ref())
+            .collect();
         if !mine.is_empty() {
             writeln!(out, "\nYOURS TO DECIDE ({})", mine.len())?;
             for q in mine {
-                let who = agents.iter().find(|a| a.id == q.agent_id).map_or("?", |a| a.name.as_str());
+                let who = agents
+                    .iter()
+                    .find(|a| a.id == q.agent_id)
+                    .map_or("?", |a| a.name.as_str());
                 writeln!(out, "#{} {} › {who}", q.id, q.tenant)?;
                 for line in q.text.lines() {
                     writeln!(out, "    {line}")?;
@@ -149,18 +198,28 @@ mod tests {
         assert!(out.contains("sous #"), "{out}");
         assert!(out.contains("cook #") && out.contains("$1.25"), "{out}");
         assert!(out.contains("THE PASS"), "{out}");
-        assert!(out.contains("Pick a color") && out.contains("1) red") && out.contains("2) blue"), "{out}");
+        assert!(
+            out.contains("Pick a color") && out.contains("1) red") && out.contains("2) blue"),
+            "{out}"
+        );
         assert!(out.contains("3) type an answer"), "{out}");
     }
 
     #[test]
     fn status_lists_templates() {
         let mut k = Kit::new();
-        assert!(!status(&k.ctx(None)).unwrap().contains("templates:"), "none configured");
-        let tpl: crate::config::StepTemplate = toml::from_str("when = \"a bug in code\"\nsteps = [\"fix\"]").unwrap();
+        assert!(
+            !status(&k.ctx(None)).unwrap().contains("templates:"),
+            "none configured"
+        );
+        let tpl: crate::config::StepTemplate =
+            toml::from_str("when = \"a bug in code\"\nsteps = [\"fix\"]").unwrap();
         k.cfg.defaults.step_templates.insert("bugfix".into(), tpl);
         let out = status(&k.ctx(None)).unwrap();
-        assert!(out.contains("  templates: bugfix (a bug in code), none"), "{out}");
+        assert!(
+            out.contains("  templates: bugfix (a bug in code), none"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -172,9 +231,16 @@ mod tests {
         // The chef (no tenant) follows the defaults; the sous its tenant.
         assert!(!status(&k.ctx(None)).unwrap().contains("language:"));
         let out = status(&k.ctx(Some("ps"))).unwrap();
-        assert!(out.starts_with("language: Russian (write everything the human reads in Russian)"), "{out}");
+        assert!(
+            out.starts_with("language: Russian (write everything the human reads in Russian)"),
+            "{out}"
+        );
         k.cfg.defaults.language = Some(crate::lang::Lang::En);
-        assert!(status(&k.ctx(None)).unwrap().starts_with("language: English"));
+        assert!(
+            status(&k.ctx(None))
+                .unwrap()
+                .starts_with("language: English")
+        );
     }
 
     #[test]
@@ -213,10 +279,16 @@ mod tests {
         }
         let sous = status(&k.ctx(Some("ps"))).unwrap();
         assert!(sous.contains("secret of t"), "{sous}");
-        assert!(!sous.contains("secret of u") && !sous.contains("cook-u"), "{sous}");
+        assert!(
+            !sous.contains("secret of u") && !sous.contains("cook-u"),
+            "{sous}"
+        );
         for pane in [None, Some("pc")] {
             let all = status(&k.ctx(pane)).unwrap();
-            assert!(all.contains("secret of t") && all.contains("secret of u"), "{all}");
+            assert!(
+                all.contains("secret of t") && all.contains("secret of u"),
+                "{all}"
+            );
         }
     }
 
@@ -239,8 +311,14 @@ mod tests {
             .unwrap();
         k.ledger.set_owner(q, "sous").unwrap();
         let out = status(&k.ctx(Some("ps"))).unwrap();
-        assert!(out.contains("YOURS TO DECIDE") && out.contains("Deploy now?"), "{out}");
-        assert!(out.contains(&format!("kitchen answer {q} --option N")), "{out}");
+        assert!(
+            out.contains("YOURS TO DECIDE") && out.contains("Deploy now?"),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("kitchen answer {q} --option N")),
+            "{out}"
+        );
     }
 
     #[test]
@@ -262,7 +340,9 @@ mod tests {
         let k = Kit::new();
         let c = k.agent(Role::Cook, "p1");
         k.ledger.create_task("t", "T-1", "x", c).unwrap();
-        k.ledger.add_handoff("t", c, "T-2", "y", "b.md", "sous t").unwrap();
+        k.ledger
+            .add_handoff("t", c, "T-2", "y", "b.md", "sous t")
+            .unwrap();
         let out = status(&k.ctx(None)).unwrap();
         assert!(out.contains(" → next: T-2"), "{out}");
     }

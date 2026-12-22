@@ -37,12 +37,18 @@ fn is_break(c: char) -> bool {
 /// Windows Terminal's paste keys (Ctrl+Ins, Shift+Ins): the terminal pastes and may let the
 /// key through too, into the paste's burst.
 fn is_paste_key(k: &KeyEvent) -> bool {
-    k.code == KeyCode::Insert && k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
+    k.code == KeyCode::Insert
+        && k.modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
 }
 
 /// A burst of key presses as keys or as one paste.
 pub fn classify(keys: Vec<KeyEvent>) -> Burst {
-    let text: Option<String> = keys.iter().filter(|k| !is_paste_key(k)).map(text_of).collect();
+    let text: Option<String> = keys
+        .iter()
+        .filter(|k| !is_paste_key(k))
+        .map(text_of)
+        .collect();
     let Some(text) = text else {
         return Burst::Keys(keys);
     };
@@ -60,10 +66,18 @@ pub fn classify(keys: Vec<KeyEvent>) -> Burst {
 /// what may have been a paste the board did not take for one. Key codes only, never text.
 pub fn odd_keys(keys: &[KeyEvent]) -> Option<String> {
     let enter = keys.iter().any(|k| k.code == KeyCode::Enter);
-    let odd: Vec<String> =
-        keys.iter().filter(|k| text_of(k).is_none()).map(|k| format!("{:?}+{:?}", k.modifiers, k.code)).collect();
-    (enter && !odd.is_empty() && keys.len() > 1)
-        .then(|| format!("board: a burst of {} keys with Enter read as keys; other keys: {}", keys.len(), odd.join(" ")))
+    let odd: Vec<String> = keys
+        .iter()
+        .filter(|k| text_of(k).is_none())
+        .map(|k| format!("{:?}+{:?}", k.modifiers, k.code))
+        .collect();
+    (enter && !odd.is_empty() && keys.len() > 1).then(|| {
+        format!(
+            "board: a burst of {} keys with Enter read as keys; other keys: {}",
+            keys.len(),
+            odd.join(" ")
+        )
+    })
 }
 
 #[cfg(test)]
@@ -139,7 +153,10 @@ mod tests {
             assert_eq!(classify(after), Burst::Paste("a\rb".into()));
         }
         // Alone, or with no line break in the text: keys, as before.
-        let one = vec![KeyEvent::new(KeyCode::Insert, KeyModifiers::CONTROL), key(KeyCode::Char('x'))];
+        let one = vec![
+            KeyEvent::new(KeyCode::Insert, KeyModifiers::CONTROL),
+            key(KeyCode::Char('x')),
+        ];
         assert_eq!(classify(one.clone()), Burst::Keys(one));
     }
 

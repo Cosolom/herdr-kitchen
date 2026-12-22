@@ -43,7 +43,11 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
         && let Some(row) = ctx.ledger.open_task_row(me.id)?
     {
         let list = ctx.ledger.steps(row)?;
-        let open: Vec<String> = list.open_required().iter().map(|s| format!("{} {}", s.idx, s.title)).collect();
+        let open: Vec<String> = list
+            .open_required()
+            .iter()
+            .map(|s| format!("{} {}", s.idx, s.title))
+            .collect();
         if !open.is_empty() {
             return Err(exit(
                 super::steps::STEPS_OPEN,
@@ -55,7 +59,9 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
             ));
         }
     }
-    let usage = session.as_deref().and_then(|s| crate::agent::usage(&ctx.lookup(), &me.kind, s));
+    let usage = session
+        .as_deref()
+        .and_then(|s| crate::agent::usage(&ctx.lookup(), &me.kind, s));
     let recorded = ctx.ledger.retro_recorded(me.id)?;
     if let Some(u) = &usage
         && u.ctx_peak >= u64::from(k) * 1000
@@ -81,11 +87,16 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
     } else {
         "—".to_string()
     };
-    let (peak, tokens) = (usage.as_ref().map(|u| (u.ctx_peak / 1000) as u32), usage.as_ref().map(|u| u.total_tokens));
+    let (peak, tokens) = (
+        usage.as_ref().map(|u| (u.ctx_peak / 1000) as u32),
+        usage.as_ref().map(|u| u.total_tokens),
+    );
     if again {
-        ctx.ledger.refinish_task(me.id, status, peak, tokens, &retro)?;
+        ctx.ledger
+            .refinish_task(me.id, status, peak, tokens, &retro)?;
     } else {
-        ctx.ledger.finish_task(me.id, status, peak, tokens, &retro)?;
+        ctx.ledger
+            .finish_task(me.id, status, peak, tokens, &retro)?;
     }
     ctx.ledger.set_state(me.id, "done")?;
     let task = me.task_id.clone().unwrap_or_default();
@@ -94,7 +105,10 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
         &serde_json::json!({"agent": me.id, "task": task, "status": status, "retro": retro, "again": again}),
     )?;
     if !scheduled {
-        let _ = ctx.api.notify(&format!("{} › {}", tenant.id, me.name), &format!("{status}: {task}"));
+        let _ = ctx.api.notify(
+            &format!("{} › {}", tenant.id, me.name),
+            &format!("{status}: {task}"),
+        );
     }
     let mut out = if again {
         format!("task {task} {status} again (retro: {retro}); your sous checks it and accepts it")
@@ -106,8 +120,14 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
     if !scheduled {
         match ctx.ledger.task_worktrees(&tenant.id, &task) {
             Ok(rows) if !rows.is_empty() => {
-                let list: Vec<String> = rows.iter().map(|w| format!("{} [{}]", w.path, w.branch)).collect();
-                out.push_str(&format!("\nworktrees (kitchen removes them after merge): {}", list.join(", ")));
+                let list: Vec<String> = rows
+                    .iter()
+                    .map(|w| format!("{} [{}]", w.path, w.branch))
+                    .collect();
+                out.push_str(&format!(
+                    "\nworktrees (kitchen removes them after merge): {}",
+                    list.join(", ")
+                ));
             }
             Ok(_) => {}
             Err(e) => out.push_str(&format!("\nwarning: worktrees: {e:#}")),
@@ -159,10 +179,19 @@ mod tests {
         let mut k = Kit::new();
         let (_, row) = crate::commands::steps::tests::cook(&mut k);
         let e = done(&k.ctx(Some("p1")), "done").unwrap_err();
-        assert_eq!(exit_code(&e), Some(crate::commands::steps::STEPS_OPEN), "{e}");
-        assert!(e.to_string().contains("4 deploy") && e.to_string().contains("5 close"), "{e}");
+        assert_eq!(
+            exit_code(&e),
+            Some(crate::commands::steps::STEPS_OPEN),
+            "{e}"
+        );
+        assert!(
+            e.to_string().contains("4 deploy") && e.to_string().contains("5 close"),
+            "{e}"
+        );
         k.ledger.mark_step(row, 4, "done", None).unwrap();
-        k.ledger.mark_step(row, 5, "skipped", Some("closed by QA")).unwrap();
+        k.ledger
+            .mark_step(row, 5, "skipped", Some("closed by QA"))
+            .unwrap();
         done(&k.ctx(Some("p1")), "done").unwrap();
     }
 
@@ -186,10 +215,16 @@ mod tests {
         let k = Kit::new();
         let a = cook_with_task(&k, "s1");
         done(&k.ctx(Some("p1")), "done").unwrap();
-        k.ledger.accept_task("t", &k.ledger.task_of(a).unwrap().unwrap().task_id).unwrap();
+        k.ledger
+            .accept_task("t", &k.ledger.task_of(a).unwrap().unwrap().task_id)
+            .unwrap();
         let out = done(&k.ctx(Some("p1")), "done").unwrap();
         assert!(out.contains("again"), "{out}");
-        assert_eq!(k.ledger.task_of(a).unwrap().unwrap().accepted_at, None, "to be accepted anew");
+        assert_eq!(
+            k.ledger.task_of(a).unwrap().unwrap().accepted_at,
+            None,
+            "to be accepted anew"
+        );
         assert_eq!(k.ledger.events_of_kind("task_finished").unwrap().len(), 2);
     }
 
@@ -230,7 +265,10 @@ mod tests {
         transcript_with_peak(&k, "s1", 250_000);
         let out = done(&k.ctx(Some("p1")), "done").unwrap();
         assert!(out.contains("skipped (scheduled)"), "{out}");
-        assert_eq!(k.ledger.task_of(a).unwrap().unwrap().retro.as_deref(), Some("skipped (scheduled)"));
+        assert_eq!(
+            k.ledger.task_of(a).unwrap().unwrap().retro.as_deref(),
+            Some("skipped (scheduled)")
+        );
         assert_eq!(k.api.count("notify"), 0, "green scheduled runs are silent");
     }
 
@@ -277,7 +315,11 @@ mod tests {
         let t = k.ledger.task_of(a).unwrap().unwrap();
         assert_eq!(t.status, "failed");
         assert_eq!(t.retro.as_deref(), Some("skipped <200k"));
-        assert!(k.api.count("notify t › cook-p1 | failed: T-1") == 1, "{:#?}", k.api.calls());
+        assert!(
+            k.api.count("notify t › cook-p1 | failed: T-1") == 1,
+            "{:#?}",
+            k.api.calls()
+        );
     }
 
     #[test]
@@ -286,16 +328,25 @@ mod tests {
         let k = Kit::new();
         let a = k.agent(Role::Cook, "p1");
         k.ledger.create_task("t", "T-1", "Do it", a).unwrap();
-        k.api.snapshot.borrow_mut().panes.iter_mut().find(|p| p.pane_id == "p1").unwrap().agent_session =
-            Some(crate::herdr::AgentSession {
-                source: "herdr:claude".into(),
-                kind: "id".into(),
-                value: "s9".into(),
-            });
+        k.api
+            .snapshot
+            .borrow_mut()
+            .panes
+            .iter_mut()
+            .find(|p| p.pane_id == "p1")
+            .unwrap()
+            .agent_session = Some(crate::herdr::AgentSession {
+            source: "herdr:claude".into(),
+            kind: "id".into(),
+            value: "s9".into(),
+        });
         transcript_with_peak(&k, "s9", 250_000);
         let e = done(&k.ctx(Some("p1")), "done").unwrap_err();
         assert_eq!(exit_code(&e), Some(RETRO_REQUIRED));
-        assert_eq!(k.ledger.agent(a).unwrap().unwrap().session_id.as_deref(), Some("s9"));
+        assert_eq!(
+            k.ledger.agent(a).unwrap().unwrap().session_id.as_deref(),
+            Some("s9")
+        );
     }
 
     #[test]
@@ -303,7 +354,10 @@ mod tests {
         let k = Kit::new();
         let a = cook_with_task(&k, "missing");
         done(&k.ctx(Some("p1")), "done").unwrap();
-        assert_eq!(k.ledger.task_of(a).unwrap().unwrap().retro.as_deref(), Some("—"));
+        assert_eq!(
+            k.ledger.task_of(a).unwrap().unwrap().retro.as_deref(),
+            Some("—")
+        );
     }
 
     #[test]

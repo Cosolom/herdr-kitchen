@@ -26,7 +26,11 @@ pub fn emit(out: Out, line: &str) {
     let file = FILE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match (file, out) {
         (Some(p), _) => {
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(p)
+            {
                 let _ = writeln!(f, "{line}");
             }
         }

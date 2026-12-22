@@ -55,7 +55,19 @@ pub fn check_spawn(
     scheduled: bool,
     adopted: bool,
 ) -> Result<(), Deny> {
-    check(cfg, ledger, tenant, caller, task_id, force, Kind { scheduled, adopted, needs_slot: true })
+    check(
+        cfg,
+        ledger,
+        tenant,
+        caller,
+        task_id,
+        force,
+        Kind {
+            scheduled,
+            adopted,
+            needs_slot: true,
+        },
+    )
 }
 
 /// The gates for handing a task to a live cook (`spawn --to`): the sous, the budget and the
@@ -70,7 +82,19 @@ pub fn check_handoff(
     force: bool,
     needs_slot: bool,
 ) -> Result<(), Deny> {
-    check(cfg, ledger, tenant, caller, task_id, force, Kind { scheduled: false, adopted: false, needs_slot })
+    check(
+        cfg,
+        ledger,
+        tenant,
+        caller,
+        task_id,
+        force,
+        Kind {
+            scheduled: false,
+            adopted: false,
+            needs_slot,
+        },
+    )
 }
 
 struct Kind {
@@ -88,14 +112,20 @@ fn check(
     force: bool,
     kind: Kind,
 ) -> Result<(), Deny> {
-    let Kind { scheduled, adopted, needs_slot } = kind;
+    let Kind {
+        scheduled,
+        adopted,
+        needs_slot,
+    } = kind;
     let led = |e: anyhow::Error| Deny::Ledger(format!("{e:#}"));
     // `--force` is the human's (or the chef's) override; a tenant agent never gets it.
     // A scheduled hire (the bus, for a job the author wrote) needs no sous and no assignment.
     let human = caller.is_none_or(|a| a.role == Role::Chef);
     if !(scheduled || (force && human)) {
         let is_sous = caller.is_some_and(|a| {
-            a.role == Role::Sous && a.tenant.as_deref() == Some(tenant.id.as_str()) && a.closed_at.is_none()
+            a.role == Role::Sous
+                && a.tenant.as_deref() == Some(tenant.id.as_str())
+                && a.closed_at.is_none()
         });
         if !is_sous {
             return Err(Deny::NotSous);
@@ -111,10 +141,15 @@ fn check(
             return Err(Deny::SousSlot(tenant.max_cooks));
         }
     }
-    let spent =
-        ledger.spend_today(&tenant.id, &crate::ledger::local_day()).map_err(led)?.unwrap_or(0.0);
+    let spent = ledger
+        .spend_today(&tenant.id, &crate::ledger::local_day())
+        .map_err(led)?
+        .unwrap_or(0.0);
     if spent >= tenant.daily_budget_usd {
-        return Err(Deny::Budget { spent, cap: tenant.daily_budget_usd });
+        return Err(Deny::Budget {
+            spent,
+            cap: tenant.daily_budget_usd,
+        });
     }
     // An adopted thread: the human named this exact session, in any autonomy mode; the caller
     // consumes that session assignment itself.
@@ -122,7 +157,9 @@ fn check(
     if !scheduled
         && !adopted
         && let Some(source) = assignment_source(mode)
-        && !ledger.has_assignment(&tenant.id, task_id, source).map_err(led)?
+        && !ledger
+            .has_assignment(&tenant.id, task_id, source)
+            .map_err(led)?
     {
         return Err(match mode {
             Autonomy::Plan => Deny::NotPlanned(task_id.into()),
@@ -194,10 +231,20 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let sous = agent(&l, Role::Sous, "t", "ps");
         let t = c.tenant("t").unwrap();
-        assert_eq!(check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false), Err(Deny::NotAssigned("T-1".into())));
-        assert_eq!(check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, true), Ok(()), "adopted");
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false),
+            Err(Deny::NotAssigned("T-1".into()))
+        );
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, true),
+            Ok(()),
+            "adopted"
+        );
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert_eq!(check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false), Ok(()));
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false),
+            Ok(())
+        );
     }
 
     #[test]
@@ -210,7 +257,10 @@ mod tests {
         l.set_autonomy_override("t", Autonomy::Plan).unwrap();
         assert_eq!(effective_autonomy(&c, &l, t), Autonomy::Plan);
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert_eq!(check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false), Err(Deny::NotPlanned("T-1".into())));
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false),
+            Err(Deny::NotPlanned("T-1".into()))
+        );
     }
 
     #[test]
@@ -220,9 +270,15 @@ mod tests {
         let sous = agent(&l, Role::Sous, "t", "ps");
         let t = c.tenant("t").unwrap();
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert_eq!(check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false), Err(Deny::NotPlanned("T-1".into())));
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false),
+            Err(Deny::NotPlanned("T-1".into()))
+        );
         l.add_assignment("t", "T-1", "plan").unwrap();
-        assert_eq!(check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false), Ok(()));
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&sous), "T-1", false, false, false),
+            Ok(())
+        );
     }
 
     #[test]
@@ -230,7 +286,19 @@ mod tests {
         let c = cfg(Some(Autonomy::Auto));
         let l = Ledger::open_memory().unwrap();
         let sous = agent(&l, Role::Sous, "t", "ps");
-        assert_eq!(check_spawn(&c, &l, c.tenant("t").unwrap(), Some(&sous), "T-9", false, false, false), Ok(()));
+        assert_eq!(
+            check_spawn(
+                &c,
+                &l,
+                c.tenant("t").unwrap(),
+                Some(&sous),
+                "T-9",
+                false,
+                false,
+                false
+            ),
+            Ok(())
+        );
     }
 
     #[test]
@@ -241,7 +309,16 @@ mod tests {
         agent(&l, Role::Cook, "t", "p1");
         agent(&l, Role::Cook, "t", "p2");
         assert_eq!(
-            check_spawn(&c, &l, c.tenant("t").unwrap(), Some(&sous), "T-1", false, false, false),
+            check_spawn(
+                &c,
+                &l,
+                c.tenant("t").unwrap(),
+                Some(&sous),
+                "T-1",
+                false,
+                false,
+                false
+            ),
             Err(Deny::MaxCooks(2))
         );
     }
@@ -253,16 +330,30 @@ mod tests {
         let sous = agent(&l, Role::Sous, "t", "ps");
         agent(&l, Role::Cook, "t", "p1");
         let t = c.tenant("t").unwrap().clone();
-        assert_eq!(check_spawn(&c, &l, &t, None, "job-1", false, true, false), Err(Deny::SousSlot(2)), "1 of 2 taken");
+        assert_eq!(
+            check_spawn(&c, &l, &t, None, "job-1", false, true, false),
+            Err(Deny::SousSlot(2)),
+            "1 of 2 taken"
+        );
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert_eq!(check_spawn(&c, &l, &t, Some(&sous), "T-1", false, false, false), Ok(()), "the sous gets the last one");
+        assert_eq!(
+            check_spawn(&c, &l, &t, Some(&sous), "T-1", false, false, false),
+            Ok(()),
+            "the sous gets the last one"
+        );
         // max_cooks = 1: the only slot is shared, first come.
         c.tenants[0].max_cooks = 1;
         let l = Ledger::open_memory().unwrap();
         let t = c.tenant("t").unwrap();
-        assert_eq!(check_spawn(&c, &l, t, None, "job-1", false, true, false), Ok(()));
+        assert_eq!(
+            check_spawn(&c, &l, t, None, "job-1", false, true, false),
+            Ok(())
+        );
         agent(&l, Role::Cook, "t", "p1");
-        assert_eq!(check_spawn(&c, &l, t, None, "job-1", false, true, false), Err(Deny::MaxCooks(1)));
+        assert_eq!(
+            check_spawn(&c, &l, t, None, "job-1", false, true, false),
+            Err(Deny::MaxCooks(1))
+        );
     }
 
     #[test]
@@ -273,8 +364,15 @@ mod tests {
         agent(&l, Role::Cook, "t", "p1");
         agent(&l, Role::Cook, "t", "p2");
         let t = c.tenant("t").unwrap();
-        assert_eq!(check_handoff(&c, &l, t, Some(&sous), "T-1", false, false), Ok(()), "a busy cook keeps its slot");
-        assert_eq!(check_handoff(&c, &l, t, Some(&sous), "T-1", false, true), Err(Deny::MaxCooks(2)));
+        assert_eq!(
+            check_handoff(&c, &l, t, Some(&sous), "T-1", false, false),
+            Ok(()),
+            "a busy cook keeps its slot"
+        );
+        assert_eq!(
+            check_handoff(&c, &l, t, Some(&sous), "T-1", false, true),
+            Err(Deny::MaxCooks(2))
+        );
     }
 
     #[test]
@@ -284,10 +382,19 @@ mod tests {
         let sous = agent(&l, Role::Sous, "t", "ps");
         let cook = agent(&l, Role::Cook, "t", "p1");
         let t = c.tenant("t").unwrap();
-        assert_eq!(check_handoff(&c, &l, t, Some(&cook), "T-1", false, false), Err(Deny::NotSous));
-        assert_eq!(check_handoff(&c, &l, t, Some(&sous), "T-1", false, false), Err(Deny::NotAssigned("T-1".into())));
+        assert_eq!(
+            check_handoff(&c, &l, t, Some(&cook), "T-1", false, false),
+            Err(Deny::NotSous)
+        );
+        assert_eq!(
+            check_handoff(&c, &l, t, Some(&sous), "T-1", false, false),
+            Err(Deny::NotAssigned("T-1".into()))
+        );
         l.add_assignment("t", "T-1", "human").unwrap();
-        assert_eq!(check_handoff(&c, &l, t, Some(&sous), "T-1", false, false), Ok(()));
+        assert_eq!(
+            check_handoff(&c, &l, t, Some(&sous), "T-1", false, false),
+            Ok(())
+        );
     }
 
     /// The sous reads this refusal and acts on it: it must lead to `kitchen propose`, not to
@@ -308,9 +415,22 @@ mod tests {
         l.ensure_spend_baseline(sous.id, "2000-01-01").unwrap();
         // Not created today and no baseline for today yet, then a baseline at $10.
         l.backdate_for_test(sous.id);
-        l.ensure_spend_baseline(sous.id, &crate::ledger::local_day()).unwrap();
+        l.ensure_spend_baseline(sous.id, &crate::ledger::local_day())
+            .unwrap();
         l.set_cost(sous.id, 10.5).unwrap();
-        assert_eq!(check_spawn(&c, &l, c.tenant("t").unwrap(), Some(&sous), "T-1", false, false, false), Ok(()));
+        assert_eq!(
+            check_spawn(
+                &c,
+                &l,
+                c.tenant("t").unwrap(),
+                Some(&sous),
+                "T-1",
+                false,
+                false,
+                false
+            ),
+            Ok(())
+        );
     }
 
     #[test]
@@ -320,7 +440,16 @@ mod tests {
         let sous = agent(&l, Role::Sous, "t", "ps");
         l.set_cost(sous.id, 10.5).unwrap();
         assert!(matches!(
-            check_spawn(&c, &l, c.tenant("t").unwrap(), Some(&sous), "T-1", false, false, false),
+            check_spawn(
+                &c,
+                &l,
+                c.tenant("t").unwrap(),
+                Some(&sous),
+                "T-1",
+                false,
+                false,
+                false
+            ),
             Err(Deny::Budget { .. })
         ));
     }
@@ -333,13 +462,31 @@ mod tests {
         let t = c.tenant("t").unwrap();
         let cook = agent(&l, Role::Cook, "t", "p1");
         let other_sous = agent(&l, Role::Sous, "u", "pu");
-        assert_eq!(check_spawn(&c, &l, t, None, "T-1", false, false, false), Err(Deny::NotSous));
-        assert_eq!(check_spawn(&c, &l, t, Some(&cook), "T-1", false, false, false), Err(Deny::NotSous));
-        assert_eq!(check_spawn(&c, &l, t, Some(&other_sous), "T-1", false, false, false), Err(Deny::NotSous));
-        assert_eq!(check_spawn(&c, &l, t, None, "T-1", true, false, false), Ok(()));
+        assert_eq!(
+            check_spawn(&c, &l, t, None, "T-1", false, false, false),
+            Err(Deny::NotSous)
+        );
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&cook), "T-1", false, false, false),
+            Err(Deny::NotSous)
+        );
+        assert_eq!(
+            check_spawn(&c, &l, t, Some(&other_sous), "T-1", false, false, false),
+            Err(Deny::NotSous)
+        );
+        assert_eq!(
+            check_spawn(&c, &l, t, None, "T-1", true, false, false),
+            Ok(())
+        );
         // a scheduled hire needs neither a sous caller nor an assignment
-        assert_eq!(check_spawn(&c, &l, t, None, "T-1", false, true, false), Ok(()));
+        assert_eq!(
+            check_spawn(&c, &l, t, None, "T-1", false, true, false),
+            Ok(())
+        );
         // An adopted thread skips the assignment check but still needs the sous.
-        assert_eq!(check_spawn(&c, &l, t, None, "T-1", false, false, true), Err(Deny::NotSous));
+        assert_eq!(
+            check_spawn(&c, &l, t, None, "T-1", false, false, true),
+            Err(Deny::NotSous)
+        );
     }
 }

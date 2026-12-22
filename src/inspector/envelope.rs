@@ -101,7 +101,13 @@ struct Envelope {
 
 /// The first line, at most 200 characters.
 fn one_line(s: &str) -> String {
-    s.lines().next().unwrap_or("").trim().chars().take(200).collect()
+    s.lines()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(200)
+        .collect()
 }
 
 /// Parse JSON lines; the first bad line gives `"<label>line N: not an envelope"`.
@@ -122,20 +128,40 @@ fn parse_lines(text: &str, label: &str) -> (Vec<Envelope>, Option<String>) {
 /// Where the envelopes are, in order: `<out_dir>/envs.jsonl`; a stdout line
 /// `envelopes: <path>` naming a file inside the tenant root or the run directory; stdout JSON
 /// lines. Returns the text read (to be copied into the run dir) or the failure reason.
-fn envelope_text(root: &Path, out_dir: &Path, stdout: &str, truncated: bool) -> Result<(String, bool), String> {
+fn envelope_text(
+    root: &Path,
+    out_dir: &Path,
+    stdout: &str,
+    truncated: bool,
+) -> Result<(String, bool), String> {
     let own = out_dir.join("envs.jsonl");
     if own.is_file() {
-        return std::fs::read_to_string(&own).map(|t| (t, false)).map_err(|e| format!("reading envs.jsonl: {e}"));
+        return std::fs::read_to_string(&own)
+            .map(|t| (t, false))
+            .map_err(|e| format!("reading envs.jsonl: {e}"));
     }
-    if let Some(path) = stdout.lines().rev().find_map(|l| l.trim().strip_prefix("envelopes:")).map(str::trim) {
+    if let Some(path) = stdout
+        .lines()
+        .rev()
+        .find_map(|l| l.trim().strip_prefix("envelopes:"))
+        .map(str::trim)
+    {
         let p = Path::new(path);
-        let p = if p.is_absolute() { p.to_path_buf() } else { root.join(p) };
-        let canon = p.canonicalize().map_err(|e| format!("envelopes file {path}: {e}"))?;
+        let p = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            root.join(p)
+        };
+        let canon = p
+            .canonicalize()
+            .map_err(|e| format!("envelopes file {path}: {e}"))?;
         let inside = |base: &Path| base.canonicalize().is_ok_and(|b| canon.starts_with(b));
         if !inside(root) && !inside(out_dir) {
             return Err(format!("envelopes outside the tenant: {path}"));
         }
-        return std::fs::read_to_string(&canon).map(|t| (t, true)).map_err(|e| format!("envelopes file {path}: {e}"));
+        return std::fs::read_to_string(&canon)
+            .map(|t| (t, true))
+            .map_err(|e| format!("envelopes file {path}: {e}"));
     }
     if truncated {
         return Err("output cut at 1 MiB".into());
@@ -146,7 +172,14 @@ fn envelope_text(root: &Path, out_dir: &Path, stdout: &str, truncated: bool) -> 
 /// Turn a finished script into per-check results and the job's verdict. Run failures (exit,
 /// timeout, unreadable output, no envelopes) become an `UNKNOWN` on `<job>!run`; envelopes
 /// read from elsewhere are copied to `<out_dir>/envs.jsonl`.
-pub fn read_outcome(job: &Job, exit: &Exit, root: &Path, out_dir: &Path, stdout: &str, truncated: bool) -> Outcome {
+pub fn read_outcome(
+    job: &Job,
+    exit: &Exit,
+    root: &Path,
+    out_dir: &Path,
+    stdout: &str,
+    truncated: bool,
+) -> Outcome {
     let mut reasons: Vec<String> = Vec::new();
     match exit {
         Exit::Code(0) => {}
@@ -179,7 +212,8 @@ pub fn read_outcome(job: &Job, exit: &Exit, root: &Path, out_dir: &Path, stdout:
         let accepted = job.accept.get(&e.check) == Some(&e.verdict);
         let message = one_line(e.message.as_deref().unwrap_or(""));
         let keys = e.keys.filter(|k| {
-            let ok = k.len() <= KEYS_PER_ENVELOPE && k.iter().all(|x| x.chars().count() <= KEY_MAX_LEN);
+            let ok =
+                k.len() <= KEYS_PER_ENVELOPE && k.iter().all(|x| x.chars().count() <= KEY_MAX_LEN);
             if !ok {
                 let note = format!("keys ignored: {}", e.check);
                 if !notes.contains(&note) {
@@ -189,7 +223,9 @@ pub fn read_outcome(job: &Job, exit: &Exit, root: &Path, out_dir: &Path, stdout:
             ok
         });
         // The keys of the check's bad, counted envelopes, in any order of the lines.
-        let keys = keys.filter(|_| !accepted && matches!(e.verdict, Verdict::Fail | Verdict::Unknown | Verdict::Warn));
+        let keys = keys.filter(|_| {
+            !accepted && matches!(e.verdict, Verdict::Fail | Verdict::Unknown | Verdict::Warn)
+        });
         let i = match checks.iter().position(|c| c.check == e.check) {
             Some(i) => {
                 let c = &mut checks[i];
@@ -199,7 +235,13 @@ pub fn read_outcome(job: &Job, exit: &Exit, root: &Path, out_dir: &Path, stdout:
                 i
             }
             None => {
-                checks.push(CheckResult { check: e.check, verdict: e.verdict, message, accepted, keys: None });
+                checks.push(CheckResult {
+                    check: e.check,
+                    verdict: e.verdict,
+                    message,
+                    accepted,
+                    keys: None,
+                });
                 checks.len() - 1
             }
         };
@@ -235,7 +277,12 @@ pub fn read_outcome(job: &Job, exit: &Exit, root: &Path, out_dir: &Path, stdout:
         .map(|c| c.verdict)
         .max()
         .unwrap_or(Verdict::Pass);
-    Outcome { checks, run_failure, verdict, notes }
+    Outcome {
+        checks,
+        run_failure,
+        verdict,
+        notes,
+    }
 }
 
 #[cfg(test)]
@@ -244,13 +291,17 @@ mod tests {
     use crate::inspector::config::parse_jobs;
 
     fn job(id: &str, extra: &str) -> Job {
-        parse_jobs(&format!("[[job]]\nid = \"{id}\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\n{extra}\n"))
-            .unwrap()
-            .remove(0)
+        parse_jobs(&format!(
+            "[[job]]\nid = \"{id}\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\n{extra}\n"
+        ))
+        .unwrap()
+        .remove(0)
     }
 
     fn env(check: &str, verdict: &str) -> String {
-        format!(r#"{{"check":"{check}","verdict":"{verdict}","collected_at":"2026-11-23T09:00:00Z","metrics":{{}},"evidence":[],"message":"{check} is {verdict}"}}"#)
+        format!(
+            r#"{{"check":"{check}","verdict":"{verdict}","collected_at":"2026-11-23T09:00:00Z","metrics":{{}},"evidence":[],"message":"{check} is {verdict}"}}"#
+        )
     }
 
     struct Dirs {
@@ -262,7 +313,11 @@ mod tests {
     fn dirs() -> Dirs {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("tenant");
-        let out = root.join(".kitchen").join("runs").join("j").join("20261123-090000-1");
+        let out = root
+            .join(".kitchen")
+            .join("runs")
+            .join("j")
+            .join("20261123-090000-1");
         std::fs::create_dir_all(&out).unwrap();
         Dirs { root, out, _t: t }
     }
@@ -278,7 +333,13 @@ mod tests {
     #[test]
     fn job_verdict_is_worst_of_its_checks() {
         let d = dirs();
-        let out = [env("a", "PASS"), env("b", "WARN"), env("c", "FAIL"), env("d", "N/A")].join("\n");
+        let out = [
+            env("a", "PASS"),
+            env("b", "WARN"),
+            env("c", "FAIL"),
+            env("d", "N/A"),
+        ]
+        .join("\n");
         let o = read(&job("j", ""), Exit::Code(0), &d, &out);
         assert_eq!(o.verdict, Verdict::Fail);
         assert_eq!(o.checks.len(), 4);
@@ -288,14 +349,24 @@ mod tests {
     #[test]
     fn all_na_is_na() {
         let d = dirs();
-        let o = read(&job("j", ""), Exit::Code(0), &d, &[env("a", "N/A"), env("b", "N/A")].join("\n"));
+        let o = read(
+            &job("j", ""),
+            Exit::Code(0),
+            &d,
+            &[env("a", "N/A"), env("b", "N/A")].join("\n"),
+        );
         assert_eq!(o.verdict, Verdict::NA);
     }
 
     #[test]
     fn duplicate_check_counts_once_worst() {
         let d = dirs();
-        let o = read(&job("j", ""), Exit::Code(0), &d, &[env("disk", "PASS"), env("disk", "FAIL")].join("\n"));
+        let o = read(
+            &job("j", ""),
+            Exit::Code(0),
+            &d,
+            &[env("disk", "PASS"), env("disk", "FAIL")].join("\n"),
+        );
         assert_eq!(o.checks.len(), 1);
         assert_eq!(verdict_of(&o, "disk"), Verdict::Fail);
     }
@@ -312,7 +383,11 @@ mod tests {
     fn stdout_envelopes_are_copied_to_the_run_dir() {
         let d = dirs();
         read(&job("j", ""), Exit::Code(0), &d, &env("a", "PASS"));
-        assert!(std::fs::read_to_string(d.out.join("envs.jsonl")).unwrap().contains("\"a\""));
+        assert!(
+            std::fs::read_to_string(d.out.join("envs.jsonl"))
+                .unwrap()
+                .contains("\"a\"")
+        );
     }
 
     #[test]
@@ -320,12 +395,23 @@ mod tests {
         let d = dirs();
         let elsewhere = d.root.join("x");
         std::fs::create_dir_all(&elsewhere).unwrap();
-        std::fs::write(elsewhere.join("envs.jsonl"), [env("a", "PASS"), env("b", "WARN")].join("\n")).unwrap();
-        let stdout = format!("== host ==\nall good\nenvelopes: {}\n", elsewhere.join("envs.jsonl").display());
+        std::fs::write(
+            elsewhere.join("envs.jsonl"),
+            [env("a", "PASS"), env("b", "WARN")].join("\n"),
+        )
+        .unwrap();
+        let stdout = format!(
+            "== host ==\nall good\nenvelopes: {}\n",
+            elsewhere.join("envs.jsonl").display()
+        );
         let o = read(&job("j", ""), Exit::Code(0), &d, &stdout);
         assert!(o.run_failure.is_none(), "{o:?}");
         assert_eq!(o.verdict, Verdict::Warn);
-        assert!(std::fs::read_to_string(d.out.join("envs.jsonl")).unwrap().contains("\"b\""));
+        assert!(
+            std::fs::read_to_string(d.out.join("envs.jsonl"))
+                .unwrap()
+                .contains("\"b\"")
+        );
     }
 
     #[test]
@@ -345,7 +431,10 @@ mod tests {
         let d = dirs();
         let o = read(&job("server", ""), Exit::Code(2), &d, "");
         let f = o.run_failure.unwrap();
-        assert_eq!((f.check.as_str(), f.verdict), ("server!run", Verdict::Unknown));
+        assert_eq!(
+            (f.check.as_str(), f.verdict),
+            ("server!run", Verdict::Unknown)
+        );
         assert!(f.message.contains("exit 2"), "{}", f.message);
         assert_eq!(o.verdict, Verdict::Unknown);
     }
@@ -359,21 +448,37 @@ mod tests {
         assert!(msg(read(&j, Exit::Code(0), &d, "")).contains("no envelopes"));
         let cut = read_outcome(&j, &Exit::Code(0), &d.root, &d.out, &env("a", "PASS"), true);
         assert!(msg(cut).contains("cut at 1 MiB"));
-        assert!(msg(read(&j, Exit::Failed("no such program".into()), &d, "")).contains("no such program"));
+        assert!(
+            msg(read(&j, Exit::Failed("no such program".into()), &d, ""))
+                .contains("no such program")
+        );
     }
 
     #[test]
     fn garbage_line_is_a_run_failure_with_line_number() {
         let d = dirs();
-        let o = read(&job("j", ""), Exit::Code(0), &d, &format!("{}\nhello\n", env("a", "PASS")));
-        assert!(o.run_failure.unwrap().message.contains("line 2: not an envelope"));
+        let o = read(
+            &job("j", ""),
+            Exit::Code(0),
+            &d,
+            &format!("{}\nhello\n", env("a", "PASS")),
+        );
+        assert!(
+            o.run_failure
+                .unwrap()
+                .message
+                .contains("line 2: not an envelope")
+        );
         assert_eq!(o.verdict, Verdict::Unknown);
     }
 
     #[test]
     fn missing_expected_check_is_unknown_and_never_accepted() {
         let d = dirs();
-        let j = job("j", "expects = [\"a\", \"b\"]\naccept = { b = \"UNKNOWN\" }");
+        let j = job(
+            "j",
+            "expects = [\"a\", \"b\"]\naccept = { b = \"UNKNOWN\" }",
+        );
         let o = read(&j, Exit::Code(0), &d, &env("a", "PASS"));
         let b = o.checks.iter().find(|c| c.check == "b").unwrap();
         assert_eq!(b.verdict, Verdict::Unknown);
@@ -386,11 +491,27 @@ mod tests {
     fn accepted_verdict_does_not_count() {
         let d = dirs();
         let j = job("j", "accept = { \"awin.activity\" = \"UNKNOWN\" }");
-        let o = read(&j, Exit::Code(0), &d, &[env("awin.activity", "UNKNOWN"), env("ads", "PASS")].join("\n"));
+        let o = read(
+            &j,
+            Exit::Code(0),
+            &d,
+            &[env("awin.activity", "UNKNOWN"), env("ads", "PASS")].join("\n"),
+        );
         assert_eq!(o.verdict, Verdict::Pass);
-        assert!(o.checks.iter().find(|c| c.check == "awin.activity").unwrap().accepted);
+        assert!(
+            o.checks
+                .iter()
+                .find(|c| c.check == "awin.activity")
+                .unwrap()
+                .accepted
+        );
         let d = dirs(); // a new run, a new run directory
-        let o = read(&j, Exit::Code(0), &d, &[env("awin.activity", "FAIL"), env("ads", "PASS")].join("\n"));
+        let o = read(
+            &j,
+            Exit::Code(0),
+            &d,
+            &[env("awin.activity", "FAIL"), env("ads", "PASS")].join("\n"),
+        );
         assert_eq!(o.verdict, Verdict::Fail);
     }
 
@@ -400,17 +521,42 @@ mod tests {
         let long = "x".repeat(300);
         let line = r#"{"check":"a","verdict":"FAIL","message":"first\nsecond"}"#;
         let line2 = format!(r#"{{"check":"b","verdict":"FAIL","message":"{long}"}}"#);
-        let o = read(&job("j", ""), Exit::Code(0), &d, &format!("{line}\n{line2}"));
-        assert_eq!(o.checks.iter().find(|c| c.check == "a").unwrap().message, "first");
-        assert_eq!(o.checks.iter().find(|c| c.check == "b").unwrap().message.chars().count(), 200);
+        let o = read(
+            &job("j", ""),
+            Exit::Code(0),
+            &d,
+            &format!("{line}\n{line2}"),
+        );
+        assert_eq!(
+            o.checks.iter().find(|c| c.check == "a").unwrap().message,
+            "first"
+        );
+        assert_eq!(
+            o.checks
+                .iter()
+                .find(|c| c.check == "b")
+                .unwrap()
+                .message
+                .chars()
+                .count(),
+            200
+        );
     }
 
     fn keyed(check: &str, verdict: &str, keys: &[&str]) -> String {
-        format!(r#"{{"check":"{check}","verdict":"{verdict}","message":"m","keys":{}}}"#, serde_json::to_string(keys).unwrap())
+        format!(
+            r#"{{"check":"{check}","verdict":"{verdict}","message":"m","keys":{}}}"#,
+            serde_json::to_string(keys).unwrap()
+        )
     }
 
     fn keys_of(o: &Outcome, check: &str) -> Option<Vec<String>> {
-        o.checks.iter().find(|c| c.check == check).unwrap().keys.clone()
+        o.checks
+            .iter()
+            .find(|c| c.check == check)
+            .unwrap()
+            .keys
+            .clone()
     }
 
     fn s(v: &[&str]) -> Option<Vec<String>> {
@@ -420,7 +566,12 @@ mod tests {
     #[test]
     fn keys_are_read_and_sorted() {
         let d = dirs();
-        let o = read(&job("j", ""), Exit::Code(0), &d, &keyed("a", "FAIL", &["b", "a", "b"]));
+        let o = read(
+            &job("j", ""),
+            Exit::Code(0),
+            &d,
+            &keyed("a", "FAIL", &["b", "a", "b"]),
+        );
         assert_eq!(keys_of(&o, "a"), s(&["a", "b"]));
     }
 
@@ -454,7 +605,12 @@ mod tests {
     #[test]
     fn accepted_envelope_keys_are_dropped() {
         let d = dirs();
-        let o = read(&job("j", "accept = { a = \"FAIL\" }"), Exit::Code(0), &d, &keyed("a", "FAIL", &["A"]));
+        let o = read(
+            &job("j", "accept = { a = \"FAIL\" }"),
+            Exit::Code(0),
+            &d,
+            &keyed("a", "FAIL", &["A"]),
+        );
         assert_eq!(keys_of(&o, "a"), None);
     }
 
@@ -462,22 +618,42 @@ mod tests {
     fn oversized_keys_are_ignored() {
         let d = dirs();
         let long = "k".repeat(KEY_MAX_LEN + 1);
-        let o = read(&job("j", ""), Exit::Code(0), &d, &keyed("a", "FAIL", &[long.as_str(), "B"]));
+        let o = read(
+            &job("j", ""),
+            Exit::Code(0),
+            &d,
+            &keyed("a", "FAIL", &[long.as_str(), "B"]),
+        );
         assert_eq!(keys_of(&o, "a"), None);
         assert!(o.run_failure.is_none(), "{o:?}");
-        assert!(o.notes.iter().any(|n| n.contains("keys ignored: a")), "{:?}", o.notes);
+        assert!(
+            o.notes.iter().any(|n| n.contains("keys ignored: a")),
+            "{:?}",
+            o.notes
+        );
         let d = dirs();
         let many: Vec<String> = (0..=KEYS_PER_ENVELOPE).map(|i| i.to_string()).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         let o = read(&job("j", ""), Exit::Code(0), &d, &keyed("a", "FAIL", &many));
         assert_eq!(keys_of(&o, "a"), None);
-        assert!(o.notes.iter().any(|n| n.contains("keys ignored: a")), "{:?}", o.notes);
+        assert!(
+            o.notes.iter().any(|n| n.contains("keys ignored: a")),
+            "{:?}",
+            o.notes
+        );
     }
 
     #[test]
     fn glyphs_and_names() {
         assert_eq!(
-            [Verdict::Pass, Verdict::Warn, Verdict::Fail, Verdict::Unknown, Verdict::NA].map(Verdict::glyph),
+            [
+                Verdict::Pass,
+                Verdict::Warn,
+                Verdict::Fail,
+                Verdict::Unknown,
+                Verdict::NA
+            ]
+            .map(Verdict::glyph),
             ["✓", "▲", "✕", "?", "·"]
         );
         assert_eq!(Verdict::NA.as_str(), "N/A");

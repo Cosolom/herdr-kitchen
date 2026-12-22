@@ -106,7 +106,12 @@ pub fn render(text: &str, w: usize, base: St) -> Vec<Row> {
         }
         blank = false;
         if let Some(h) = heading(line) {
-            rows.extend(wrap(&words(&inline(h, base.fg(SOUS).add_modifier(Modifier::BOLD))), w, None, base));
+            rows.extend(wrap(
+                &words(&inline(h, base.fg(SOUS).add_modifier(Modifier::BOLD))),
+                w,
+                None,
+                base,
+            ));
             continue;
         }
         if let Some((lead, rest)) = item(line)
@@ -131,7 +136,11 @@ fn quoted(line: &str) -> Option<&str> {
 /// down its blank lines too.
 fn quote(inner: &str, w: usize, base: St) -> Vec<Row> {
     let bar = |s: &'static str| Span::styled(s, St::default().fg(GUIDE));
-    let mut rows = render(inner, w.saturating_sub(2), base.add_modifier(Modifier::ITALIC));
+    let mut rows = render(
+        inner,
+        w.saturating_sub(2),
+        base.add_modifier(Modifier::ITALIC),
+    );
     if rows.is_empty() {
         rows.push(vec![]);
     }
@@ -159,7 +168,9 @@ fn item(line: &str) -> Option<(String, &str)> {
     let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let (marker, rest) = if digits > 0 {
         let after = &s[digits..];
-        let rest = after.strip_prefix(". ").or_else(|| after.strip_prefix(") "))?;
+        let rest = after
+            .strip_prefix(". ")
+            .or_else(|| after.strip_prefix(") "))?;
         (s[..digits + 1].to_string(), rest)
     } else {
         let rest = ["- ", "* ", "+ "].iter().find_map(|m| s.strip_prefix(m))?;
@@ -259,7 +270,12 @@ fn split(word: &[Piece], room: usize) -> (Word, Word) {
 
 /// Words laid out in rows of `w` columns, after `lead` (a list marker in its style) on the
 /// first row and as many spaces on the rest.
-fn wrap(words: &[Word], w: usize, lead: Option<(String, ratatui::style::Color)>, base: St) -> Vec<Row> {
+fn wrap(
+    words: &[Word],
+    w: usize,
+    lead: Option<(String, ratatui::style::Color)>,
+    base: St,
+) -> Vec<Row> {
     let hang = lead.as_ref().map_or(0, |(l, _)| l.width());
     let room = w.saturating_sub(hang).max(1);
     let mut lines: Vec<Word> = vec![];
@@ -322,26 +338,47 @@ fn is_rule(cells: &[&str]) -> bool {
 /// that is too wide the widest column gives way and its cells wrap; with no room for a column
 /// each, the lines are cut as they are.
 fn table(lines: &[&str], w: usize, base: St) -> Vec<Row> {
-    let body: Vec<Vec<&str>> = lines.iter().map(|l| cells(l)).filter(|c| !is_rule(c)).collect();
+    let body: Vec<Vec<&str>> = lines
+        .iter()
+        .map(|l| cells(l))
+        .filter(|c| !is_rule(c))
+        .collect();
     let n = body.iter().map(Vec::len).max().unwrap_or(0);
     let frame = 3 * n + 1;
     if n == 0 || w < frame + n {
         return lines
             .iter()
-            .map(|l| vec![Span::styled(if l.width() <= w { l.to_string() } else { theme::fit(l, w) }, base)])
+            .map(|l| {
+                vec![Span::styled(
+                    if l.width() <= w {
+                        l.to_string()
+                    } else {
+                        theme::fit(l, w)
+                    },
+                    base,
+                )]
+            })
             .collect();
     }
     let grid: Vec<Vec<Vec<Word>>> = body
         .iter()
-        .map(|r| (0..n).map(|c| words(&inline(r.get(c).copied().unwrap_or(""), base))).collect())
+        .map(|r| {
+            (0..n)
+                .map(|c| words(&inline(r.get(c).copied().unwrap_or(""), base)))
+                .collect()
+        })
         .collect();
     let natural = |ws: &[Word]| -> usize {
         let total: usize = ws.iter().map(|x| word_width(x)).sum();
         (total + ws.len().saturating_sub(1)).max(1)
     };
-    let mut widths: Vec<usize> = (0..n).map(|c| grid.iter().map(|r| natural(&r[c])).max().unwrap_or(1)).collect();
+    let mut widths: Vec<usize> = (0..n)
+        .map(|c| grid.iter().map(|r| natural(&r[c])).max().unwrap_or(1))
+        .collect();
     while widths.iter().sum::<usize>() > w - frame {
-        let widest = (0..n).max_by_key(|&c| (widths[c], std::cmp::Reverse(c))).unwrap_or(0);
+        let widest = (0..n)
+            .max_by_key(|&c| (widths[c], std::cmp::Reverse(c)))
+            .unwrap_or(0);
         widths[widest] -= 1;
     }
     let guide = St::default().fg(GUIDE);
@@ -372,7 +409,11 @@ fn table(lines: &[&str], w: usize, base: St) -> Vec<Row> {
             }
             out.push(row);
         }
-        out.push(if ri + 1 == grid.len() { rule("└", "┴", "┘") } else { rule("├", "┼", "┤") });
+        out.push(if ri + 1 == grid.len() {
+            rule("└", "┴", "┘")
+        } else {
+            rule("├", "┼", "┤")
+        });
     }
     out
 }
@@ -398,7 +439,9 @@ fn code(line: &str, w: usize) -> Vec<Row> {
         used += cw;
     }
     rows.push(cur);
-    rows.into_iter().map(|r| vec![bar(), Span::styled(r, St::default().fg(COOK))]).collect()
+    rows.into_iter()
+        .map(|r| vec![bar(), Span::styled(r, St::default().fg(COOK))])
+        .collect()
 }
 
 #[cfg(test)]
@@ -407,7 +450,9 @@ mod tests {
     use crate::tui::theme;
 
     fn plain(rows: &[Row]) -> Vec<String> {
-        rows.iter().map(|r| r.iter().map(|s| s.content.as_ref()).collect::<String>()).collect()
+        rows.iter()
+            .map(|r| r.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .collect()
     }
 
     #[test]
@@ -416,8 +461,15 @@ mod tests {
         let base = St::default().fg(theme::TEXT);
         let first = render_cached(text, 40, base);
         assert_eq!(*first, render(text, 40, base));
-        assert!(std::rc::Rc::ptr_eq(&first, &render_cached(text, 40, base)), "the second call is the cached rows");
-        assert_eq!(*render_cached(text, 20, base), render(text, 20, base), "another width, another render");
+        assert!(
+            std::rc::Rc::ptr_eq(&first, &render_cached(text, 40, base)),
+            "the second call is the cached rows"
+        );
+        assert_eq!(
+            *render_cached(text, 20, base),
+            render(text, 20, base),
+            "another width, another render"
+        );
     }
 
     fn base() -> St {
@@ -426,13 +478,20 @@ mod tests {
 
     /// The style of the span holding `needle`.
     fn style_of(rows: &[Row], needle: &str) -> St {
-        rows.iter().flatten().find(|s| s.content.contains(needle)).map(|s| s.style).expect(needle)
+        rows.iter()
+            .flatten()
+            .find(|s| s.content.contains(needle))
+            .map(|s| s.style)
+            .expect(needle)
     }
 
     #[test]
     fn keeps_line_breaks_and_one_blank_between_paragraphs() {
         let rows = render("first line\nsecond line\n\n\n\nnew paragraph\n", 40, base());
-        assert_eq!(plain(&rows), ["first line", "second line", "", "new paragraph"]);
+        assert_eq!(
+            plain(&rows),
+            ["first line", "second line", "", "new paragraph"]
+        );
     }
 
     #[test]
@@ -458,21 +517,57 @@ mod tests {
 
     #[test]
     fn list_items_hang_their_wrapped_lines_under_their_text() {
-        let rows = render("- press A on the acme row\n12. twelfth item wraps", 14, base());
-        assert_eq!(plain(&rows), ["- press A on", "  the acme row", "12. twelfth", "    item wraps"]);
-        assert_eq!(style_of(&rows, "- ").fg, Some(theme::DIM), "the marker is dim");
+        let rows = render(
+            "- press A on the acme row\n12. twelfth item wraps",
+            14,
+            base(),
+        );
+        assert_eq!(
+            plain(&rows),
+            [
+                "- press A on",
+                "  the acme row",
+                "12. twelfth",
+                "    item wraps"
+            ]
+        );
+        assert_eq!(
+            style_of(&rows, "- ").fg,
+            Some(theme::DIM),
+            "the marker is dim"
+        );
     }
 
     #[test]
     fn a_quote_sits_behind_a_bar_in_italics_without_its_marks() {
-        let rows = render("before\n> Dear Tetiana,\n>\n> 1. first question wraps here\n\nafter", 20, base());
+        let rows = render(
+            "before\n> Dear Tetiana,\n>\n> 1. first question wraps here\n\nafter",
+            20,
+            base(),
+        );
         assert_eq!(
             plain(&rows),
-            ["before", "│ Dear Tetiana,", "│", "│ 1. first question", "│    wraps here", "", "after"]
+            [
+                "before",
+                "│ Dear Tetiana,",
+                "│",
+                "│ 1. first question",
+                "│    wraps here",
+                "",
+                "after"
+            ]
         );
         assert_eq!(style_of(&rows, "│").fg, Some(theme::GUIDE));
-        assert!(style_of(&rows, "Tetiana").add_modifier.contains(Modifier::ITALIC));
-        assert!(!style_of(&rows, "after").add_modifier.contains(Modifier::ITALIC));
+        assert!(
+            style_of(&rows, "Tetiana")
+                .add_modifier
+                .contains(Modifier::ITALIC)
+        );
+        assert!(
+            !style_of(&rows, "after")
+                .add_modifier
+                .contains(Modifier::ITALIC)
+        );
     }
 
     #[test]
@@ -486,10 +581,21 @@ mod tests {
 
     #[test]
     fn a_fenced_block_keeps_its_spaces_behind_a_bar_and_is_cut_hard() {
-        let rows = render("before\n```text\n- Job `x` ran\n\n  run id 0832, long line\n```\nafter", 16, base());
+        let rows = render(
+            "before\n```text\n- Job `x` ran\n\n  run id 0832, long line\n```\nafter",
+            16,
+            base(),
+        );
         assert_eq!(
             plain(&rows),
-            ["before", "│ - Job `x` ran", "│", "│   run id 0832,", "│  long line", "after"]
+            [
+                "before",
+                "│ - Job `x` ran",
+                "│",
+                "│   run id 0832,",
+                "│  long line",
+                "after"
+            ]
         );
         assert_eq!(style_of(&rows, "run id").fg, Some(theme::COOK));
         assert_eq!(style_of(&rows, "│").fg, Some(theme::GUIDE));
@@ -499,7 +605,11 @@ mod tests {
     /// their text, the header centered, marks drawn as in the text.
     #[test]
     fn a_table_is_drawn_as_a_grid() {
-        let rows = render("before\n| # | Name |\n|---|---|\n| 1 | **alpha** |\n| 22 | `b` |\nafter", 40, base());
+        let rows = render(
+            "before\n| # | Name |\n|---|---|\n| 1 | **alpha** |\n| 22 | `b` |\nafter",
+            40,
+            base(),
+        );
         assert_eq!(
             plain(&rows),
             [
@@ -515,15 +625,27 @@ mod tests {
             ]
         );
         assert_eq!(style_of(&rows, "┌").fg, Some(theme::GUIDE));
-        assert!(style_of(&rows, "alpha").add_modifier.contains(Modifier::BOLD));
-        let code = rows.iter().flatten().find(|s| s.content == "b").expect("the code cell");
+        assert!(
+            style_of(&rows, "alpha")
+                .add_modifier
+                .contains(Modifier::BOLD)
+        );
+        let code = rows
+            .iter()
+            .flatten()
+            .find(|s| s.content == "b")
+            .expect("the code cell");
         assert_eq!(code.style.fg, Some(theme::COOK));
     }
 
     /// Too wide for the room: the widest column gives way and its cells wrap inside it.
     #[test]
     fn a_table_too_wide_wraps_its_widest_column() {
-        let rows = render("| k | text |\n|---|---|\n| 1 | one two three four |", 20, base());
+        let rows = render(
+            "| k | text |\n|---|---|\n| 1 | one two three four |",
+            20,
+            base(),
+        );
         assert_eq!(
             plain(&rows),
             [
@@ -555,7 +677,10 @@ mod tests {
         let text = "**Сам назначить не могу.** `kitchen spawn` отказал: «task is not assigned».\n- нажать `A` на строке acme\n```\nBug: the inspector bus hires several cooks\n```\n| # | Проверка | Частота |\n|---|---|---|\n| 1 | **prod-procs** живы | каждые 15 мин |";
         for w in [6, 11, 23, 40] {
             for r in render(text, w, base()) {
-                let width: usize = r.iter().map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref())).sum();
+                let width: usize = r
+                    .iter()
+                    .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+                    .sum();
                 assert!(width <= w, "{w}: {r:?}");
             }
         }

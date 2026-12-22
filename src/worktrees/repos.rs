@@ -37,13 +37,21 @@ pub fn git(dir: &Path, args: &[&str], timeout: Option<Duration>) -> anyhow::Resu
 }
 
 /// Run `program args` in `dir` under the rules of [`git`].
-pub fn run(program: &str, dir: &Path, args: &[&str], timeout: Option<Duration>) -> anyhow::Result<String> {
+pub fn run(
+    program: &str,
+    dir: &Path,
+    args: &[&str],
+    timeout: Option<Duration>,
+) -> anyhow::Result<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(program);
     cmd.current_dir(dir).args(args);
-    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GH_PROMPT_DISABLED", "1");
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GH_PROMPT_DISABLED", "1");
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -76,7 +84,11 @@ pub fn run(program: &str, dir: &Path, args: &[&str], timeout: Option<Duration>) 
         if timeout.is_some_and(|t| start.elapsed() >= t) {
             crate::inspector::runner::kill_tree(&mut child);
             let _ = child.wait();
-            anyhow::bail!("{program} {} timed out after {:?}", args.join(" "), timeout.unwrap_or_default());
+            anyhow::bail!(
+                "{program} {} timed out after {:?}",
+                args.join(" "),
+                timeout.unwrap_or_default()
+            );
         }
         std::thread::sleep(Duration::from_millis(20));
     };
@@ -97,8 +109,16 @@ pub(crate) fn repo_at(dir: &Path) -> Option<Repo> {
     if normalize(Path::new(&top)) != normalize(&canonical(dir)) {
         return None;
     }
-    let common = git(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"], None).ok()?;
-    Some(Repo { top: normalize(Path::new(&top)), common: normalize(&canonical(Path::new(&common))) })
+    let common = git(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        None,
+    )
+    .ok()?;
+    Some(Repo {
+        top: normalize(Path::new(&top)),
+        common: normalize(&canonical(Path::new(&common))),
+    })
 }
 
 /// The canonical path without Windows' `\\?\` prefix (git prints plain drive paths).
@@ -119,7 +139,12 @@ pub fn tenant_repos(t: &Tenant) -> Vec<Repo> {
         let r = r.trim_end_matches(['/', '\\']);
         if let Some(parent) = r.strip_suffix("/*").or_else(|| r.strip_suffix("\\*")) {
             let mut subs: Vec<PathBuf> = std::fs::read_dir(parent)
-                .map(|rd| rd.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect())
+                .map(|rd| {
+                    rd.filter_map(Result::ok)
+                        .map(|e| e.path())
+                        .filter(|p| p.is_dir())
+                        .collect()
+                })
                 .unwrap_or_default();
             subs.sort();
             dirs.extend(subs);
@@ -181,7 +206,10 @@ mod tests {
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn normalize_keeps_case_on_linux() {
-        assert_eq!(normalize(std::path::Path::new("/home/u/Projects/Shop/")), "/home/u/Projects/Shop");
+        assert_eq!(
+            normalize(std::path::Path::new("/home/u/Projects/Shop/")),
+            "/home/u/Projects/Shop"
+        );
     }
 
     #[test]
@@ -211,7 +239,13 @@ mod tests {
         let code = init(&d.path().join("code"));
         let t = tenant("t", &root, &[s(&code)]);
         let tops: Vec<String> = tenant_repos(&t).iter().map(|r| r.top.clone()).collect();
-        assert_eq!(tops, vec![crate::config::normalize(&root), crate::config::normalize(&code)]);
+        assert_eq!(
+            tops,
+            vec![
+                crate::config::normalize(&root),
+                crate::config::normalize(&code)
+            ]
+        );
     }
 
     #[test]
@@ -239,7 +273,10 @@ mod tests {
         std::fs::create_dir_all(&ra).unwrap();
         std::fs::create_dir_all(&rb).unwrap();
         let mut cfg = crate::commands::testkit::Kit::new().cfg;
-        cfg.tenants = vec![tenant("alpha", &ra, &[s(&code)]), tenant("beta", &rb, &[s(&code)])];
+        cfg.tenants = vec![
+            tenant("alpha", &ra, &[s(&code)]),
+            tenant("beta", &rb, &[s(&code)]),
+        ];
         let e = repo_owners(&cfg).unwrap_err().to_string();
         assert!(e.contains("alpha") && e.contains("beta"), "{e}");
     }
@@ -249,18 +286,30 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         init(d.path());
         let t0 = std::time::Instant::now();
-        let e = git(d.path(), &["-c", "alias.nap=!sleep 5", "nap"], Some(std::time::Duration::from_millis(300)))
-            .unwrap_err()
-            .to_string();
+        let e = git(
+            d.path(),
+            &["-c", "alias.nap=!sleep 5", "nap"],
+            Some(std::time::Duration::from_millis(300)),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("timed out"), "{e}");
-        assert!(t0.elapsed() < std::time::Duration::from_secs(4), "killed, not waited for");
-        assert_eq!(git(d.path(), &["rev-parse", "--is-inside-work-tree"], None).unwrap(), "true");
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(4),
+            "killed, not waited for"
+        );
+        assert_eq!(
+            git(d.path(), &["rev-parse", "--is-inside-work-tree"], None).unwrap(),
+            "true"
+        );
     }
 
     #[test]
     fn git_error_carries_stderr() {
         let d = tempfile::tempdir().unwrap();
-        let e = git(d.path(), &["rev-parse", "HEAD"], None).unwrap_err().to_string();
+        let e = git(d.path(), &["rev-parse", "HEAD"], None)
+            .unwrap_err()
+            .to_string();
         assert!(e.to_lowercase().contains("not a git repository"), "{e}");
     }
 }

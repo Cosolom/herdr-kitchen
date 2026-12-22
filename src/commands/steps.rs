@@ -11,13 +11,25 @@ pub const STEPS_OPEN: i32 = 5;
 
 pub enum StepsCmd {
     Show,
-    Add { title: String, after: Option<u32> },
+    Add {
+        title: String,
+        after: Option<u32>,
+    },
     Start(u32),
     Done(u32),
-    Skip { idx: u32, why: Option<String> },
-    Template { name: String, why: Option<String> },
+    Skip {
+        idx: u32,
+        why: Option<String>,
+    },
+    Template {
+        name: String,
+        why: Option<String>,
+    },
     /// Replace a split step with the cook's own concrete steps.
-    Split { idx: u32, titles: Vec<String> },
+    Split {
+        idx: u32,
+        titles: Vec<String>,
+    },
 }
 
 /// One line per step: `[x] 2 fix !` (`!`: required, `⇣ split`: to be split first); a split
@@ -43,7 +55,13 @@ pub fn render(list: &StepList) -> String {
             "skipped" => "[-]",
             _ => "[ ]",
         };
-        let mark = if s.required { " !" } else if s.own && s.group.is_none() { " · own" } else { "" };
+        let mark = if s.required {
+            " !"
+        } else if s.own && s.group.is_none() {
+            " · own"
+        } else {
+            ""
+        };
         let split = if s.split { " ⇣ split" } else { "" };
         let indent = if s.group.is_some() { "  " } else { "" };
         out.push_str(&format!("{b} {} {indent}{}{mark}{split}", s.idx, s.title));
@@ -81,11 +99,18 @@ pub fn steps(ctx: &Ctx, cmd: StepsCmd) -> anyhow::Result<String> {
         .caller()?
         .filter(|a| a.role == Role::Cook)
         .ok_or_else(|| anyhow::anyhow!("must run inside a kitchen cook's pane (HERDR_PANE_ID)"))?;
-    let row = ctx.ledger.open_task_row(me.id)?.ok_or_else(|| anyhow::anyhow!("you have no open task"))?;
+    let row = ctx
+        .ledger
+        .open_task_row(me.id)?
+        .ok_or_else(|| anyhow::anyhow!("you have no open task"))?;
     let l = ctx.ledger;
     let list = l.steps(row)?;
     let step = |idx: u32| {
-        list.items.iter().find(|s| s.idx == idx).cloned().ok_or_else(|| anyhow::anyhow!("no step {idx}: see `kitchen steps`"))
+        list.items
+            .iter()
+            .find(|s| s.idx == idx)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("no step {idx}: see `kitchen steps`"))
     };
     let ev = |name: &str, extra: serde_json::Value| {
         let mut v = serde_json::json!({"agent": me.id, "task": me.task_id});
@@ -102,7 +127,10 @@ pub fn steps(ctx: &Ctx, cmd: StepsCmd) -> anyhow::Result<String> {
                 anyhow::bail!("a step needs a title");
             }
             let idx = l.add_step(row, title, after)?;
-            ev("step_added", serde_json::json!({"step": idx, "title": title}))?;
+            ev(
+                "step_added",
+                serde_json::json!({"step": idx, "title": title}),
+            )?;
         }
         StepsCmd::Start(idx) => {
             unsplit(&step(idx)?)?;
@@ -131,16 +159,24 @@ pub fn steps(ctx: &Ctx, cmd: StepsCmd) -> anyhow::Result<String> {
                 let all = ctx.cfg.templates(tenant);
                 let t = all.get(&name).ok_or_else(|| {
                     let names: Vec<_> = all.keys().map(String::as_str).collect();
-                    anyhow::anyhow!("no step template {name:?}; known: {}, none", names.join(", "))
+                    anyhow::anyhow!(
+                        "no step template {name:?}; known: {}, none",
+                        names.join(", ")
+                    )
                 })?;
                 t.steps.clone()
             };
             l.switch_steps(row, &name, &why, &items)?;
-            ev("steps_template_changed", serde_json::json!({"from": list.template, "to": name, "why": why}))?;
+            ev(
+                "steps_template_changed",
+                serde_json::json!({"from": list.template, "to": name, "why": why}),
+            )?;
         }
         StepsCmd::Split { idx, titles } => {
             if !step(idx)?.split {
-                anyhow::bail!("step {idx} is not a split step: add your own with `kitchen steps add`");
+                anyhow::bail!(
+                    "step {idx} is not a split step: add your own with `kitchen steps add`"
+                );
             }
             let titles: Vec<String> = titles.iter().map(|t| t.trim().to_string()).collect();
             if titles.iter().any(String::is_empty) {
@@ -150,7 +186,10 @@ pub fn steps(ctx: &Ctx, cmd: StepsCmd) -> anyhow::Result<String> {
                 anyhow::bail!("split step {idx} into at least 2 concrete steps");
             }
             l.split_step(row, idx, &titles)?;
-            ev("step_split", serde_json::json!({"step": idx, "into": titles}))?;
+            ev(
+                "step_split",
+                serde_json::json!({"step": idx, "into": titles}),
+            )?;
         }
     }
     Ok(render(&l.steps(row)?))
@@ -169,15 +208,21 @@ pub(crate) mod tests {
         )
         .unwrap();
         k.cfg.defaults.step_templates.insert("bugfix".into(), tpl);
-        let tpl: crate::config::StepTemplate =
-            toml::from_str("when = \"listing\"\nsteps = [\"edit\", { title = \"close\", required = true }]").unwrap();
+        let tpl: crate::config::StepTemplate = toml::from_str(
+            "when = \"listing\"\nsteps = [\"edit\", { title = \"close\", required = true }]",
+        )
+        .unwrap();
         k.cfg.defaults.step_templates.insert("listing".into(), tpl);
         let a = k.agent(Role::Cook, "p1");
         k.ledger.create_task("t", "T-1", "x", a).unwrap();
         let row = k.ledger.open_task_row(a).unwrap().unwrap();
         let items: Vec<StepIn> = ["red test", "fix", "green", "deploy", "close"]
             .iter()
-            .map(|t| StepIn { title: t.to_string(), required: ["deploy", "close"].contains(t), split: false })
+            .map(|t| StepIn {
+                title: t.to_string(),
+                required: ["deploy", "close"].contains(t),
+                split: false,
+            })
             .collect();
         k.ledger.set_steps(row, "bugfix", &items).unwrap();
         (a, row)
@@ -190,7 +235,10 @@ pub(crate) mod tests {
         k.ledger.mark_step(row, 2, "done", None).unwrap();
         let out = steps(&k.ctx(Some("p1")), StepsCmd::Show).unwrap();
         assert!(out.starts_with("template: bugfix"), "{out}");
-        assert!(out.contains("[x] 2 fix\n") && out.contains("[ ] 4 deploy !"), "{out}");
+        assert!(
+            out.contains("[x] 2 fix\n") && out.contains("[ ] 4 deploy !"),
+            "{out}"
+        );
         assert_eq!(out.lines().count(), 6, "{out}");
     }
 
@@ -200,17 +248,37 @@ pub(crate) mod tests {
         let (_, row) = cook(&mut k);
         let e = steps(&k.ctx(Some("p1")), StepsCmd::Skip { idx: 4, why: None }).unwrap_err();
         assert!(e.to_string().contains("--why"), "{e}");
-        steps(&k.ctx(Some("p1")), StepsCmd::Skip { idx: 4, why: Some("config only".into()) }).unwrap();
+        steps(
+            &k.ctx(Some("p1")),
+            StepsCmd::Skip {
+                idx: 4,
+                why: Some("config only".into()),
+            },
+        )
+        .unwrap();
         let s = &k.ledger.steps(row).unwrap().items[3];
-        assert_eq!((s.state.as_str(), s.why.as_deref()), ("skipped", Some("config only")));
+        assert_eq!(
+            (s.state.as_str(), s.why.as_deref()),
+            ("skipped", Some("config only"))
+        );
     }
 
     #[test]
     fn skip_only_required() {
         let mut k = Kit::new();
         cook(&mut k);
-        let e = steps(&k.ctx(Some("p1")), StepsCmd::Skip { idx: 1, why: Some("x".into()) }).unwrap_err();
-        assert!(e.to_string().contains("just leave it or mark it done"), "{e}");
+        let e = steps(
+            &k.ctx(Some("p1")),
+            StepsCmd::Skip {
+                idx: 1,
+                why: Some("x".into()),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            e.to_string().contains("just leave it or mark it done"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -219,17 +287,48 @@ pub(crate) mod tests {
         let (_, row) = cook(&mut k);
         k.ledger.mark_step(row, 5, "done", None).unwrap();
         let ctx = k.ctx(Some("p1"));
-        let e = steps(&ctx, StepsCmd::Template { name: "listing".into(), why: None }).unwrap_err();
+        let e = steps(
+            &ctx,
+            StepsCmd::Template {
+                name: "listing".into(),
+                why: None,
+            },
+        )
+        .unwrap_err();
         // A plain error: 2 is `answer`'s UNDELIVERED (review 2026-12-10).
         assert_eq!(exit_code(&e), None, "{e}");
         assert!(e.to_string().contains("needs --why"), "{e}");
-        let e = steps(&ctx, StepsCmd::Template { name: "nope".into(), why: Some("x".into()) }).unwrap_err();
+        let e = steps(
+            &ctx,
+            StepsCmd::Template {
+                name: "nope".into(),
+                why: Some("x".into()),
+            },
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("bugfix, listing"), "{e}");
-        steps(&ctx, StepsCmd::Template { name: "listing".into(), why: Some("no code".into()) }).unwrap();
+        steps(
+            &ctx,
+            StepsCmd::Template {
+                name: "listing".into(),
+                why: Some("no code".into()),
+            },
+        )
+        .unwrap();
         let l = k.ledger.steps(row).unwrap();
-        assert_eq!((l.template.as_deref(), l.why.as_deref(), l.items.len()), (Some("listing"), Some("no code"), 2));
+        assert_eq!(
+            (l.template.as_deref(), l.why.as_deref(), l.items.len()),
+            (Some("listing"), Some("no code"), 2)
+        );
         assert_eq!(l.items[1].state, "done", "close kept its state by title");
-        steps(&ctx, StepsCmd::Template { name: "none".into(), why: Some("a question".into()) }).unwrap();
+        steps(
+            &ctx,
+            StepsCmd::Template {
+                name: "none".into(),
+                why: Some("a question".into()),
+            },
+        )
+        .unwrap();
         assert!(k.ledger.steps(row).unwrap().items.is_empty());
     }
 
@@ -239,7 +338,10 @@ pub(crate) mod tests {
             "when = \"no code\"\nsteps = [{ title = \"change\", split = true }, { title = \"check\", required = true }, { title = \"close\", required = true }]",
         )
         .unwrap();
-        assert!(tpl.steps[0].split && !tpl.steps[1].split, "the template keeps split");
+        assert!(
+            tpl.steps[0].split && !tpl.steps[1].split,
+            "the template keeps split"
+        );
         let a = k.agent(Role::Cook, "p1");
         k.ledger.create_task("t", "T-1", "x", a).unwrap();
         let row = k.ledger.open_task_row(a).unwrap().unwrap();
@@ -268,16 +370,46 @@ pub(crate) mod tests {
         let mut k = Kit::new();
         let row = split_cook(&mut k);
         let ctx = k.ctx(Some("p1"));
-        let e = steps(&ctx, StepsCmd::Split { idx: 2, titles: vec!["a".into(), "b".into()] }).unwrap_err();
+        let e = steps(
+            &ctx,
+            StepsCmd::Split {
+                idx: 2,
+                titles: vec!["a".into(), "b".into()],
+            },
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("not a split step"), "{e}");
-        let e = steps(&ctx, StepsCmd::Split { idx: 1, titles: vec!["only".into()] }).unwrap_err();
+        let e = steps(
+            &ctx,
+            StepsCmd::Split {
+                idx: 1,
+                titles: vec!["only".into()],
+            },
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("at least 2"), "{e}");
-        steps(&ctx, StepsCmd::Split { idx: 1, titles: vec!["read rows".into(), " ".into(), "edit".into(), "sync".into()] })
-            .unwrap_err();
-        let out = steps(&ctx, StepsCmd::Split { idx: 1, titles: vec!["read rows".into(), "edit".into(), "sync".into()] })
-            .unwrap();
+        steps(
+            &ctx,
+            StepsCmd::Split {
+                idx: 1,
+                titles: vec!["read rows".into(), " ".into(), "edit".into(), "sync".into()],
+            },
+        )
+        .unwrap_err();
+        let out = steps(
+            &ctx,
+            StepsCmd::Split {
+                idx: 1,
+                titles: vec!["read rows".into(), "edit".into(), "sync".into()],
+            },
+        )
+        .unwrap();
         let l = k.ledger.steps(row).unwrap();
-        let got: Vec<_> = l.items.iter().map(|s| (s.idx, s.title.as_str(), s.own, s.split, s.group.as_deref())).collect();
+        let got: Vec<_> = l
+            .items
+            .iter()
+            .map(|s| (s.idx, s.title.as_str(), s.own, s.split, s.group.as_deref()))
+            .collect();
         assert_eq!(
             got,
             [
@@ -288,10 +420,27 @@ pub(crate) mod tests {
                 (5, "close", false, false, None),
             ]
         );
-        assert!(out.contains("▾ change\n") && out.contains("[ ] 1   read rows"), "{out}");
+        assert!(
+            out.contains("▾ change\n") && out.contains("[ ] 1   read rows"),
+            "{out}"
+        );
         // A step added after one of the group joins it; after the last plain step, not.
-        steps(&ctx, StepsCmd::Add { title: "verify".into(), after: Some(3) }).unwrap();
-        steps(&ctx, StepsCmd::Add { title: "note".into(), after: None }).unwrap();
+        steps(
+            &ctx,
+            StepsCmd::Add {
+                title: "verify".into(),
+                after: Some(3),
+            },
+        )
+        .unwrap();
+        steps(
+            &ctx,
+            StepsCmd::Add {
+                title: "note".into(),
+                after: None,
+            },
+        )
+        .unwrap();
         let l = k.ledger.steps(row).unwrap();
         assert_eq!(l.items[3].group.as_deref(), Some("change"));
         assert_eq!(l.items[6].group, None);
@@ -303,13 +452,22 @@ pub(crate) mod tests {
     #[test]
     fn a_required_split_step_passes_it_on() {
         let k = Kit::new();
-        let tpl: crate::config::StepTemplate =
-            toml::from_str("when = \"x\"\nsteps = [{ title = \"work\", split = true, required = true }]").unwrap();
+        let tpl: crate::config::StepTemplate = toml::from_str(
+            "when = \"x\"\nsteps = [{ title = \"work\", split = true, required = true }]",
+        )
+        .unwrap();
         let a = k.agent(Role::Cook, "p1");
         k.ledger.create_task("t", "T-1", "x", a).unwrap();
         let row = k.ledger.open_task_row(a).unwrap().unwrap();
         k.ledger.set_steps(row, "w", &tpl.steps).unwrap();
-        steps(&k.ctx(Some("p1")), StepsCmd::Split { idx: 1, titles: vec!["a".into(), "b".into()] }).unwrap();
+        steps(
+            &k.ctx(Some("p1")),
+            StepsCmd::Split {
+                idx: 1,
+                titles: vec!["a".into(), "b".into()],
+            },
+        )
+        .unwrap();
         assert_eq!(k.ledger.steps(row).unwrap().open_required().len(), 2);
     }
 
@@ -318,10 +476,24 @@ pub(crate) mod tests {
         let mut k = Kit::new();
         let (_, row) = cook(&mut k);
         let ctx = k.ctx(Some("p1"));
-        steps(&ctx, StepsCmd::Add { title: "read logs".into(), after: Some(0) }).unwrap();
+        steps(
+            &ctx,
+            StepsCmd::Add {
+                title: "read logs".into(),
+                after: Some(0),
+            },
+        )
+        .unwrap();
         steps(&ctx, StepsCmd::Done(1)).unwrap();
         let l = k.ledger.steps(row).unwrap();
-        assert_eq!((l.items[0].title.as_str(), l.items[0].own, l.items[0].state.as_str()), ("read logs", true, "done"));
+        assert_eq!(
+            (
+                l.items[0].title.as_str(),
+                l.items[0].own,
+                l.items[0].state.as_str()
+            ),
+            ("read logs", true, "done")
+        );
         assert!(steps(&ctx, StepsCmd::Done(9)).is_err());
         assert!(steps(&k.ctx(None), StepsCmd::Show).is_err(), "only a cook");
     }

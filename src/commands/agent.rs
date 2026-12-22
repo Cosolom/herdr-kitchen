@@ -15,7 +15,10 @@ pub(crate) fn load_agent(ctx: &Ctx, id: i64) -> anyhow::Result<Agent> {
         && caller.role != Role::Chef
         && caller.tenant != a.tenant
     {
-        anyhow::bail!("agent #{id} belongs to tenant {}; not yours", a.tenant.as_deref().unwrap_or("-"));
+        anyhow::bail!(
+            "agent #{id} belongs to tenant {}; not yours",
+            a.tenant.as_deref().unwrap_or("-")
+        );
     }
     Ok(a)
 }
@@ -27,16 +30,36 @@ pub const WAKE_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
 /// is that agent's whatever the config says now): the config's command, model and effort when
 /// the config still runs that kind for its role, else the kind's default command; the agent
 /// settings for the directory its pane is in.
-pub(crate) fn launch_line(ctx: &Ctx, a: &Agent, resume: Option<&str>, first: Option<&str>) -> anyhow::Result<String> {
+pub(crate) fn launch_line(
+    ctx: &Ctx,
+    a: &Agent,
+    resume: Option<&str>,
+    first: Option<&str>,
+) -> anyhow::Result<String> {
     let tenant = a.tenant.as_deref().and_then(|t| ctx.cfg.tenant(t).ok());
-    let pane_cwd = ctx.api.snapshot()?.pane(&a.pane_id).and_then(|p| p.cwd.clone()).map(std::path::PathBuf::from);
-    let dir = pane_cwd.unwrap_or_else(|| tenant.map_or_else(|| ctx.cfg.home.clone(), |t| t.root.clone()));
+    let pane_cwd = ctx
+        .api
+        .snapshot()?
+        .pane(&a.pane_id)
+        .and_then(|p| p.cwd.clone())
+        .map(std::path::PathBuf::from);
+    let dir =
+        pane_cwd.unwrap_or_else(|| tenant.map_or_else(|| ctx.cfg.home.clone(), |t| t.root.clone()));
     let tenant = if a.role == Role::Chef { None } else { tenant };
-    let r = ctx.cfg.resolve(a.role, tenant).ok().filter(|r| r.kind == a.kind);
+    let r = ctx
+        .cfg
+        .resolve(a.role, tenant)
+        .ok()
+        .filter(|r| r.kind == a.kind);
     let cmd = match &r {
         Some(r) => r.cmd.clone(),
-        None => crate::agent::default_cmd(&a.kind)
-            .ok_or_else(|| anyhow::anyhow!("{} runs {}, which the config no longer names a command for", a.name, a.kind))?,
+        None => crate::agent::default_cmd(&a.kind).ok_or_else(|| {
+            anyhow::anyhow!(
+                "{} runs {}, which the config no longer names a command for",
+                a.name,
+                a.kind
+            )
+        })?,
     };
     let Some(name) = super::session_name(a) else {
         anyhow::bail!("{} has no session of its own", a.name);
@@ -60,7 +83,11 @@ pub(crate) fn launch_line(ctx: &Ctx, a: &Agent, resume: Option<&str>, first: Opt
 /// `Some(true)` when the agent's pane is there but the agent is not running in it (it exited,
 /// or Herdr restored the pane without resuming it); `None` when the pane is gone.
 pub(crate) fn asleep(ctx: &Ctx, a: &Agent) -> anyhow::Result<Option<bool>> {
-    Ok(ctx.api.snapshot()?.pane(&a.pane_id).map(|p| p.agent.is_none()))
+    Ok(ctx
+        .api
+        .snapshot()?
+        .pane(&a.pane_id)
+        .map(|p| p.agent.is_none()))
 }
 
 /// Type a launch line into `pane` and run it.
@@ -82,7 +109,8 @@ pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
                 let first = fresh_opening(ctx, &a)?;
                 run_in(ctx, &a.pane_id, &launch_line(ctx, &a, None, Some(&first))?)?;
                 ctx.ledger.set_state(id, "unknown")?;
-                ctx.ledger.log_event("woke", &serde_json::json!({"agent": id, "fresh": true}))?;
+                ctx.ledger
+                    .log_event("woke", &serde_json::json!({"agent": id, "fresh": true}))?;
                 Ok(format!("started {} anew (no session to resume)", a.name))
             }
         };
@@ -94,9 +122,16 @@ pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
         None => anyhow::bail!("{}'s pane is gone", a.name),
         Some(false) => Ok(format!("{} is already awake", a.name)),
         Some(true) => {
-            run_in(ctx, &a.pane_id, &launch_line(ctx, &a, Some(&session), None)?)?;
+            run_in(
+                ctx,
+                &a.pane_id,
+                &launch_line(ctx, &a, Some(&session), None)?,
+            )?;
             ctx.ledger.set_state(id, "unknown")?;
-            ctx.ledger.log_event("woke", &serde_json::json!({"agent": id, "session": session}))?;
+            ctx.ledger.log_event(
+                "woke",
+                &serde_json::json!({"agent": id, "session": session}),
+            )?;
             Ok(format!("woke {} (session {session})", a.name))
         }
     }
@@ -115,12 +150,20 @@ fn fresh_opening(ctx: &Ctx, a: &Agent) -> anyhow::Result<String> {
             .prompts_to(a.id)?
             .into_iter()
             .rev()
-            .filter_map(|(_, t)| t.strip_prefix("Read ")?.strip_suffix(" and follow it.").map(std::path::PathBuf::from))
+            .filter_map(|(_, t)| {
+                t.strip_prefix("Read ")?
+                    .strip_suffix(" and follow it.")
+                    .map(std::path::PathBuf::from)
+            })
             .find(|p| p.starts_with(&briefs) && p.is_file())
             .ok_or_else(|| anyhow::anyhow!("{} has no brief to start from", a.name))?;
         return Ok(format!("Read {} and follow it.", brief.display()));
     }
-    let tenant = if a.role == Role::Chef { None } else { a.tenant.as_deref() };
+    let tenant = if a.role == Role::Chef {
+        None
+    } else {
+        a.tenant.as_deref()
+    };
     crate::agent::role_opening(crate::agent::of(a), &ctx.state_dir, a.role, tenant)
 }
 
@@ -135,7 +178,10 @@ pub fn message(ctx: &Ctx, id: i64, text: &str) -> anyhow::Result<String> {
     Ok(match ctx.prompt_or_queue(&a, &ctx.sender()?, text)? {
         super::Delivery::Sent => format!("sent to {}", a.name),
         super::Delivery::Queued => {
-            format!("queued for {}: it waits on a dialog; kitchen sends it once that is answered", a.name)
+            format!(
+                "queued for {}: it waits on a dialog; kitchen sends it once that is answered",
+                a.name
+            )
         }
     })
 }
@@ -145,19 +191,27 @@ pub fn message(ctx: &Ctx, id: i64, text: &str) -> anyhow::Result<String> {
 pub fn stop(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     let a = load_agent(ctx, id)?;
     if a.role != Role::Cook {
-        anyhow::bail!("only cooks are stopped from kitchen; {} is a {}, close it in Herdr", a.name, a.role.as_str());
+        anyhow::bail!(
+            "only cooks are stopped from kitchen; {} is a {}, close it in Herdr",
+            a.name,
+            a.role.as_str()
+        );
     }
     let snap = ctx.api.snapshot()?;
     let tab = snap.pane(&a.pane_id).map(|p| p.tab_id.clone());
     if let Some(tab) = &tab {
         let n = snap.panes.iter().filter(|p| &p.tab_id == tab).count();
         if n > 1 {
-            anyhow::bail!("{}'s tab has {n} panes; close the cook's pane in Herdr", a.name);
+            anyhow::bail!(
+                "{}'s tab has {n} panes; close the cook's pane in Herdr",
+                a.name
+            );
         }
     }
     // Intent first: if this process dies after closing the tab, the bus's pane-closed
     // handling finishes the same end state.
-    ctx.ledger.log_event("stop_requested", &serde_json::json!({"agent": id}))?;
+    ctx.ledger
+        .log_event("stop_requested", &serde_json::json!({"agent": id}))?;
     ctx.ledger.set_state(id, "stopping")?;
     if let Some(tab) = &tab {
         ctx.api.close_tab(tab)?;
@@ -204,7 +258,11 @@ fn resting(ctx: &Ctx, id: i64) -> anyhow::Result<Agent> {
         anyhow::bail!("{}'s pane is gone", a.name);
     };
     if p.agent.is_none() {
-        anyhow::bail!("{} is not running in {}'s pane; write to it to wake it first", a.kind, a.name);
+        anyhow::bail!(
+            "{} is not running in {}'s pane; write to it to wake it first",
+            a.kind,
+            a.name
+        );
     }
     match p.agent_status {
         AgentStatus::Idle | AgentStatus::Done => Ok(a),
@@ -220,8 +278,12 @@ pub fn compact(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
         anyhow::bail!("compact is not supported by {}", a.kind);
     };
     ctx.prompt(&a, &ctx.sender()?, &cmd)?;
-    ctx.ledger.log_event("compact_requested", &serde_json::json!({"agent": id}))?;
-    Ok(format!("{cmd} sent to {}: the agent summarises its context", a.name))
+    ctx.ledger
+        .log_event("compact_requested", &serde_json::json!({"agent": id}))?;
+    Ok(format!(
+        "{cmd} sent to {}: the agent summarises its context",
+        a.name
+    ))
 }
 
 /// How long `/clear` gets before the skill is typed.
@@ -233,22 +295,37 @@ pub fn restart(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     restart_with(ctx, id, CLEAR_SETTLE)
 }
 
-pub(crate) fn restart_with(ctx: &Ctx, id: i64, settle: std::time::Duration) -> anyhow::Result<String> {
+pub(crate) fn restart_with(
+    ctx: &Ctx,
+    id: i64,
+    settle: std::time::Duration,
+) -> anyhow::Result<String> {
     let row = load_agent(ctx, id)?;
     if !matches!(row.role, Role::Chef | Role::Sous) {
         anyhow::bail!("only the chef and a sous are restarted; compact a cook instead");
     }
     let kind = crate::agent::of(&row);
-    let (Some(clear), Some(skill)) = (kind.command(&PaneCommand::Clear), kind.role_prompt(row.role)) else {
+    let (Some(clear), Some(skill)) = (
+        kind.command(&PaneCommand::Clear),
+        kind.role_prompt(row.role),
+    ) else {
         anyhow::bail!("restart is not supported by {}", row.kind);
     };
     let a = resting(ctx, id)?;
     let from = ctx.sender()?;
     ctx.prompt(&a, &from, &clear)?;
     std::thread::sleep(settle);
-    crate::herdr::wait_agent_ready(ctx.api, &a.pane_id, std::time::Duration::from_secs(30), std::time::Duration::from_millis(250))?;
+    crate::herdr::wait_agent_ready(
+        ctx.api,
+        &a.pane_id,
+        std::time::Duration::from_secs(30),
+        std::time::Duration::from_millis(250),
+    )?;
     ctx.prompt(&a, &from, skill)?;
-    ctx.ledger.log_event("restart_requested", &serde_json::json!({"agent": id, "skill": skill}))?;
+    ctx.ledger.log_event(
+        "restart_requested",
+        &serde_json::json!({"agent": id, "skill": skill}),
+    )?;
     Ok(format!("restarted {}: {clear}, then {skill}", a.name))
 }
 
@@ -288,7 +365,9 @@ mod tests {
     fn an_empty_message_is_refused() {
         let k = Kit::new();
         let cook = k.agent(Role::Cook, "p1");
-        assert!(format!("{}", message(&k.ctx(None), cook, " ").unwrap_err()).contains("empty message"));
+        assert!(
+            format!("{}", message(&k.ctx(None), cook, " ").unwrap_err()).contains("empty message")
+        );
         assert_eq!(k.api.count("agent_prompt"), 0);
     }
 
@@ -297,7 +376,11 @@ mod tests {
         let k = Kit::new();
         let cook = k.agent(Role::Cook, "p1");
         message(&k.ctx(None), cook, "check the staging logs too").unwrap();
-        assert!(k.api.calls().contains(&"agent_prompt p1 check the staging logs too".to_string()));
+        assert!(
+            k.api
+                .calls()
+                .contains(&"agent_prompt p1 check the staging logs too".to_string())
+        );
     }
 
     #[test]
@@ -311,7 +394,13 @@ mod tests {
         // A second one waits behind it, even once the dialog is gone.
         k.api.set_status("p1", crate::herdr::AgentStatus::Idle);
         message(&k.ctx(None), cook, "and this").unwrap();
-        let q: Vec<_> = k.ledger.queued_prompts(Some(cook)).unwrap().into_iter().map(|q| q.text).collect();
+        let q: Vec<_> = k
+            .ledger
+            .queued_prompts(Some(cook))
+            .unwrap()
+            .into_iter()
+            .map(|q| q.text)
+            .collect();
         assert_eq!(q, ["after the dialog", "and this"]);
         assert_eq!(k.api.count("agent_prompt"), 0);
     }
@@ -323,7 +412,9 @@ mod tests {
         let cook = k.agent(Role::Cook, "p1");
         let mut late = k.api.snapshot.borrow().clone();
         k.api.set_status("p1", crate::herdr::AgentStatus::Blocked);
-        late.panes.iter_mut().for_each(|p| p.agent_status = crate::herdr::AgentStatus::Idle);
+        late.panes
+            .iter_mut()
+            .for_each(|p| p.agent_status = crate::herdr::AgentStatus::Idle);
         k.api.snapshot_script.borrow_mut().push_back(late);
         let out = message(&k.ctx(None), cook, "hi").unwrap();
         assert!(out.contains("queued"), "{out}");
@@ -350,15 +441,27 @@ mod tests {
     fn wake_resumes_an_asleep_agent_in_its_pane_with_its_session() {
         let k = Kit::new();
         let cook = k.agent(Role::Cook, "p1");
-        assert!(wake(&k.ctx(None), cook).unwrap_err().to_string().contains("no session"));
+        assert!(
+            wake(&k.ctx(None), cook)
+                .unwrap_err()
+                .to_string()
+                .contains("no session")
+        );
         k.ledger.set_session(cook, "s-1").unwrap();
         assert!(wake(&k.ctx(None), cook).unwrap().contains("already awake"));
         k.api.set_agent("p1", None);
         let out = wake(&k.ctx(None), cook).unwrap();
         assert!(out.contains("woke"), "{out}");
         let calls = k.api.calls();
-        let resume = calls.iter().find(|c| c.starts_with("send_text p1")).expect("resume");
-        assert!(resume.contains("claude --settings '") && resume.contains(".json' --name 'cook-p1@t' --resume 's-1'"), "{resume}");
+        let resume = calls
+            .iter()
+            .find(|c| c.starts_with("send_text p1"))
+            .expect("resume");
+        assert!(
+            resume.contains("claude --settings '")
+                && resume.contains(".json' --name 'cook-p1@t' --resume 's-1'"),
+            "{resume}"
+        );
         assert!(calls.contains(&"send_keys p1 enter".to_string()));
     }
 
@@ -374,8 +477,16 @@ mod tests {
         k.api.set_agent("ps", None);
         let out = wake(&k.ctx(None), sous).unwrap();
         assert!(out.contains("started") && out.contains("anew"), "{out}");
-        let line = k.api.calls().into_iter().find(|c| c.starts_with("send_text ps")).expect("launched");
-        assert!(line.contains("codex") && line.contains("Read ") && line.contains("sous.md"), "{line}");
+        let line = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text ps"))
+            .expect("launched");
+        assert!(
+            line.contains("codex") && line.contains("Read ") && line.contains("sous.md"),
+            "{line}"
+        );
         assert!(!line.contains("resume"), "{line}");
 
         let cook = k.agent(Role::Cook, "p1");
@@ -386,24 +497,61 @@ mod tests {
         std::fs::write(&old, "old").unwrap();
         let newest = briefs.join(format!("{cook}-t-t-1-20261221-1100.md"));
         std::fs::write(&newest, "new").unwrap();
-        std::fs::write(briefs.join(format!("{}-t-t-1-20261221-1200.md", cook + 100)), "another agent's").unwrap();
+        std::fs::write(
+            briefs.join(format!("{}-t-t-1-20261221-1200.md", cook + 100)),
+            "another agent's",
+        )
+        .unwrap();
         // Left by an earlier agent with the same id (a failed launch), of another tenant:
         // its name sorts last, but it was never this cook's brief.
-        std::fs::write(briefs.join(format!("{cook}-zz-z-9-20261221-0900.md")), "another tenant's").unwrap();
-        super::super::log_prompt(&k.ledger, cook, "sous t", &format!("Read {} and follow it.", old.display())).unwrap();
-        super::super::log_prompt(&k.ledger, cook, "sous t", &format!("Read {} and follow it.", newest.display())).unwrap();
+        std::fs::write(
+            briefs.join(format!("{cook}-zz-z-9-20261221-0900.md")),
+            "another tenant's",
+        )
+        .unwrap();
+        super::super::log_prompt(
+            &k.ledger,
+            cook,
+            "sous t",
+            &format!("Read {} and follow it.", old.display()),
+        )
+        .unwrap();
+        super::super::log_prompt(
+            &k.ledger,
+            cook,
+            "sous t",
+            &format!("Read {} and follow it.", newest.display()),
+        )
+        .unwrap();
         super::super::log_prompt(&k.ledger, cook, "you", "hi").unwrap();
         k.api.set_agent("p1", None);
         wake(&k.ctx(None), cook).unwrap();
-        let line = k.api.calls().into_iter().find(|c| c.starts_with("send_text p1")).expect("launched");
-        assert!(line.contains(&format!("{cook}-t-t-1-20261221-1100.md")), "the newest brief this cook was given: {line}");
+        let line = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text p1"))
+            .expect("launched");
+        assert!(
+            line.contains(&format!("{cook}-t-t-1-20261221-1100.md")),
+            "the newest brief this cook was given: {line}"
+        );
 
         // A cook never given a brief (an adopted thread) has nothing to start from.
         let bare = k.agent(Role::Cook, "p2");
         k.ledger.set_kind(bare, "codex").unwrap();
-        std::fs::write(briefs.join(format!("{bare}-t-t-2-20261221-1300.md")), "stale").unwrap();
+        std::fs::write(
+            briefs.join(format!("{bare}-t-t-2-20261221-1300.md")),
+            "stale",
+        )
+        .unwrap();
         k.api.set_agent("p2", None);
-        assert!(wake(&k.ctx(None), bare).unwrap_err().to_string().contains("no brief"));
+        assert!(
+            wake(&k.ctx(None), bare)
+                .unwrap_err()
+                .to_string()
+                .contains("no brief")
+        );
     }
 
     #[test]
@@ -414,8 +562,14 @@ mod tests {
         k.api.set_agent("p1", None);
         message(&k.ctx(None), cook, "go on").unwrap();
         let calls = k.api.calls();
-        let resume = calls.iter().position(|c| c.contains("--resume 's-1'")).expect("resumed");
-        let prompt = calls.iter().position(|c| c == "agent_prompt p1 go on").expect("prompted");
+        let resume = calls
+            .iter()
+            .position(|c| c.contains("--resume 's-1'"))
+            .expect("resumed");
+        let prompt = calls
+            .iter()
+            .position(|c| c == "agent_prompt p1 go on")
+            .expect("prompted");
         assert!(resume < prompt, "{calls:#?}");
     }
 
@@ -427,8 +581,14 @@ mod tests {
         k.api.set_agent("ps", None);
         crate::commands::assign::assign(&k.ctx(None), "t", "T-9", None).unwrap();
         let calls = k.api.calls();
-        let resume = calls.iter().position(|c| c.contains("--resume 's-s'")).expect("resumed");
-        let prompt = calls.iter().position(|c| c.starts_with("agent_prompt ps")).expect("prompted");
+        let resume = calls
+            .iter()
+            .position(|c| c.contains("--resume 's-s'"))
+            .expect("resumed");
+        let prompt = calls
+            .iter()
+            .position(|c| c.starts_with("agent_prompt ps"))
+            .expect("prompted");
         assert!(resume < prompt, "{calls:#?}");
     }
 
@@ -453,9 +613,16 @@ mod tests {
         for (id, pane) in [(chef, "pc"), (sous, "ps"), (cook, "p1")] {
             let out = compact(&k.ctx(None), id).unwrap();
             assert!(out.contains("/compact"), "{out}");
-            assert!(k.api.calls().contains(&format!("agent_prompt {pane} /compact")));
+            assert!(
+                k.api
+                    .calls()
+                    .contains(&format!("agent_prompt {pane} /compact"))
+            );
         }
-        assert_eq!(k.ledger.prompts_to(cook).unwrap(), [("you".to_string(), "/compact".to_string())]);
+        assert_eq!(
+            k.ledger.prompts_to(cook).unwrap(),
+            [("you".to_string(), "/compact".to_string())]
+        );
     }
 
     #[test]
@@ -464,15 +631,32 @@ mod tests {
         let sous = k.agent(Role::Sous, "ps");
         let cook = k.agent(Role::Cook, "p1");
         let c = commis(&k, cook);
-        assert!(compact(&k.ctx(None), c).unwrap_err().to_string().contains("commis"));
+        assert!(
+            compact(&k.ctx(None), c)
+                .unwrap_err()
+                .to_string()
+                .contains("commis")
+        );
         k.api.set_status("p1", crate::herdr::AgentStatus::Working);
-        assert!(compact(&k.ctx(None), cook).unwrap_err().to_string().contains("at work"));
+        assert!(
+            compact(&k.ctx(None), cook)
+                .unwrap_err()
+                .to_string()
+                .contains("at work")
+        );
         k.api.set_status("ps", crate::herdr::AgentStatus::Blocked);
-        let e = restart_with(&k.ctx(None), sous, std::time::Duration::ZERO).unwrap_err().to_string();
+        let e = restart_with(&k.ctx(None), sous, std::time::Duration::ZERO)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("dialog"), "{e}");
         k.api.set_status("ps", crate::herdr::AgentStatus::Idle);
         k.api.set_agent("ps", None);
-        assert!(compact(&k.ctx(None), sous).unwrap_err().to_string().contains("not running"));
+        assert!(
+            compact(&k.ctx(None), sous)
+                .unwrap_err()
+                .to_string()
+                .contains("not running")
+        );
         assert_eq!(k.api.count("agent_prompt"), 0);
     }
 
@@ -484,9 +668,20 @@ mod tests {
         k.ledger.set_kind(cook, "opencode").unwrap();
         let e = compact(&k.ctx(None), cook).unwrap_err().to_string();
         assert!(e.contains("not supported by opencode"), "{e}");
-        let e = restart_with(&k.ctx(None), k.agent(Role::Sous, "ps"), std::time::Duration::ZERO);
+        let e = restart_with(
+            &k.ctx(None),
+            k.agent(Role::Sous, "ps"),
+            std::time::Duration::ZERO,
+        );
         assert!(e.is_ok(), "a claude sous restarts as before: {e:?}");
-        assert_eq!(k.api.calls().iter().filter(|c| c.starts_with("agent_prompt p1")).count(), 0);
+        assert_eq!(
+            k.api
+                .calls()
+                .iter()
+                .filter(|c| c.starts_with("agent_prompt p1"))
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -496,13 +691,28 @@ mod tests {
         let sous = k.agent(Role::Sous, "ps");
         let cook = k.agent(Role::Cook, "p1");
         let zero = std::time::Duration::ZERO;
-        assert!(restart_with(&k.ctx(None), cook, zero).unwrap_err().to_string().contains("chef and a sous"));
+        assert!(
+            restart_with(&k.ctx(None), cook, zero)
+                .unwrap_err()
+                .to_string()
+                .contains("chef and a sous")
+        );
         restart_with(&k.ctx(None), sous, zero).unwrap();
         restart_with(&k.ctx(None), chef, zero).unwrap();
-        let prompts: Vec<_> = k.api.calls().into_iter().filter(|c| c.starts_with("agent_prompt")).collect();
+        let prompts: Vec<_> = k
+            .api
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt"))
+            .collect();
         assert_eq!(
             prompts,
-            ["agent_prompt ps /clear", "agent_prompt ps /kitchen-sous", "agent_prompt pc /clear", "agent_prompt pc /kitchen-chef"]
+            [
+                "agent_prompt ps /clear",
+                "agent_prompt ps /kitchen-sous",
+                "agent_prompt pc /clear",
+                "agent_prompt pc /kitchen-chef"
+            ]
         );
     }
 
@@ -513,8 +723,16 @@ mod tests {
         let cook = k.agent(Role::Cook, "p1");
         assert!(nudge_retro(&k.ctx(None), sous).is_err());
         nudge_retro(&k.ctx(None), cook).unwrap();
-        let p = k.api.calls().into_iter().find(|c| c.starts_with("agent_prompt p1")).unwrap();
-        assert!(p.contains("kitchen retro --template") && p.contains("kitchen retro --file"), "{p}");
+        let p = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("agent_prompt p1"))
+            .unwrap();
+        assert!(
+            p.contains("kitchen retro --template") && p.contains("kitchen retro --file"),
+            "{p}"
+        );
     }
 
     #[test]
@@ -532,11 +750,18 @@ mod tests {
     #[test]
     fn stop_in_plan_mode_asks_the_sous_for_a_plan() {
         let k = Kit::new();
-        k.ledger.set_autonomy_override("t", crate::config::Autonomy::Plan).unwrap();
+        k.ledger
+            .set_autonomy_override("t", crate::config::Autonomy::Plan)
+            .unwrap();
         k.agent(Role::Sous, "ps");
         let cook = k.agent(Role::Cook, "p1");
         stop(&k.ctx(None), cook).unwrap();
-        assert_eq!(k.api.count("agent_prompt ps A cook slot is free in t"), 1, "{:#?}", k.api.calls());
+        assert_eq!(
+            k.api.count("agent_prompt ps A cook slot is free in t"),
+            1,
+            "{:#?}",
+            k.api.calls()
+        );
     }
 
     #[test]
@@ -554,8 +779,14 @@ mod tests {
         let k = Kit::new();
         let cook = k.agent(Role::Cook, "p1");
         k.api.add_pane("p2", "w1", crate::herdr::AgentStatus::Idle);
-        k.api.snapshot.borrow_mut().panes.iter_mut().find(|p| p.pane_id == "p2").unwrap().tab_id =
-            "tab-p1".into();
+        k.api
+            .snapshot
+            .borrow_mut()
+            .panes
+            .iter_mut()
+            .find(|p| p.pane_id == "p2")
+            .unwrap()
+            .tab_id = "tab-p1".into();
         let err = stop(&k.ctx(None), cook).unwrap_err().to_string();
         assert!(err.contains("2 panes"), "{err}");
         assert_eq!(k.api.count("close_tab"), 0);
@@ -605,7 +836,9 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let err = message(&k.ctx(Some("pu")), cook, "psst").unwrap_err().to_string();
+        let err = message(&k.ctx(Some("pu")), cook, "psst")
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("belongs to tenant t"), "{err}");
     }
 }

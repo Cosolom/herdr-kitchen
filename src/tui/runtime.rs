@@ -9,8 +9,11 @@ use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 
+use super::app::{
+    Act, App, Hits, PlainScreen, Tab, ThreadRow, ThreadView, Toggles, on_key, on_mouse, on_paste,
+    thread_agent,
+};
 use super::burst::{Burst, classify};
-use super::app::{Act, App, Hits, PlainScreen, Tab, ThreadRow, ThreadView, Toggles, on_key, on_mouse, on_paste, thread_agent};
 use super::model::{Inputs, Model, TenantView, build_model};
 use super::presence;
 use crate::commands::{self, Ctx};
@@ -37,7 +40,10 @@ pub fn execute(ctx: &Ctx, act: &Act) -> anyhow::Result<String> {
         Act::DropAsk(qid) => commands::ask::drop_answer(ctx, *qid),
         Act::Snooze(qid) => pass::snooze(ctx, *qid, 30),
         Act::Message { agent: id, text } => agent::message(ctx, *id, text),
-        Act::SaveImage(_) => crate::clipboard::save_image(&crate::clipboard::images_dir(&ctx.state_dir)).map(|p| p.display().to_string()),
+        Act::SaveImage(_) => {
+            crate::clipboard::save_image(&crate::clipboard::images_dir(&ctx.state_dir))
+                .map(|p| p.display().to_string())
+        }
         Act::Chef(text) => setup::chef_say(ctx, text),
         Act::NudgeRetro(id) => agent::nudge_retro(ctx, *id),
         Act::Stop(id) => agent::stop(ctx, *id),
@@ -56,17 +62,32 @@ pub fn execute(ctx: &Ctx, act: &Act) -> anyhow::Result<String> {
             },
         ),
         Act::Autonomy { tenant, mode } => autonomy::set(ctx, tenant, *mode),
-        Act::PlanApprove { qid, items } => plan::decide(ctx, *qid, Decision::Approve(items.clone())),
-        Act::PlanReturn { qid, comment } => plan::decide(ctx, *qid, Decision::Return(comment.clone())),
+        Act::PlanApprove { qid, items } => {
+            plan::decide(ctx, *qid, Decision::Approve(items.clone()))
+        }
+        Act::PlanReturn { qid, comment } => {
+            plan::decide(ctx, *qid, Decision::Return(comment.clone()))
+        }
         Act::PlanReject { qid } => plan::decide(ctx, *qid, Decision::Reject(None)),
         Act::PlanDeliver(qid) => plan::deliver(ctx, *qid),
         Act::RunJob { tenant, job } => commands::jobs::run(ctx, &format!("{tenant}/{job}")),
         Act::Pause { target, pause } => commands::jobs::pause(ctx, target, *pause),
-        Act::AckCheck { tenant, job, check } => commands::jobs::ack(ctx, &format!("{tenant}/{job}/{check}")),
-        Act::HandToSous { target } => commands::jobs::hand(ctx, target),
-        Act::Triage { tenant, job, check, ok, why } => {
-            commands::jobs::triage(ctx, &format!("{tenant}/{job}/{check}"), if *ok { "ok" } else { "fail" }, why)
+        Act::AckCheck { tenant, job, check } => {
+            commands::jobs::ack(ctx, &format!("{tenant}/{job}/{check}"))
         }
+        Act::HandToSous { target } => commands::jobs::hand(ctx, target),
+        Act::Triage {
+            tenant,
+            job,
+            check,
+            ok,
+            why,
+        } => commands::jobs::triage(
+            ctx,
+            &format!("{tenant}/{job}/{check}"),
+            if *ok { "ok" } else { "fail" },
+            why,
+        ),
         Act::OpenRun { tenant, path } => open_run(ctx, tenant, path),
         Act::OpenUrl(url) => open_url(url),
         Act::Copy(text) => crate::clipboard::set_text(text).map(|()| {
@@ -80,14 +101,27 @@ pub fn execute(ctx: &Ctx, act: &Act) -> anyhow::Result<String> {
 
 /// `herdr` arguments that start the plugin's rebuild & restart action.
 pub fn reload_command() -> [&'static str; 6] {
-    let id = if cfg!(windows) { "reload-windows" } else { "reload-unix" };
-    ["plugin", "action", "invoke", id, "--plugin", "herdr-kitchen"]
+    let id = if cfg!(windows) {
+        "reload-windows"
+    } else {
+        "reload-unix"
+    };
+    [
+        "plugin",
+        "action",
+        "invoke",
+        id,
+        "--plugin",
+        "herdr-kitchen",
+    ]
 }
 
 /// Start the reload through Herdr: the action runs in a process of Herdr's own, so it outlives
 /// this board, which the reload closes and reopens. The result arrives as a notification.
 fn reload() -> anyhow::Result<String> {
-    let herdr = std::env::var_os("HERDR_BIN_PATH").map(std::path::PathBuf::from).unwrap_or_else(|| "herdr".into());
+    let herdr = std::env::var_os("HERDR_BIN_PATH")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "herdr".into());
     std::process::Command::new(herdr)
         .args(reload_command())
         .stdin(std::process::Stdio::null())
@@ -95,7 +129,10 @@ fn reload() -> anyhow::Result<String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| anyhow::anyhow!("cannot start herdr: {e}"))?;
-    Ok("reload started: the board closes and comes back; the result arrives as a notification".into())
+    Ok(
+        "reload started: the board closes and comes back; the result arrives as a notification"
+            .into(),
+    )
 }
 
 /// A subtask's page in the system browser: http(s) only, no shell in between.
@@ -138,7 +175,11 @@ fn open_run(ctx: &Ctx, tenant: &str, path: &str) -> anyhow::Result<String> {
     // One run tab per workspace: the previous one (a plain shell, no agent) goes, or every
     // ⏎ would leave another tab behind.
     let snap = ctx.api.snapshot()?;
-    for t in snap.tabs.iter().filter(|t| t.workspace_id == ws && t.label == RUN_TAB) {
+    for t in snap
+        .tabs
+        .iter()
+        .filter(|t| t.workspace_id == ws && t.label == RUN_TAB)
+    {
         let mut panes = snap.panes.iter().filter(|p| p.tab_id == t.tab_id);
         if panes.all(|p| p.agent.is_none()) {
             ctx.api.close_tab(&t.tab_id)?;
@@ -161,12 +202,16 @@ fn load_insp(ledger: &Ledger, cfg: &Config) -> anyhow::Result<super::model::Insp
         ..Default::default()
     };
     for t in &cfg.tenants {
-        if let Ok(jobs) = std::fs::read_to_string(config::jobs_path(t)).map_err(anyhow::Error::from).and_then(|s| config::parse_jobs(&s)) {
+        if let Ok(jobs) = std::fs::read_to_string(config::jobs_path(t))
+            .map_err(anyhow::Error::from)
+            .and_then(|s| config::parse_jobs(&s))
+        {
             d.defs.insert(t.id.clone(), jobs);
         }
     }
-    if let Ok(jobs) =
-        std::fs::read_to_string(cfg.home.join("kitchen.toml")).map_err(anyhow::Error::from).and_then(|s| config::parse_home_jobs(&s))
+    if let Ok(jobs) = std::fs::read_to_string(cfg.home.join("kitchen.toml"))
+        .map_err(anyhow::Error::from)
+        .and_then(|s| config::parse_home_jobs(&s))
         && !jobs.is_empty()
     {
         d.defs.insert(CHEF.into(), jobs);
@@ -185,7 +230,12 @@ fn load_insp(ledger: &Ledger, cfg: &Config) -> anyhow::Result<super::model::Insp
         }
         d.runs.insert((j.tenant.clone(), j.id.clone()), runs);
     }
-    for id in d.states.iter().flat_map(|s| [s.question_id, s.report_qid]).flatten() {
+    for id in d
+        .states
+        .iter()
+        .flat_map(|s| [s.question_id, s.report_qid])
+        .flatten()
+    {
         if let Some(q) = ledger.question(id)? {
             d.questions.insert(id, q);
         }
@@ -196,7 +246,10 @@ fn load_insp(ledger: &Ledger, cfg: &Config) -> anyhow::Result<super::model::Insp
 /// The asker's last terminal lines, for the pass detail.
 pub fn read_screen(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     let q = commands::answer::load_question(ctx, qid)?;
-    let a = ctx.ledger.agent(q.agent_id)?.ok_or_else(|| anyhow::anyhow!("asker is gone"))?;
+    let a = ctx
+        .ledger
+        .agent(q.agent_id)?
+        .ok_or_else(|| anyhow::anyhow!("asker is gone"))?;
     if a.role == Role::Commis || matches!(q.kind, QKind::Plan | QKind::Proposal) {
         return Ok(String::new());
     }
@@ -212,33 +265,69 @@ pub fn read_thread(
     agent: i64,
     api: Option<&dyn HerdrApi>,
 ) -> anyhow::Result<ThreadView> {
-    let none = ThreadView { agent, found: false, rows: vec![], plain: None };
-    let Some(a) = ledger.agent(agent)? else { return Ok(none) };
+    let none = ThreadView {
+        agent,
+        found: false,
+        rows: vec![],
+        plain: None,
+    };
+    let Some(a) = ledger.agent(agent)? else {
+        return Ok(none);
+    };
     // Kitchen reads only Claude Code's transcripts; any other agent shows its pane's screen.
     if a.kind != "claude" {
-        let screen = api.and_then(|api| api.read_visible(&a.pane_id, PLAIN_LINES).ok()).unwrap_or_default();
-        let plain = Some(PlainScreen { kind: a.kind.clone(), screen });
-        return Ok(ThreadView { agent, found: true, rows: vec![], plain });
+        let screen = api
+            .and_then(|api| api.read_visible(&a.pane_id, PLAIN_LINES).ok())
+            .unwrap_or_default();
+        let plain = Some(PlainScreen {
+            kind: a.kind.clone(),
+            screen,
+        });
+        return Ok(ThreadView {
+            agent,
+            found: true,
+            rows: vec![],
+            plain,
+        });
     }
-    let Some(session) = a.session_id.clone() else { return Ok(none) };
+    let Some(session) = a.session_id.clone() else {
+        return Ok(none);
+    };
     if cache.get(&agent).is_none_or(|(s, _)| *s != session) {
         // The thread is read from Claude Code's transcript; other agents show none yet.
-        let lk = crate::agent::Lookup { claude_projects: projects.to_path_buf() };
-        let Some(path) = crate::agent::of(&a).session(&lk, &session).filter(|s| s.kind == "claude").map(|s| s.path)
+        let lk = crate::agent::Lookup {
+            claude_projects: projects.to_path_buf(),
+        };
+        let Some(path) = crate::agent::of(&a)
+            .session(&lk, &session)
+            .filter(|s| s.kind == "claude")
+            .map(|s| s.path)
         else {
             return Ok(none);
         };
         cache.insert(agent, (session, crate::thread::Thread::new(path)));
     }
-    let Some((_, thread)) = cache.get_mut(&agent) else { return Ok(none) };
+    let Some((_, thread)) = cache.get_mut(&agent) else {
+        return Ok(none);
+    };
     let lines = thread.advance()?.to_vec();
     let who = crate::thread::senders(&lines, &ledger.prompts_to(agent)?);
     let rows = lines
         .into_iter()
         .zip(who)
-        .map(|(l, who)| ThreadRow { who, turn: l.turn, text: l.text, at: l.at })
+        .map(|(l, who)| ThreadRow {
+            who,
+            turn: l.turn,
+            text: l.text,
+            at: l.at,
+        })
         .collect();
-    Ok(ThreadView { agent, found: true, rows, plain: None })
+    Ok(ThreadView {
+        agent,
+        found: true,
+        rows,
+        plain: None,
+    })
 }
 
 /// How much of a plain agent's screen the thread shows.
@@ -259,8 +348,15 @@ pub fn load_inputs_seen(
     api: Option<&dyn HerdrApi>,
     seen: &mut super::seen::Seen,
 ) -> (Inputs, bool, Option<String>) {
-    let home = cfg.home.file_name().map(|n| n.to_string_lossy().into_owned());
-    let mut i = Inputs { now: chrono::Utc::now(), home, ..Default::default() };
+    let home = cfg
+        .home
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned());
+    let mut i = Inputs {
+        now: chrono::Utc::now(),
+        home,
+        ..Default::default()
+    };
     let day = local_day();
     let res = (|| -> anyhow::Result<()> {
         i.agents = ledger.pane_agents()?;
@@ -269,24 +365,42 @@ pub fn load_inputs_seen(
             i.tasks.extend(ledger.task_of(a.id)?);
         }
         // Subtask lists, only for tenants that still run a subtasks script.
-        for a in i.agents.iter().filter(|a| a.role == Role::Cook && a.job.is_none()) {
-            let (Some(tenant), Some(task)) = (a.tenant.as_deref(), a.task_id.as_deref().map(str::trim)) else { continue };
+        for a in i
+            .agents
+            .iter()
+            .filter(|a| a.role == Role::Cook && a.job.is_none())
+        {
+            let (Some(tenant), Some(task)) =
+                (a.tenant.as_deref(), a.task_id.as_deref().map(str::trim))
+            else {
+                continue;
+            };
             if task.is_empty() || !cfg.tenant(tenant).is_ok_and(|t| t.subtasks_cmd.is_some()) {
                 continue;
             }
             if let Some(list) = ledger.subtask_list(tenant, task)? {
-                i.subtasks.insert((tenant.to_string(), task.to_string()), list);
+                i.subtasks
+                    .insert((tenant.to_string(), task.to_string()), list);
             }
         }
         // Step lists of the cooks' open tasks (scheduled cooks keep none).
-        let cooks: Vec<i64> =
-            i.agents.iter().filter(|a| a.role == Role::Cook && a.job.is_none()).map(|a| a.id).collect();
+        let cooks: Vec<i64> = i
+            .agents
+            .iter()
+            .filter(|a| a.role == Role::Cook && a.job.is_none())
+            .map(|a| a.id)
+            .collect();
         i.steps = ledger.steps_of_agents(&cooks)?;
         i.human = ledger.human_queue()?;
         i.sous_q = ledger.sous_queue()?;
         i.undelivered = ledger.undelivered_plans()?;
         i.snoozed = ledger.snoozed_count()?;
-        for q in i.human.iter().chain(&i.undelivered).filter(|q| q.kind == QKind::Plan) {
+        for q in i
+            .human
+            .iter()
+            .chain(&i.undelivered)
+            .filter(|q| q.kind == QKind::Plan)
+        {
             i.plan_items.insert(q.id, ledger.plan_items(q.id)?);
         }
         for q in ledger.queued_prompts(None)? {
@@ -310,13 +424,21 @@ pub fn load_inputs_seen(
                 color: t.color.clone(),
                 about: t.about.clone(),
                 title: t.title.clone(),
-                group: t.group.as_deref().map(str::trim).filter(|g| !g.is_empty()).map(String::from),
+                group: t
+                    .group
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map(String::from),
             });
         }
         Ok(())
     })();
     if let Err(e) = res {
-        crate::logline::emit(crate::logline::Out::Stderr, &format!("board: ledger read failed: {e:#}"));
+        crate::logline::emit(
+            crate::logline::Out::Stderr,
+            &format!("board: ledger read failed: {e:#}"),
+        );
     }
     let snap = api.and_then(|a| a.snapshot().ok());
     let ok = snap.is_some();
@@ -326,8 +448,17 @@ pub fn load_inputs_seen(
         seen.observe(&agents, s.focused_pane_id.as_deref());
         i.unread = seen.unread(&agents);
         focused = s.focused_pane_id;
-        i.asleep = s.panes.iter().filter(|p| p.agent.is_none()).map(|p| p.pane_id.clone()).collect();
-        i.statuses = s.panes.into_iter().map(|p| (p.pane_id, p.agent_status)).collect::<HashMap<_, _>>();
+        i.asleep = s
+            .panes
+            .iter()
+            .filter(|p| p.agent.is_none())
+            .map(|p| p.pane_id.clone())
+            .collect();
+        i.statuses = s
+            .panes
+            .into_iter()
+            .map(|p| (p.pane_id, p.agent_status))
+            .collect::<HashMap<_, _>>();
     }
     (i, ok, focused)
 }
@@ -339,7 +470,11 @@ pub fn board_allowed(ledger: &Ledger, pane_id: Option<&str>) -> anyhow::Result<(
         && let Some(a) = ledger.agent_by_pane(p)?
         && a.role != Role::Chef
     {
-        anyhow::bail!("the board is for the human; {} {} sees its tenant with `kitchen status`", a.role.as_str(), a.name);
+        anyhow::bail!(
+            "the board is for the human; {} {} sees its tenant with `kitchen status`",
+            a.role.as_str(),
+            a.name
+        );
     }
     Ok(())
 }
@@ -348,14 +483,20 @@ pub fn bus_up(state_dir: &Path) -> bool {
     std::fs::read_to_string(state_dir.join("bus.heartbeat"))
         .ok()
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s.trim()).ok())
-        .is_some_and(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds() < crate::bus::HEARTBEAT_MAX_AGE_S)
+        .is_some_and(|t| {
+            (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds()
+                < crate::bus::HEARTBEAT_MAX_AGE_S
+        })
 }
 
 pub fn load_toggles(state_dir: &Path, default_style: char) -> Toggles {
     std::fs::read_to_string(state_dir.join("tui.toml"))
         .ok()
         .and_then(|s| toml::from_str(&s).ok())
-        .unwrap_or(Toggles { style: super::app::Style::from_char(default_style), ..Default::default() })
+        .unwrap_or(Toggles {
+            style: super::app::Style::from_char(default_style),
+            ..Default::default()
+        })
 }
 
 pub fn save_toggles(state_dir: &Path, t: &Toggles) {
@@ -392,9 +533,11 @@ pub enum Done {
     Screen(i64, String),
     Thread(ThreadView),
     /// The clipboard's image saved for a box (`Act::SaveImage`).
-    ImageSaved { key: super::app::DraftKey, path: String },
+    ImageSaved {
+        key: super::app::DraftKey,
+        path: String,
+    },
 }
-
 
 /// The board's environment: config, state dir, and how to open a ledger and a Herdr client
 /// on any thread.
@@ -418,11 +561,15 @@ impl Env {
             api,
             ledger,
             cfg: &self.cfg,
-            pane_id: std::env::var("HERDR_PANE_ID").ok().filter(|s| !s.is_empty()),
+            pane_id: std::env::var("HERDR_PANE_ID")
+                .ok()
+                .filter(|s| !s.is_empty()),
             state_dir: self.state.clone(),
             projects_dir: crate::transcript::default_projects_dir(),
             cwd: self.home.clone(),
-            exe_dir: std::env::current_exe().ok().and_then(|p| p.parent().map(Into::into)),
+            exe_dir: std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(Into::into)),
         }
     }
 }
@@ -443,19 +590,26 @@ fn spawn_refresh(env: std::sync::Arc<Env>, tx: Sender<Model>, poke: Receiver<Pok
         let mut seen = super::seen::Seen::load(&env.state);
         let mut saved = seen.clone();
         // The board as a Herdr agent on its own pane (spec 2026-12-10-kitchen-board-agent).
-        let presence = std::env::var("HERDR_PANE_ID").ok().filter(|s| !s.is_empty()).map(|pane| presence::Presence {
-            pane,
-            resume: std::env::current_exe()
-                .ok()
-                .and_then(|exe| presence::resume_argv(&exe, &std::env::var_os("PATH").unwrap_or_default())),
-        });
+        let presence = std::env::var("HERDR_PANE_ID")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|pane| presence::Presence {
+                pane,
+                resume: std::env::current_exe().ok().and_then(|exe| {
+                    presence::resume_argv(&exe, &std::env::var_os("PATH").unwrap_or_default())
+                }),
+            });
         let mut reported = None;
         loop {
             if api.is_none() {
                 api = Env::api();
             }
-            let (inputs, ok, focused) =
-                load_inputs_seen(&ledger, &env.cfg, api.as_ref().map(|a| a as &dyn HerdrApi), &mut seen);
+            let (inputs, ok, focused) = load_inputs_seen(
+                &ledger,
+                &env.cfg,
+                api.as_ref().map(|a| a as &dyn HerdrApi),
+                &mut seen,
+            );
             if ok {
                 last_ok = Instant::now();
             }
@@ -474,10 +628,22 @@ fn spawn_refresh(env: std::sync::Arc<Env>, tx: Sender<Model>, poke: Receiver<Pok
             }
             if let Ok(Poke::Seen { agent, seq }) = poke.recv_timeout(REFRESH)
                 && let Some(a) = &api
-                && let Some(pane) = inputs.agents.iter().find(|x| x.id == agent).map(|x| &x.pane_id)
+                && let Some(pane) = inputs
+                    .agents
+                    .iter()
+                    .find(|x| x.id == agent)
+                    .map(|x| &x.pane_id)
             {
                 let board = presence.as_ref().map(|p| p.pane.as_str());
-                super::seen::see_on_board(a, &mut seen, pane, seq, board, focused.as_deref(), super::seen::FLICK);
+                super::seen::see_on_board(
+                    a,
+                    &mut seen,
+                    pane,
+                    seq,
+                    board,
+                    focused.as_deref(),
+                    super::seen::FLICK,
+                );
             }
             if seen != saved {
                 seen.save(&env.state);
@@ -501,9 +667,19 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
         for req in rx {
             // Threads come from files and the ledger; a plain agent's from its pane's screen.
             if let Req::Thread(agent) = req {
-                let api = ledger.agent(agent).ok().flatten().filter(|a| a.kind != "claude").and_then(|_| Env::api());
-                if let Ok(t) = read_thread(&ledger, &projects, &mut threads, agent, api.as_ref().map(|a| a as &dyn HerdrApi))
-                    && tx.send(Done::Thread(t)).is_err()
+                let api = ledger
+                    .agent(agent)
+                    .ok()
+                    .flatten()
+                    .filter(|a| a.kind != "claude")
+                    .and_then(|_| Env::api());
+                if let Ok(t) = read_thread(
+                    &ledger,
+                    &projects,
+                    &mut threads,
+                    agent,
+                    api.as_ref().map(|a| a as &dyn HerdrApi),
+                ) && tx.send(Done::Thread(t)).is_err()
                 {
                     return;
                 }
@@ -538,7 +714,10 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
 pub fn run_act(ctx: &Ctx, a: Act) -> Done {
     if let Act::SaveImage(key) = a {
         return match crate::clipboard::save_image(&crate::clipboard::images_dir(&ctx.state_dir)) {
-            Ok(p) => Done::ImageSaved { key, path: p.display().to_string() },
+            Ok(p) => Done::ImageSaved {
+                key,
+                path: p.display().to_string(),
+            },
             Err(e) => Done::Err(format!("{e:#}")),
         };
     }
@@ -575,7 +754,13 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
     // Open once here so a ledger problem is reported before the screen switches.
     let ledger = Ledger::open(&state.join("ledger.sqlite"))?;
     ledger.sync_tenants(&cfg.tenants, &cfg.defaults)?;
-    board_allowed(&ledger, std::env::var("HERDR_PANE_ID").ok().filter(|s| !s.is_empty()).as_deref())?;
+    board_allowed(
+        &ledger,
+        std::env::var("HERDR_PANE_ID")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .as_deref(),
+    )?;
     drop(ledger);
     // Held until the board exits: `ensure` reads a recorded board pane without it as a
     // restored bare shell and opens a new board.
@@ -584,7 +769,11 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
     // must not print over it.
     crate::logline::to_file(state.join("board.log"));
     let toggles = load_toggles(&state, cfg.defaults.card_style);
-    let env = std::sync::Arc::new(Env { home: home.to_path_buf(), cfg, state: state.clone() });
+    let env = std::sync::Arc::new(Env {
+        home: home.to_path_buf(),
+        cfg,
+        state: state.clone(),
+    });
     let (model_tx, model_rx) = channel();
     let (poke_tx, poke_rx) = channel();
     let (req_tx, req_rx) = channel();
@@ -594,9 +783,15 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
 
     let mut terminal = ratatui::init();
     // Mouse reporting is best-effort: a terminal without it still works from the keyboard.
-    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::EnableMouseCapture);
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::event::EnableMouseCapture
+    );
     // A paste arrives as one event, so its newlines never send a box (best-effort too).
-    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::EnableBracketedPaste);
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::event::EnableBracketedPaste
+    );
     let mut app = App::new(toggles.clone());
     let mut saved = toggles;
     let mut saved_drafts = super::drafts::Drafts::load(&state);
@@ -620,9 +815,15 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
             if app.wants_mouse() != captured {
                 captured = !captured;
                 let _ = if captured {
-                    ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::EnableMouseCapture)
+                    ratatui::crossterm::execute!(
+                        std::io::stdout(),
+                        ratatui::crossterm::event::EnableMouseCapture
+                    )
                 } else {
-                    ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture)
+                    ratatui::crossterm::execute!(
+                        std::io::stdout(),
+                        ratatui::crossterm::event::DisableMouseCapture
+                    )
                 };
                 dirty = true;
             }
@@ -644,7 +845,9 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                     Burst::Paste(s) => acts.extend(on_paste(&mut app, &s)),
                 }
                 acts.extend(rest.and_then(|ev| match ev {
-                    Event::Mouse(ev) => on_mouse(&mut app, &model, &hits, ev, std::time::Instant::now()),
+                    Event::Mouse(ev) => {
+                        on_mouse(&mut app, &model, &hits, ev, std::time::Instant::now())
+                    }
                     Event::Paste(s) => on_paste(&mut app, &s),
                     _ => None,
                 }));
@@ -657,7 +860,8 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                 let _ = req_tx.send(Req::Act(a));
             }
             save_changed(&state, &mut saved, &app.toggles);
-            app.drafts_snapshot().save_changed(&state, &mut saved_drafts);
+            app.drafts_snapshot()
+                .save_changed(&state, &mut saved_drafts);
             while let Ok(m) = model_rx.try_recv() {
                 model = m;
                 app.sync(&model);
@@ -666,7 +870,10 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
             // Herdr's sidebar shows the terminal title after the agent name `kitchen`.
             let title = model.rollup.text();
             if title_for.as_ref() != Some(&title) {
-                let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::terminal::SetTitle(&title));
+                let _ = ratatui::crossterm::execute!(
+                    std::io::stdout(),
+                    ratatui::crossterm::terminal::SetTitle(&title)
+                );
                 title_for = Some(title);
             }
             while let Ok(d) = done_rx.try_recv() {
@@ -675,7 +882,11 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                     Done::Ok(s) => app.status = s,
                     Done::Err(e) => app.status = format!("error: {e}"),
                     Done::Failed(a, e) => {
-                        let kept = if app.keep_unsent(&a) { " (the text is kept: a draft, or the stash if the box is open)" } else { "" };
+                        let kept = if app.keep_unsent(&a) {
+                            " (the text is kept: a draft, or the stash if the box is open)"
+                        } else {
+                            ""
+                        };
                         app.status = format!("error: {e}{kept}");
                     }
                     Done::Screen(q, s) => app.screen = Some((q, s)),
@@ -708,7 +919,9 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
             // A screen to show: the pass item's, or the question of the agent in the thread.
             let wanted = match app.toggles.tab {
                 Tab::Pass => app.sel_pass,
-                Tab::Brigade => agent.and_then(|a| model.pass.iter().find(|r| r.agent_id == a)).map(|r| r.qid),
+                Tab::Brigade => agent
+                    .and_then(|a| model.pass.iter().find(|r| r.agent_id == a))
+                    .map(|r| r.qid),
                 _ => None,
             };
             if wanted != screen_for {
@@ -719,8 +932,14 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
             }
         }
     })();
-    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
-    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::event::DisableBracketedPaste
+    );
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::event::DisableMouseCapture
+    );
     ratatui::restore();
     save_toggles(&state, &app.toggles);
     result
@@ -738,8 +957,22 @@ mod tests {
     #[test]
     fn reload_goes_through_the_plugin_action() {
         // Herdr runs the action in a process of its own, so closing the board does not stop it.
-        let id = if cfg!(windows) { "reload-windows" } else { "reload-unix" };
-        assert_eq!(reload_command(), ["plugin", "action", "invoke", id, "--plugin", "herdr-kitchen"]);
+        let id = if cfg!(windows) {
+            "reload-windows"
+        } else {
+            "reload-unix"
+        };
+        assert_eq!(
+            reload_command(),
+            [
+                "plugin",
+                "action",
+                "invoke",
+                id,
+                "--plugin",
+                "herdr-kitchen"
+            ]
+        );
     }
 
     fn ask(k: &Kit, agent: i64) -> i64 {
@@ -761,21 +994,46 @@ mod tests {
         let k = Kit::new();
         k.api.add_workspace("w1", "ws-t");
         let open = |path: &str| {
-            execute(&k.ctx(None), &Act::OpenRun { tenant: "t".into(), path: path.into() }).unwrap();
+            execute(
+                &k.ctx(None),
+                &Act::OpenRun {
+                    tenant: "t".into(),
+                    path: path.into(),
+                },
+            )
+            .unwrap();
             // A run tab is a plain shell: Herdr sees no agent in it.
-            let p = k.api.snapshot().unwrap().panes.last().unwrap().pane_id.clone();
+            let p = k
+                .api
+                .snapshot()
+                .unwrap()
+                .panes
+                .last()
+                .unwrap()
+                .pane_id
+                .clone();
             k.api.set_agent(&p, None);
         };
         open("/r/runs/1");
         open("/r/runs/2");
         // An agent in a tab the human named "run" is left alone.
-        let mine = k.api.tab_create("w1", "run", Path::new("/r"), &Default::default()).unwrap();
+        let mine = k
+            .api
+            .tab_create("w1", "run", Path::new("/r"), &Default::default())
+            .unwrap();
         open("/r/runs/3");
         let snap = k.api.snapshot().unwrap();
         let runs: Vec<_> = snap.tabs.iter().filter(|t| t.label == "run").collect();
         assert_eq!(runs.len(), 2, "{runs:?}");
         assert!(snap.pane(&mine).is_some());
-        assert_eq!(k.api.calls().iter().filter(|c| c.starts_with("close_tab")).count(), 2);
+        assert_eq!(
+            k.api
+                .calls()
+                .iter()
+                .filter(|c| c.starts_with("close_tab"))
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -783,7 +1041,14 @@ mod tests {
         let k = Kit::new();
         let cook = k.agent(Role::Cook, "p1");
         let qid = ask(&k, cook);
-        let out = execute(&k.ctx(None), &Act::Answer { qid, reply: Reply::Option(2) }).unwrap();
+        let out = execute(
+            &k.ctx(None),
+            &Act::Answer {
+                qid,
+                reply: Reply::Option(2),
+            },
+        )
+        .unwrap();
         assert!(out.contains("answered"), "{out}");
         assert!(k.api.calls().contains(&"send_keys p1 2".to_string()));
     }
@@ -798,21 +1063,60 @@ mod tests {
         execute(&c, &Act::Focus(cook)).unwrap();
         assert!(k.api.calls().contains(&"focus_pane p1".to_string()));
         execute(&c, &Act::Open(qid)).unwrap();
-        execute(&c, &Act::Message { agent: cook, text: "hi".into() }).unwrap();
+        execute(
+            &c,
+            &Act::Message {
+                agent: cook,
+                text: "hi".into(),
+            },
+        )
+        .unwrap();
         assert!(k.api.calls().contains(&"agent_prompt p1 hi".to_string()));
         execute(&c, &Act::NudgeRetro(cook)).unwrap();
         execute(&c, &Act::Snooze(qid)).unwrap();
-        assert!(k.ledger.question(qid).unwrap().unwrap().snooze_until.is_some());
+        assert!(
+            k.ledger
+                .question(qid)
+                .unwrap()
+                .unwrap()
+                .snooze_until
+                .is_some()
+        );
         execute(&c, &Act::Delegate(qid)).unwrap();
         assert_eq!(k.ledger.question(qid).unwrap().unwrap().owner, "sous");
-        execute(&c, &Act::Assign { tenant: "t".into(), task: "T-9".into(), note: Some("n".into()) }).unwrap();
+        execute(
+            &c,
+            &Act::Assign {
+                tenant: "t".into(),
+                task: "T-9".into(),
+                note: Some("n".into()),
+            },
+        )
+        .unwrap();
         assert!(k.ledger.has_assignment("t", "T-9", "human").unwrap());
-        execute(&c, &Act::Autonomy { tenant: "t".into(), mode: Autonomy::Auto }).unwrap();
-        assert_eq!(k.ledger.autonomy_override("t").unwrap(), Some(Autonomy::Auto));
+        execute(
+            &c,
+            &Act::Autonomy {
+                tenant: "t".into(),
+                mode: Autonomy::Auto,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            k.ledger.autonomy_override("t").unwrap(),
+            Some(Autonomy::Auto)
+        );
         execute(&c, &Act::Stop(cook)).unwrap();
         assert!(k.ledger.agent(cook).unwrap().unwrap().closed_at.is_some());
-        assert!(execute(&c, &Act::StartSous("t".into())).unwrap().contains("already running"));
-        assert!(execute(&c, &Act::Quit).is_err(), "quit is the UI's business");
+        assert!(
+            execute(&c, &Act::StartSous("t".into()))
+                .unwrap()
+                .contains("already running")
+        );
+        assert!(
+            execute(&c, &Act::Quit).is_err(),
+            "quit is the UI's business"
+        );
     }
 
     #[test]
@@ -828,20 +1132,45 @@ mod tests {
         k.ledger.set_session(cook, "sess-1").unwrap();
         std::fs::create_dir_all(projects.join("W--app")).unwrap();
         let file = projects.join("W--app").join("sess-1.jsonl");
-        let user = |t: &str| serde_json::json!({"type": "user", "message": {"content": t}}).to_string() + "\n";
-        std::fs::write(&file, user("Read brief.md and follow it.") + &user("typed by hand")).unwrap();
-        execute(&k.ctx(Some("ps")), &Act::Message { agent: cook, text: "and the error log".into() }).unwrap();
-        crate::commands::log_prompt(&k.ledger, cook, "sous t", "Read brief.md and follow it.").unwrap();
+        let user = |t: &str| {
+            serde_json::json!({"type": "user", "message": {"content": t}}).to_string() + "\n"
+        };
+        std::fs::write(
+            &file,
+            user("Read brief.md and follow it.") + &user("typed by hand"),
+        )
+        .unwrap();
+        execute(
+            &k.ctx(Some("ps")),
+            &Act::Message {
+                agent: cook,
+                text: "and the error log".into(),
+            },
+        )
+        .unwrap();
+        crate::commands::log_prompt(&k.ledger, cook, "sous t", "Read brief.md and follow it.")
+            .unwrap();
         let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
         assert!(t.found);
         let who: Vec<_> = t.rows.iter().map(|r| r.who.clone().unwrap()).collect();
-        assert_eq!(who, vec!["sous t", "you"], "the brief matched a logged prompt; the rest was typed");
+        assert_eq!(
+            who,
+            vec!["sous t", "you"],
+            "the brief matched a logged prompt; the rest was typed"
+        );
 
-        let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
         std::io::Write::write_all(&mut f, user("and the error log").as_bytes()).unwrap();
         let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
         assert_eq!(t.rows.len(), 3);
-        assert_eq!(t.rows[2].who.as_deref(), Some("sous t"), "sent with kitchen message from the sous");
+        assert_eq!(
+            t.rows[2].who.as_deref(),
+            Some("sous t"),
+            "sent with kitchen message from the sous"
+        );
     }
 
     #[test]
@@ -851,7 +1180,10 @@ mod tests {
         let cook = k.agent(Role::Cook, "p1");
         k.ledger.set_kind(cook, "opencode").unwrap();
         k.ledger.set_session(cook, "ses-9").unwrap();
-        k.api.screens.borrow_mut().insert("p1".into(), "  $ npm test\n    ✓ 41 passed".into());
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), "  $ npm test\n    ✓ 41 passed".into());
         let projects = k.dir.path().join("projects");
         let mut cache = HashMap::new();
         let t = read_thread(&k.ledger, &projects, &mut cache, cook, Some(&k.api)).unwrap();
@@ -864,14 +1196,22 @@ mod tests {
         assert_eq!(t.plain.map(|p| p.screen), Some(String::new()));
         // A Claude agent keeps its transcript thread.
         let sous = k.agent(Role::Sous, "ps");
-        assert!(read_thread(&k.ledger, &projects, &mut cache, sous, Some(&k.api)).unwrap().plain.is_none());
+        assert!(
+            read_thread(&k.ledger, &projects, &mut cache, sous, Some(&k.api))
+                .unwrap()
+                .plain
+                .is_none()
+        );
     }
 
     #[test]
     fn read_screen_reads_the_askers_pane() {
         let k = Kit::new();
         let cook = k.agent(Role::Cook, "p1");
-        k.api.screens.borrow_mut().insert("p1".into(), "› tail of the log".into());
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), "› tail of the log".into());
         let qid = ask(&k, cook);
         assert_eq!(read_screen(&k.ctx(None), qid).unwrap(), "› tail of the log");
     }
@@ -911,7 +1251,10 @@ mod tests {
         assert_eq!(i.tenants[0].active_cooks, 1);
         assert_eq!(i.statuses.get("p1"), Some(&AgentStatus::Working));
         let (i, herdr_ok) = load_inputs(&k.ledger, &k.cfg, None);
-        assert!(!herdr_ok && i.statuses.is_empty() && i.human.len() == 1, "ledger data survives a Herdr outage");
+        assert!(
+            !herdr_ok && i.statuses.is_empty() && i.human.len() == 1,
+            "ledger data survives a Herdr outage"
+        );
     }
 
     #[test]
@@ -922,10 +1265,16 @@ mod tests {
         k.ledger.subtasks_failed("t", "T-1", "exit 1", at).unwrap();
         k.cfg.tenants[0].subtasks_cmd = Some(vec!["s".into()]);
         let (i, _) = load_inputs(&k.ledger, &k.cfg, None);
-        assert!(i.subtasks.contains_key(&("t".to_string(), "T-1".to_string())));
+        assert!(
+            i.subtasks
+                .contains_key(&("t".to_string(), "T-1".to_string()))
+        );
         k.cfg.tenants[0].subtasks_cmd = None;
         let (i, _) = load_inputs(&k.ledger, &k.cfg, None);
-        assert!(i.subtasks.is_empty(), "no subtasks_cmd: the stored list is not shown");
+        assert!(
+            i.subtasks.is_empty(),
+            "no subtasks_cmd: the stored list is not shown"
+        );
     }
 
     #[test]
@@ -933,14 +1282,43 @@ mod tests {
         use crate::inspector::envelope::{CheckResult, Verdict};
         use crate::ledger::{Phase, Purpose};
         let k = Kit::new();
-        k.ledger.sync_jobs("t", &[("server", "check", "every 15m")]).unwrap();
-        let r = CheckResult { check: "disk".into(), verdict: Verdict::Fail, message: "x".into(), accepted: false, keys: None };
-        let old = k.ledger.begin_run("t", "server", Purpose::Script, Phase::Script, None, false).unwrap();
-        k.ledger.record_result(old, "t", "server", &r, 1, Some("escalate"), Some(&["B".to_string()])).unwrap();
-        let new = k.ledger.begin_run("t", "server", Purpose::Script, Phase::Script, None, false).unwrap();
-        k.ledger.record_result(new, "t", "server", &r, 2, None, None).unwrap();
+        k.ledger
+            .sync_jobs("t", &[("server", "check", "every 15m")])
+            .unwrap();
+        let r = CheckResult {
+            check: "disk".into(),
+            verdict: Verdict::Fail,
+            message: "x".into(),
+            accepted: false,
+            keys: None,
+        };
+        let old = k
+            .ledger
+            .begin_run("t", "server", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
+        k.ledger
+            .record_result(
+                old,
+                "t",
+                "server",
+                &r,
+                1,
+                Some("escalate"),
+                Some(&["B".to_string()]),
+            )
+            .unwrap();
+        let new = k
+            .ledger
+            .begin_run("t", "server", Purpose::Script, Phase::Script, None, false)
+            .unwrap();
+        k.ledger
+            .record_result(new, "t", "server", &r, 2, None, None)
+            .unwrap();
         let (i, _) = load_inputs(&k.ledger, &k.cfg, None);
-        assert_eq!(i.insp.new_keys.get(&old), Some(&vec![("disk".to_string(), vec!["B".to_string()])]));
+        assert_eq!(
+            i.insp.new_keys.get(&old),
+            Some(&vec![("disk".to_string(), vec!["B".to_string()])])
+        );
         assert!(!i.insp.new_keys.contains_key(&new));
     }
 
@@ -954,21 +1332,54 @@ mod tests {
         u.workspace = "ws-u".into();
         u.root = k.dir.path().join("repo-u");
         k.cfg.tenants.push(u);
-        for (t, msg) in [("t", "tenant-t-secret disk 91%"), ("u", "tenant-u-secret queue stuck")] {
+        for (t, msg) in [
+            ("t", "tenant-t-secret disk 91%"),
+            ("u", "tenant-u-secret queue stuck"),
+        ] {
             let root = k.cfg.tenant(t).unwrap().root.join(".kitchen");
             std::fs::create_dir_all(&root).unwrap();
-            std::fs::write(root.join("checks.toml"), "[[job]]\nid = \"server\"\ncommand = [\"s\"]\nschedule = \"every 15m\"\n").unwrap();
-            k.ledger.sync_jobs(t, &[("server", "check", "every 15m")]).unwrap();
-            let run = k.ledger.begin_run(t, "server", Purpose::Script, Phase::Script, None, false).unwrap();
-            let r = CheckResult { check: "disk".into(), verdict: Verdict::Fail, message: msg.into(), accepted: false, keys: None };
-            k.ledger.record_result(run, t, "server", &r, 1, Some("notify"), None).unwrap();
+            std::fs::write(
+                root.join("checks.toml"),
+                "[[job]]\nid = \"server\"\ncommand = [\"s\"]\nschedule = \"every 15m\"\n",
+            )
+            .unwrap();
+            k.ledger
+                .sync_jobs(t, &[("server", "check", "every 15m")])
+                .unwrap();
+            let run = k
+                .ledger
+                .begin_run(t, "server", Purpose::Script, Phase::Script, None, false)
+                .unwrap();
+            let r = CheckResult {
+                check: "disk".into(),
+                verdict: Verdict::Fail,
+                message: msg.into(),
+                accepted: false,
+                keys: None,
+            };
+            k.ledger
+                .record_result(run, t, "server", &r, 1, Some("notify"), None)
+                .unwrap();
             k.ledger.finish_run(run, Verdict::Fail, None).unwrap();
-            k.ledger.put_check_state(&CheckState { verdict: Verdict::Fail, streak: 1, ..CheckState::new(t, "server", "disk") }).unwrap();
+            k.ledger
+                .put_check_state(&CheckState {
+                    verdict: Verdict::Fail,
+                    streak: 1,
+                    ..CheckState::new(t, "server", "disk")
+                })
+                .unwrap();
         }
         let (i, _) = load_inputs(&k.ledger, &k.cfg, None);
-        assert_eq!(i.insp.defs.get("t").map(Vec::len), Some(1), "job file parsed");
+        assert_eq!(
+            i.insp.defs.get("t").map(Vec::len),
+            Some(1),
+            "job file parsed"
+        );
         let m = build_model(&i, true, None);
-        let mut app = App::new(Toggles { tab: Tab::Inspector, ..Default::default() });
+        let mut app = App::new(Toggles {
+            tab: Tab::Inspector,
+            ..Default::default()
+        });
         app.sync(&m);
         app.sel_insp_tenant = Some("t".into());
         app.sync(&m);
@@ -979,10 +1390,18 @@ mod tests {
         .unwrap();
         let b = term.backend().buffer().clone();
         let text: String = (0..b.area.height)
-            .map(|y| (0..b.area.width).map(|x| b[(x, y)].symbol().to_string()).collect::<String>() + "\n")
+            .map(|y| {
+                (0..b.area.width)
+                    .map(|x| b[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    + "\n"
+            })
             .collect();
         assert!(text.contains("tenant-t-secret"), "{text}");
-        assert!(!text.contains("tenant-u-secret"), "tenant u's message stays off t's detail: {text}");
+        assert!(
+            !text.contains("tenant-u-secret"),
+            "tenant u's message stays off t's detail: {text}"
+        );
     }
 
     #[test]
@@ -990,7 +1409,9 @@ mod tests {
         let k = Kit::new();
         k.agent(Role::Sous, "ps");
         k.agent(Role::Chef, "pc");
-        let err = board_allowed(&k.ledger, Some("ps")).unwrap_err().to_string();
+        let err = board_allowed(&k.ledger, Some("ps"))
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("the board is for the human"), "{err}");
         board_allowed(&k.ledger, Some("pc")).unwrap();
         board_allowed(&k.ledger, Some("board-pane")).unwrap();
@@ -1032,9 +1453,17 @@ mod tests {
         use super::super::app::Col;
         let dir = tempfile::tempdir().unwrap();
         // A tui.toml written before the columns existed: every column shows.
-        std::fs::write(dir.path().join("tui.toml"), "levels = \"All\"\nview = \"Table\"\n").unwrap();
+        std::fs::write(
+            dir.path().join("tui.toml"),
+            "levels = \"All\"\nview = \"Table\"\n",
+        )
+        .unwrap();
         let t = load_toggles(dir.path(), 'c');
-        assert!([Col::Progress, Col::Ctx, Col::Model, Col::Cost, Col::Tok].iter().all(|&c| t.cols.shows(c)));
+        assert!(
+            [Col::Progress, Col::Ctx, Col::Model, Col::Cost, Col::Tok]
+                .iter()
+                .all(|&c| t.cols.shows(c))
+        );
         let mut t2 = t;
         t2.cols.flip(Col::Tok);
         save_toggles(dir.path(), &t2);
@@ -1048,7 +1477,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut saved = load_toggles(dir.path(), 'b');
         let mut t = saved.clone();
-        assert!(!save_changed(dir.path(), &mut saved, &t), "nothing changed, nothing written");
+        assert!(
+            !save_changed(dir.path(), &mut saved, &t),
+            "nothing changed, nothing written"
+        );
         assert!(!dir.path().join("tui.toml").exists());
         t.insp_tree = true;
         assert!(save_changed(dir.path(), &mut saved, &t));
@@ -1059,12 +1491,19 @@ mod tests {
     #[test]
     fn hidden_groups_survive_save_and_reload() {
         let old: Toggles = toml::from_str("levels = \"All\"\n").unwrap();
-        assert!(old.hidden_groups.is_empty(), "a tui.toml from before groups shows them all");
+        assert!(
+            old.hidden_groups.is_empty(),
+            "a tui.toml from before groups shows them all"
+        );
         let dir = tempfile::tempdir().unwrap();
         let mut saved = load_toggles(dir.path(), 'b');
         let mut t = saved.clone();
         t.hidden_groups = vec!["x".into()];
         assert!(save_changed(dir.path(), &mut saved, &t));
-        assert_eq!(load_toggles(dir.path(), 'b').hidden_groups, vec!["x".to_string()], "kept by name");
+        assert_eq!(
+            load_toggles(dir.path(), 'b').hidden_groups,
+            vec!["x".to_string()],
+            "kept by name"
+        );
     }
 }

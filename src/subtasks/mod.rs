@@ -120,7 +120,8 @@ pub fn parse_output(stdout: &str, truncated: bool, root: &str) -> Result<Parsed,
         if !seen.insert(r.id.clone()) {
             return Err(format!("duplicate id {}", r.id));
         }
-        let state = SubState::parse(&r.state).ok_or_else(|| format!("item {}: unknown state {:?}", r.id, r.state))?;
+        let state = SubState::parse(&r.state)
+            .ok_or_else(|| format!("item {}: unknown state {:?}", r.id, r.state))?;
         items.push(SubtaskItem {
             id: r.id,
             parent: r.parent,
@@ -131,7 +132,10 @@ pub fn parse_output(stdout: &str, truncated: bool, root: &str) -> Result<Parsed,
             url: r.url,
         });
     }
-    let source = raw.source.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "script".into());
+    let source = raw
+        .source
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "script".into());
     Ok(Parsed { source, items })
 }
 
@@ -158,7 +162,11 @@ pub struct FlatRow {
 
 /// Items in display order (state, then tracker order) with their ancestor chains.
 pub fn flatten(root: &str, items: &[SubtaskItem]) -> Vec<FlatRow> {
-    let by_id: HashMap<&str, usize> = items.iter().enumerate().map(|(i, it)| (it.id.as_str(), i)).collect();
+    let by_id: HashMap<&str, usize> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (it.id.as_str(), i))
+        .collect();
     let mut rows: Vec<FlatRow> = items
         .iter()
         .enumerate()
@@ -182,7 +190,10 @@ pub fn flatten(root: &str, items: &[SubtaskItem]) -> Vec<FlatRow> {
 
 /// (done, total), parents counted like any item.
 pub fn progress(items: &[SubtaskItem]) -> (usize, usize) {
-    (items.iter().filter(|i| i.state == SubState::Done).count(), items.len())
+    (
+        items.iter().filter(|i| i.state == SubState::Done).count(),
+        items.len(),
+    )
 }
 
 /// An absolute http(s) URL with a host: the only kind a row click opens.
@@ -252,25 +263,40 @@ pub(crate) mod tests {
         assert_eq!(p.items.len(), 2);
         assert_eq!(p.items[1].parent, "HRB-707");
         assert_eq!(p.items[1].spent_min, Some(125));
-        assert_eq!(p.items[0].url.as_deref(), Some("https://yt.example/issue/HRB-707"));
+        assert_eq!(
+            p.items[0].url.as_deref(),
+            Some("https://yt.example/issue/HRB-707")
+        );
         assert_eq!(p.items[0].closed.as_deref(), Some("2026-11-19"));
     }
 
     #[test]
     fn source_defaults_to_script() {
-        let p = parse_output(r#"{"items":[{"id":"A-1","parent":"R","title":"t","state":"open"}]}"#, false, "R").unwrap();
+        let p = parse_output(
+            r#"{"items":[{"id":"A-1","parent":"R","title":"t","state":"open"}]}"#,
+            false,
+            "R",
+        )
+        .unwrap();
         assert_eq!(p.source, "script");
     }
 
     #[test]
     fn empty_items_is_ok() {
-        assert_eq!(parse_output(r#"{"items":[]}"#, false, "R").unwrap().items, vec![]);
+        assert_eq!(
+            parse_output(r#"{"items":[]}"#, false, "R").unwrap().items,
+            vec![]
+        );
     }
 
     #[test]
     fn empty_stdout_is_an_error() {
         for s in ["", "  \n"] {
-            assert!(parse_output(s, false, "R").unwrap_err().contains("empty output"));
+            assert!(
+                parse_output(s, false, "R")
+                    .unwrap_err()
+                    .contains("empty output")
+            );
         }
     }
 
@@ -281,27 +307,49 @@ pub(crate) mod tests {
 
     #[test]
     fn truncated_is_an_error() {
-        assert!(parse_output(r#"{"items":[]}"#, true, "R").unwrap_err().contains("over 1 MB"));
+        assert!(
+            parse_output(r#"{"items":[]}"#, true, "R")
+                .unwrap_err()
+                .contains("over 1 MB")
+        );
     }
 
     #[test]
     fn unknown_state_names_the_item() {
         let out = r#"{"items":[{"id":"HRB-9","parent":"R","title":"t","state":"wip"}]}"#;
-        assert_eq!(parse_output(out, false, "R").unwrap_err(), r#"item HRB-9: unknown state "wip""#);
+        assert_eq!(
+            parse_output(out, false, "R").unwrap_err(),
+            r#"item HRB-9: unknown state "wip""#
+        );
     }
 
     #[test]
     fn duplicate_id_and_root_item_are_rejected() {
         let dup = r#"{"items":[{"id":"HRB-1","parent":"R","title":"a","state":"open"},
                                {"id":"HRB-1","parent":"R","title":"b","state":"open"}]}"#;
-        assert!(parse_output(dup, false, "R").unwrap_err().contains("duplicate id HRB-1"));
+        assert!(
+            parse_output(dup, false, "R")
+                .unwrap_err()
+                .contains("duplicate id HRB-1")
+        );
         let root = r#"{"items":[{"id":"HRB-705","parent":"X","title":"a","state":"open"}]}"#;
-        assert!(parse_output(root, false, "HRB-705").unwrap_err().contains("root task"));
+        assert!(
+            parse_output(root, false, "HRB-705")
+                .unwrap_err()
+                .contains("root task")
+        );
     }
 
     #[test]
     fn missing_field_is_rejected() {
-        assert!(parse_output(r#"{"items":[{"id":"A","parent":"R","state":"open"}]}"#, false, "R").is_err());
+        assert!(
+            parse_output(
+                r#"{"items":[{"id":"A","parent":"R","state":"open"}]}"#,
+                false,
+                "R"
+            )
+            .is_err()
+        );
         assert!(parse_output(r#"not json"#, false, "R").is_err());
     }
 
@@ -313,9 +361,16 @@ pub(crate) mod tests {
         let ids: Vec<&str> = rows.iter().map(|r| items[r.idx].id.as_str()).collect();
         assert_eq!(&ids[..3], &["HRB-710", "HRB-734", "HRB-737"]);
         assert_eq!(rows[1].path, vec!["HRB-710".to_string()]);
-        assert_eq!(rows[2].path, vec!["HRB-711".to_string(), "HRB-735".to_string()]);
+        assert_eq!(
+            rows[2].path,
+            vec!["HRB-711".to_string(), "HRB-735".to_string()]
+        );
         assert_eq!(items[rows[11].idx].state, SubState::Done);
-        assert_eq!(rows[0].path, Vec::<String>::new(), "a first-level child has no prefix");
+        assert_eq!(
+            rows[0].path,
+            Vec::<String>::new(),
+            "a first-level child has no prefix"
+        );
     }
 
     #[test]
@@ -326,11 +381,18 @@ pub(crate) mod tests {
 
     #[test]
     fn cycle_and_deep_chain_stay_bounded() {
-        let cyc = vec![item("A", "B", SubState::Open), item("B", "A", SubState::Open)];
+        let cyc = vec![
+            item("A", "B", SubState::Open),
+            item("B", "A", SubState::Open),
+        ];
         assert_eq!(flatten("R", &cyc).len(), 2);
         let mut deep = vec![item("D0", "R", SubState::Open)];
         for i in 1..1000 {
-            deep.push(item(&format!("D{i}"), &format!("D{}", i - 1), SubState::Open));
+            deep.push(item(
+                &format!("D{i}"),
+                &format!("D{}", i - 1),
+                SubState::Open,
+            ));
         }
         let t = std::time::Instant::now();
         let rows = flatten("R", &deep);
@@ -344,7 +406,15 @@ pub(crate) mod tests {
         for ok in ["https://yt.x/issue/1", "http://a.b", "HTTPS://A.B/x?y#z"] {
             assert!(is_web_url(ok), "{ok}");
         }
-        for bad in ["file:///c", "javascript:alert(1)", "/rel", "https://", "https:// x", "https:///p", "ftp://a.b"] {
+        for bad in [
+            "file:///c",
+            "javascript:alert(1)",
+            "/rel",
+            "https://",
+            "https:// x",
+            "https:///p",
+            "ftp://a.b",
+        ] {
             assert!(!is_web_url(bad), "{bad}");
         }
     }
@@ -352,10 +422,19 @@ pub(crate) mod tests {
     #[test]
     fn run_errors() {
         assert_eq!(run_error(&Exit::Code(0), Some("noise")), None);
-        assert_eq!(run_error(&Exit::Code(1), Some("401 Unauthorized")).as_deref(), Some("exit 1: 401 Unauthorized"));
+        assert_eq!(
+            run_error(&Exit::Code(1), Some("401 Unauthorized")).as_deref(),
+            Some("exit 1: 401 Unauthorized")
+        );
         assert_eq!(run_error(&Exit::Code(2), None).as_deref(), Some("exit 2"));
-        assert_eq!(run_error(&Exit::Timeout, None).as_deref(), Some("timed out after 60s"));
-        assert_eq!(run_error(&Exit::Failed("starting bash: not found".into()), None).as_deref(), Some("starting bash: not found"));
+        assert_eq!(
+            run_error(&Exit::Timeout, None).as_deref(),
+            Some("timed out after 60s")
+        );
+        assert_eq!(
+            run_error(&Exit::Failed("starting bash: not found".into()), None).as_deref(),
+            Some("starting bash: not found")
+        );
     }
 
     #[test]

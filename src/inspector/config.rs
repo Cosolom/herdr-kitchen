@@ -85,7 +85,9 @@ pub fn parse_duration(s: &str) -> anyhow::Result<Duration> {
     let s = s.trim();
     let split = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let (num, unit) = s.split_at(split);
-    let n: u64 = num.parse().map_err(|_| anyhow::anyhow!("duration {s:?}: expected <n>s|m|h|d"))?;
+    let n: u64 = num
+        .parse()
+        .map_err(|_| anyhow::anyhow!("duration {s:?}: expected <n>s|m|h|d"))?;
     let mult = match unit {
         "s" => 1,
         "m" => 60,
@@ -150,18 +152,29 @@ fn ladder(raw: &BTreeMap<String, Reaction>) -> anyhow::Result<BTreeMap<u32, Reac
 pub fn valid_id(id: &str) -> bool {
     let mut chars = id.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+        && chars
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
 }
 
 /// Read `[defaults]` (`timeout`, `ladder`) and every `[[job]]`; other top-level keys are ignored.
 pub fn parse_jobs(text: &str) -> anyhow::Result<Vec<Job>> {
     use anyhow::Context;
     let file: RawFile = toml::from_str(text)?;
-    let timeout = file.defaults.timeout.as_deref().map(parse_duration).transpose()?.unwrap_or(Duration::from_secs(300));
+    let timeout = file
+        .defaults
+        .timeout
+        .as_deref()
+        .map(parse_duration)
+        .transpose()?
+        .unwrap_or(Duration::from_secs(300));
     let default_ladder = match &file.defaults.ladder {
         Some(l) => ladder(l)?,
         // The first FAIL goes to the sous (a tenant without one gets a notification instead).
-        None => BTreeMap::from([(1, Reaction::Sous), (2, Reaction::Escalate), (3, Reaction::PageMe)]),
+        None => BTreeMap::from([
+            (1, Reaction::Sous),
+            (2, Reaction::Escalate),
+            (3, Reaction::PageMe),
+        ]),
     };
     let mut out: Vec<Job> = Vec::new();
     for r in file.job {
@@ -192,7 +205,12 @@ pub fn parse_jobs(text: &str) -> anyhow::Result<Vec<Job>> {
                 id: r.id,
                 command: r.command,
                 schedule: Schedule::parse(&r.schedule)?,
-                timeout: r.timeout.as_deref().map(parse_duration).transpose()?.unwrap_or(timeout),
+                timeout: r
+                    .timeout
+                    .as_deref()
+                    .map(parse_duration)
+                    .transpose()?
+                    .unwrap_or(timeout),
                 severity: r.severity,
                 ladder,
                 page_after: r.page_after.as_deref().map(parse_duration).transpose()?,
@@ -220,8 +238,14 @@ pub fn parse_jobs(text: &str) -> anyhow::Result<Vec<Job>> {
 /// The chef's jobs in the home `kitchen.toml`: prompts only, no `command` or `runbook`.
 pub fn parse_home_jobs(text: &str) -> anyhow::Result<Vec<Job>> {
     let jobs = parse_jobs(text)?;
-    if let Some(j) = jobs.iter().find(|j| j.command.is_some() || j.runbook.is_some()) {
-        anyhow::bail!("job {:?}: chef jobs in kitchen.toml are prompts; `command` and `runbook` are not allowed", j.id);
+    if let Some(j) = jobs
+        .iter()
+        .find(|j| j.command.is_some() || j.runbook.is_some())
+    {
+        anyhow::bail!(
+            "job {:?}: chef jobs in kitchen.toml are prompts; `command` and `runbook` are not allowed",
+            j.id
+        );
     }
     Ok(jobs)
 }
@@ -251,16 +275,23 @@ mod tests {
 
     #[test]
     fn job_steps_parse() {
-        let j = parse_jobs("[[job]]\nid = \"s\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\nsteps = \"bugfix\"\n").unwrap();
+        let j = parse_jobs(
+            "[[job]]\nid = \"s\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\nsteps = \"bugfix\"\n",
+        )
+        .unwrap();
         assert_eq!(j[0].steps.as_deref(), Some("bugfix"));
-        let j = parse_jobs("[[job]]\nid = \"s\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\n").unwrap();
+        let j = parse_jobs("[[job]]\nid = \"s\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\n")
+            .unwrap();
         assert_eq!(j[0].steps, None);
     }
 
     #[test]
     fn sous_is_a_ladder_word() {
         let j = parse_jobs("[[job]]\nid = \"s\"\ncommand = [\"x\"]\nschedule = \"every 1h\"\nladder = { 1 = \"sous\", 2 = \"escalate\" }\n").unwrap();
-        assert_eq!(j[0].ladder, BTreeMap::from([(1, Reaction::Sous), (2, Reaction::Escalate)]));
+        assert_eq!(
+            j[0].ladder,
+            BTreeMap::from([(1, Reaction::Sous), (2, Reaction::Escalate)])
+        );
     }
 
     #[test]
@@ -289,37 +320,63 @@ mod tests {
             "#,
         )
         .unwrap();
-        assert_eq!(jobs.iter().map(|j| j.kind()).collect::<Vec<_>>(), [Kind::Check, Kind::Checkup, Kind::Routine]);
+        assert_eq!(
+            jobs.iter().map(|j| j.kind()).collect::<Vec<_>>(),
+            [Kind::Check, Kind::Checkup, Kind::Routine]
+        );
         assert_eq!(jobs[0].timeout, Duration::from_secs(120));
         assert_eq!(jobs[0].ladder[&3], Reaction::PageMe); // a job ladder replaces the defaults
         assert_eq!(jobs[1].ladder[&2], Reaction::CreateTask); // defaults.ladder
-        assert!(jobs[1].prod && jobs[1].wake == Wake::OnFail && jobs[1].catch_up && jobs[1].enabled);
+        assert!(
+            jobs[1].prod && jobs[1].wake == Wake::OnFail && jobs[1].catch_up && jobs[1].enabled
+        );
         assert!(!jobs[0].prod);
         assert_eq!(jobs[1].accept["awin.activity"], Verdict::Unknown);
     }
 
     #[test]
     fn builtin_defaults_without_defaults_table() {
-        let jobs = parse_jobs("[[job]]\nid = \"a\"\nprompt = \"p\"\nschedule = \"every 1h\"\n").unwrap();
+        let jobs =
+            parse_jobs("[[job]]\nid = \"a\"\nprompt = \"p\"\nschedule = \"every 1h\"\n").unwrap();
         assert_eq!(jobs[0].timeout, Duration::from_secs(300));
         // The first FAIL goes to the sous, not only to the log (2026-12-06).
-        assert_eq!(jobs[0].ladder, BTreeMap::from([(1, Reaction::Sous), (2, Reaction::Escalate), (3, Reaction::PageMe)]));
+        assert_eq!(
+            jobs[0].ladder,
+            BTreeMap::from([
+                (1, Reaction::Sous),
+                (2, Reaction::Escalate),
+                (3, Reaction::PageMe)
+            ])
+        );
     }
 
     #[test]
     fn invalid_jobs_are_refused() {
         let job = |extra: &str| format!("[[job]]\nid = \"a\"\nschedule = \"every 1h\"\n{extra}\n");
-        let id = |id: &str| format!("[[job]]\nid = \"{id}\"\nschedule = \"every 1h\"\nprompt = \"p\"\n");
+        let id =
+            |id: &str| format!("[[job]]\nid = \"{id}\"\nschedule = \"every 1h\"\nprompt = \"p\"\n");
         let cases = [
-            (format!("{}{}", job("prompt = \"p\""), job("prompt = \"q\"")), "defined twice"),
+            (
+                format!("{}{}", job("prompt = \"p\""), job("prompt = \"q\"")),
+                "defined twice",
+            ),
             (job(""), "a command, a skill or a prompt"),
             (job("prompt = \"p\"\nprod = \"write\""), "only \"read\""),
             (id(".."), "bad id"),
             (id(".x"), "bad id"),
             (id("A"), "bad id"),
-            (job("prompt = \"p\"\nladder = { 0 = \"notify\" }"), "steps are numbers"),
-            (job("prompt = \"p\"\nladder = { x = \"notify\" }"), "steps are numbers"),
-            (job("command = [\"x\"]\nladder = { 1 = \"run_runbook\" }"), "no `runbook`"),
+            (
+                job("prompt = \"p\"\nladder = { 0 = \"notify\" }"),
+                "steps are numbers",
+            ),
+            (
+                job("prompt = \"p\"\nladder = { x = \"notify\" }"),
+                "steps are numbers",
+            ),
+            (
+                job("command = [\"x\"]\nladder = { 1 = \"run_runbook\" }"),
+                "no `runbook`",
+            ),
             (job("command = []"), "command is empty"),
             (job("prompt = \"p\"\nschedul = \"typo\""), "schedul"),
         ];
@@ -341,19 +398,30 @@ mod tests {
     fn example_checks_file_parses() {
         let jobs = parse_jobs(include_str!("../../docs/examples/checks.toml")).unwrap();
         let kinds: Vec<Kind> = jobs.iter().map(Job::kind).collect();
-        assert!(kinds.contains(&Kind::Check) && kinds.contains(&Kind::Checkup) && kinds.contains(&Kind::Routine), "{kinds:?}");
+        assert!(
+            kinds.contains(&Kind::Check)
+                && kinds.contains(&Kind::Checkup)
+                && kinds.contains(&Kind::Routine),
+            "{kinds:?}"
+        );
         let checkup = jobs.iter().find(|j| j.id == "daily-checkup").unwrap();
         assert!(checkup.prod);
         assert_eq!(checkup.accept["awin.activity"], Verdict::Unknown);
         let cmd = checkup.command.as_ref().unwrap().join(" ");
-        assert!(cmd.contains("CHECKUP_HOME=\"$KITCHEN_OUT\"") && cmd.contains("CHECKUP_NO_PROD=1"), "{cmd}");
+        assert!(
+            cmd.contains("CHECKUP_HOME=\"$KITCHEN_OUT\"") && cmd.contains("CHECKUP_NO_PROD=1"),
+            "{cmd}"
+        );
     }
 
     #[test]
     fn jobs_path_defaults_and_relative_checks() {
         let mut t: crate::config::Tenant =
             toml::from_str("id = \"t\"\nworkspace = \"w\"\nroot = \"/r\"").unwrap();
-        assert_eq!(jobs_path(&t), PathBuf::from("/r").join(".kitchen").join("checks.toml"));
+        assert_eq!(
+            jobs_path(&t),
+            PathBuf::from("/r").join(".kitchen").join("checks.toml")
+        );
         t.checks = Some("ops/checks.toml".into());
         assert_eq!(jobs_path(&t), PathBuf::from("/r").join("ops/checks.toml"));
     }

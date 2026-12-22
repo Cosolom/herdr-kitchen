@@ -32,7 +32,10 @@ pub struct Drafts {
 
 impl Drafts {
     pub fn load(state_dir: &Path) -> Self {
-        std::fs::read_to_string(state_dir.join(FILE)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(state_dir.join(FILE))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, state_dir: &Path) {
@@ -63,30 +66,60 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new(Toggles::default());
         // A message parked with Esc, a chef text stashed with Ctrl+S, an answer still open.
-        app.open(Input::Message { agent: 8, text: Editor::with_text(true, "half a\nthought") });
+        app.open(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "half a\nthought"),
+        });
         app.park();
         app.open(Input::Chef(Editor::with_text(true, "later")));
         app.stash_flip();
         app.park();
-        app.open(Input::Answer { qid: 3, text: Editor::with_text(false, "typing") });
+        app.open(Input::Answer {
+            qid: 3,
+            text: Editor::with_text(false, "typing"),
+        });
         let mut saved = Drafts::load(dir.path());
         assert!(app.drafts_snapshot().save_changed(dir.path(), &mut saved));
-        assert!(!app.drafts_snapshot().save_changed(dir.path(), &mut saved), "nothing changed, nothing written");
+        assert!(
+            !app.drafts_snapshot().save_changed(dir.path(), &mut saved),
+            "nothing changed, nothing written"
+        );
 
         // A new board reads them back: the open box's text as its draft.
         let mut back = App::new(Toggles::default());
         back.restore_drafts(Drafts::load(dir.path()));
-        assert_eq!(back.draft(&DraftKey::Message(8)).map(Editor::text).as_deref(), Some("half a\nthought"));
-        assert_eq!(back.stash(&DraftKey::Chef).map(Editor::text).as_deref(), Some("later"));
-        assert_eq!(back.draft(&DraftKey::Answer(3)).map(Editor::text).as_deref(), Some("typing"));
+        assert_eq!(
+            back.draft(&DraftKey::Message(8))
+                .map(Editor::text)
+                .as_deref(),
+            Some("half a\nthought")
+        );
+        assert_eq!(
+            back.stash(&DraftKey::Chef).map(Editor::text).as_deref(),
+            Some("later")
+        );
+        assert_eq!(
+            back.draft(&DraftKey::Answer(3))
+                .map(Editor::text)
+                .as_deref(),
+            Some("typing")
+        );
         assert_eq!(back.drafts_snapshot(), app.drafts_snapshot());
 
         // Sent: the draft is gone from the file too.
-        back.open(Input::Message { agent: 8, text: Editor::new(true) });
+        back.open(Input::Message {
+            agent: 8,
+            text: Editor::new(true),
+        });
         back.open(Input::None);
         let mut saved2 = Drafts::load(dir.path());
         assert!(back.drafts_snapshot().save_changed(dir.path(), &mut saved2));
-        assert!(Drafts::load(dir.path()).kept.iter().all(|k| k.key != DraftKey::Message(8)));
+        assert!(
+            Drafts::load(dir.path())
+                .kept
+                .iter()
+                .all(|k| k.key != DraftKey::Message(8))
+        );
     }
 
     #[test]

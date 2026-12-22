@@ -467,7 +467,12 @@ fn env() -> anyhow::Result<Env> {
     let ledger = Ledger::open(&state.join("ledger.sqlite"))?;
     ledger.sync_tenants(&cfg.tenants, &cfg.defaults)?;
     let api = HerdrClient::from_env()?;
-    Ok(Env { cfg, state, ledger, api })
+    Ok(Env {
+        cfg,
+        state,
+        ledger,
+        api,
+    })
 }
 
 fn ctx(e: &Env) -> anyhow::Result<Ctx<'_>> {
@@ -475,11 +480,15 @@ fn ctx(e: &Env) -> anyhow::Result<Ctx<'_>> {
         api: &e.api,
         ledger: &e.ledger,
         cfg: &e.cfg,
-        pane_id: std::env::var("HERDR_PANE_ID").ok().filter(|s| !s.is_empty()),
+        pane_id: std::env::var("HERDR_PANE_ID")
+            .ok()
+            .filter(|s| !s.is_empty()),
         state_dir: e.state.clone(),
         projects_dir: kitchen::transcript::default_projects_dir(),
         cwd: std::env::current_dir()?,
-        exe_dir: std::env::current_exe().ok().and_then(|p| p.parent().map(Into::into)),
+        exe_dir: std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Into::into)),
     })
 }
 
@@ -494,32 +503,50 @@ fn bus() -> anyhow::Result<String> {
         });
     }
     let stop = std::sync::atomic::AtomicBool::new(false);
-    let opts = kitchen::bus::BusOpts { home: Some(e.cfg.home.clone()), ..Default::default() };
+    let opts = kitchen::bus::BusOpts {
+        home: Some(e.cfg.home.clone()),
+        ..Default::default()
+    };
     let stats = kitchen::bus::run(&e.api, &e.ledger, &e.state.join("bus.lock"), &stop, &opts)?;
-    Ok(format!("bus stopped ({} reconnect waits)", stats.backoff_sleeps))
+    Ok(format!(
+        "bus stopped ({} reconnect waits)",
+        stats.backoff_sleeps
+    ))
 }
 
 /// Claude Code hook entry. It must never slow down or fail the cook: no config sync, no
 /// Herdr client, a short ledger lock wait, errors only to `<state>/hooks.log`.
 fn hook_subagent() {
     use std::io::{Read, Write};
-    let Ok(home) = config::resolve_home() else { return };
+    let Ok(home) = config::resolve_home() else {
+        return;
+    };
     let state = config::state_dir(&home);
     let res = (|| -> anyhow::Result<()> {
         let mut input = String::new();
         std::io::stdin().read_to_string(&mut input)?;
         let payload: serde_json::Value = serde_json::from_str(&input)?;
-        let ledger =
-            Ledger::open_with_timeout(&state.join("ledger.sqlite"), std::time::Duration::from_millis(500))?;
-        let pane = std::env::var("HERDR_PANE_ID").ok().filter(|s| !s.is_empty());
+        let ledger = Ledger::open_with_timeout(
+            &state.join("ledger.sqlite"),
+            std::time::Duration::from_millis(500),
+        )?;
+        let pane = std::env::var("HERDR_PANE_ID")
+            .ok()
+            .filter(|s| !s.is_empty());
         commands::hooks::subagent(&ledger, pane.as_deref(), &payload)
     })();
     let _ = std::fs::create_dir_all(&state);
     if let Err(e) = res
-        && let Ok(mut f) =
-            std::fs::OpenOptions::new().create(true).append(true).open(state.join("hooks.log"))
+        && let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(state.join("hooks.log"))
     {
-        let _ = writeln!(f, "{} subagent hook: {e:#}", chrono::Local::now().format("%F %T"));
+        let _ = writeln!(
+            f,
+            "{} subagent hook: {e:#}",
+            chrono::Local::now().format("%F %T")
+        );
     }
 }
 
@@ -532,11 +559,18 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         return bus();
     }
     if let Cmd::StateDir = cmd {
-        return Ok(config::state_dir(&config::resolve_home()?).display().to_string());
+        return Ok(config::state_dir(&config::resolve_home()?)
+            .display()
+            .to_string());
     }
     if let Cmd::BusLock = cmd {
         let lock = config::state_dir(&config::resolve_home()?).join("bus.lock");
-        return Ok(if kitchen::bus::lock_held(&lock)? { "held" } else { "free" }.into());
+        return Ok(if kitchen::bus::lock_held(&lock)? {
+            "held"
+        } else {
+            "free"
+        }
+        .into());
     }
     if let Cmd::Hook { .. } = cmd {
         hook_subagent();
@@ -550,8 +584,17 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
     let c = ctx(&e)?;
     match cmd {
         Cmd::Bus => unreachable!(),
-        Cmd::Register { role, tenant } => commands::register::register(&c, &role, tenant.as_deref()),
-        Cmd::Assign { tenant, task, note, session, short, r#ref } => commands::assign::assign_typed(
+        Cmd::Register { role, tenant } => {
+            commands::register::register(&c, &role, tenant.as_deref())
+        }
+        Cmd::Assign {
+            tenant,
+            task,
+            note,
+            session,
+            short,
+            r#ref,
+        } => commands::assign::assign_typed(
             &c,
             &commands::assign::AssignArgs {
                 tenant: tenant.as_deref(),
@@ -567,41 +610,83 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         Cmd::Rename { r#ref, short, cook } => {
             commands::rename::rename(&c, r#ref.as_deref(), &short, cook.as_deref())
         }
-        Cmd::Ask { text, options, multi, why, withdraw } => match withdraw {
+        Cmd::Ask {
+            text,
+            options,
+            multi,
+            why,
+            withdraw,
+        } => match withdraw {
             Some(id) => commands::ask::withdraw(&c, id),
-            None => commands::ask::ask(&c, text.as_deref().unwrap_or_default(), &options, multi, why.as_deref()),
+            None => commands::ask::ask(
+                &c,
+                text.as_deref().unwrap_or_default(),
+                &options,
+                multi,
+                why.as_deref(),
+            ),
         },
-        Cmd::Propose { task, title, why, session, short, r#ref } => {
-            commands::propose::propose_with(&c, &commands::propose::Proposal { task, title, why, session, short, r#ref })
-        }
+        Cmd::Propose {
+            task,
+            title,
+            why,
+            session,
+            short,
+            r#ref,
+        } => commands::propose::propose_with(
+            &c,
+            &commands::propose::Proposal {
+                task,
+                title,
+                why,
+                session,
+                short,
+                r#ref,
+            },
+        ),
         Cmd::Autonomy { tenant, mode } => commands::autonomy::set(&c, &tenant, mode.parse()?),
         Cmd::StartChef => commands::setup::start_chef(&c),
-        Cmd::Spawn { tenant, task, title, r#ref, short, steps, prompt_file, worktree, model, allow_commis, force, resume, to } => {
-            commands::spawn::spawn(
-                &c,
-                &commands::spawn::SpawnArgs {
-                    tenant,
-                    task,
-                    title,
-                    r#ref,
-                    short: short.unwrap_or_default(),
-                    steps,
-                    prompt_file,
-                    worktree,
-                    model,
-                    allow_commis,
-                    force,
-                    resume,
-                    to,
-                },
-            )
-        }
+        Cmd::Spawn {
+            tenant,
+            task,
+            title,
+            r#ref,
+            short,
+            steps,
+            prompt_file,
+            worktree,
+            model,
+            allow_commis,
+            force,
+            resume,
+            to,
+        } => commands::spawn::spawn(
+            &c,
+            &commands::spawn::SpawnArgs {
+                tenant,
+                task,
+                title,
+                r#ref,
+                short: short.unwrap_or_default(),
+                steps,
+                prompt_file,
+                worktree,
+                model,
+                allow_commis,
+                force,
+                resume,
+                to,
+            },
+        ),
         Cmd::Answer { qid, option, text } => {
             let reply = match (option.as_slice(), text) {
                 ([n], None) => Reply::Option(*n),
                 ([], Some(t)) => Reply::Text(t),
                 ([], None) => anyhow::bail!("pass --option N or --text \"...\""),
-                (_, text) => Reply::Many { options: option, text },
+                (_, text) => Reply::Many {
+                    options: option,
+                    text,
+                },
             };
             commands::answer::answer(&c, qid, reply)
         }
@@ -616,27 +701,69 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         Cmd::InstallHooks { tenant } => commands::setup::install_hooks(&c, &tenant),
         Cmd::Plan { cmd } => match cmd {
             PlanCmd::Submit { file } => commands::plan::submit(&c, &file),
-            PlanCmd::Approve { qid, items } => commands::plan::decide(&c, qid, Decision::Approve(items)),
-            PlanCmd::Reject { qid, comment } => commands::plan::decide(&c, qid, Decision::Reject(comment)),
-            PlanCmd::Return { qid, comment } => commands::plan::decide(&c, qid, Decision::Return(comment)),
+            PlanCmd::Approve { qid, items } => {
+                commands::plan::decide(&c, qid, Decision::Approve(items))
+            }
+            PlanCmd::Reject { qid, comment } => {
+                commands::plan::decide(&c, qid, Decision::Reject(comment))
+            }
+            PlanCmd::Return { qid, comment } => {
+                commands::plan::decide(&c, qid, Decision::Return(comment))
+            }
             PlanCmd::Deliver { qid } => commands::plan::deliver(&c, qid),
         },
         Cmd::Wt { cmd } => match cmd {
-            WtCmd::Add { repo, suffix, base } => commands::wt::add(&c, &repo, suffix.as_deref(), base.as_deref()),
-            WtCmd::List { tenant, fetch } => commands::wt::list(&c, tenant.as_deref(), fetch, &kitchen::worktrees::scan::RealGh),
-            WtCmd::Gc { tenant, apply } => commands::wt::gc(&c, tenant.as_deref(), apply, &kitchen::worktrees::scan::RealGh),
-            WtCmd::Rm { path, branch } => commands::wt::rm(&c, &path, branch, &kitchen::worktrees::scan::RealGh),
+            WtCmd::Add { repo, suffix, base } => {
+                commands::wt::add(&c, &repo, suffix.as_deref(), base.as_deref())
+            }
+            WtCmd::List { tenant, fetch } => commands::wt::list(
+                &c,
+                tenant.as_deref(),
+                fetch,
+                &kitchen::worktrees::scan::RealGh,
+            ),
+            WtCmd::Gc { tenant, apply } => commands::wt::gc(
+                &c,
+                tenant.as_deref(),
+                apply,
+                &kitchen::worktrees::scan::RealGh,
+            ),
+            WtCmd::Rm { path, branch } => {
+                commands::wt::rm(&c, &path, branch, &kitchen::worktrees::scan::RealGh)
+            }
         },
         Cmd::Jobs { cmd } => match cmd {
             JobsCmd::List { tenant } => commands::jobs::list(&c, tenant.as_deref()),
             JobsCmd::Run { target } => commands::jobs::run(&c, &target),
             JobsCmd::Verify { target } => commands::jobs::verify(&c, &target),
-            JobsCmd::Pause { target, all } => commands::jobs::pause(&c, if all { "*" } else { target.as_deref().unwrap_or_default() }, true),
-            JobsCmd::Resume { target, all } => commands::jobs::pause(&c, if all { "*" } else { target.as_deref().unwrap_or_default() }, false),
+            JobsCmd::Pause { target, all } => commands::jobs::pause(
+                &c,
+                if all {
+                    "*"
+                } else {
+                    target.as_deref().unwrap_or_default()
+                },
+                true,
+            ),
+            JobsCmd::Resume { target, all } => commands::jobs::pause(
+                &c,
+                if all {
+                    "*"
+                } else {
+                    target.as_deref().unwrap_or_default()
+                },
+                false,
+            ),
             JobsCmd::Ack { target } => commands::jobs::ack(&c, &target),
             JobsCmd::Hand { target } => commands::jobs::hand(&c, &target),
-            JobsCmd::Triage { target, decision, why } => commands::jobs::triage(&c, &target, &decision, &why),
-            JobsCmd::Report { target, note, fix } => commands::jobs::report(&c, &target, &note, fix.as_deref()),
+            JobsCmd::Triage {
+                target,
+                decision,
+                why,
+            } => commands::jobs::triage(&c, &target, &decision, &why),
+            JobsCmd::Report { target, note, fix } => {
+                commands::jobs::report(&c, &target, &note, fix.as_deref())
+            }
             JobsCmd::Validate { tenant } => commands::jobs::validate(&c, &tenant),
             JobsCmd::Deliver { run } => commands::jobs::deliver(&c, run),
         },
@@ -656,14 +783,22 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         Cmd::Done { status } => commands::done::done(&c, &status),
         Cmd::Retro { file, .. } => commands::done::retro(&c, &file.expect("clap requires --file")),
         Cmd::Status => commands::status::status(&c),
-        Cmd::Ensure { after_maintenance, wait } => commands::setup::ensure_with(
+        Cmd::Ensure {
+            after_maintenance,
+            wait,
+        } => commands::setup::ensure_with(
             &c,
             &std::env::current_exe()?,
-            &commands::setup::EnsureOpts { after_maintenance, wait: wait.map(std::time::Duration::from_secs) },
+            &commands::setup::EnsureOpts {
+                after_maintenance,
+                wait: wait.map(std::time::Duration::from_secs),
+            },
         ),
         Cmd::OpenBoard => commands::setup::open_board(&c, &std::env::current_exe()?),
         Cmd::Shutdown { maintenance } => commands::setup::shutdown(&c, maintenance),
-        Cmd::InstallSkills { tenant: Some(tenant) } => commands::setup::install_skills(&c, &tenant),
+        Cmd::InstallSkills {
+            tenant: Some(tenant),
+        } => commands::setup::install_skills(&c, &tenant),
         Cmd::InstallSkills { tenant: None } => commands::setup::install_skills_all(&c),
         Cmd::StartSous { tenant } => {
             let tenant = match tenant {

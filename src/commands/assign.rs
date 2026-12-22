@@ -8,7 +8,17 @@ use super::Ctx;
 /// Human-only (the chef may act for the human). Always a `human` assignment: `plan`
 /// assignments come only from approving a staffing plan on the pass.
 pub fn assign(ctx: &Ctx, tenant: &str, task: &str, note: Option<&str>) -> anyhow::Result<String> {
-    assign_with(ctx, &AssignArgs { tenant: Some(tenant), task, note, session: None, short: None, r#ref: None })
+    assign_with(
+        ctx,
+        &AssignArgs {
+            tenant: Some(tenant),
+            task,
+            note,
+            session: None,
+            short: None,
+            r#ref: None,
+        },
+    )
 }
 
 /// `kitchen assign` options. With `session` (and its cook `name`) the task hands over an
@@ -35,7 +45,13 @@ pub fn assign_typed(ctx: &Ctx, a: &AssignArgs) -> anyhow::Result<String> {
         Word::Number(n) => {
             let t = tenant_for(ctx, a)?;
             match &t.task_prefix {
-                Some(p) => assign_with(ctx, &AssignArgs { task: &format!("{p}-{n}"), ..*a }),
+                Some(p) => assign_with(
+                    ctx,
+                    &AssignArgs {
+                        task: &format!("{p}-{n}"),
+                        ..*a
+                    },
+                ),
                 None if a.session.is_some() => anyhow::bail!(
                     "tenant {} has no task_prefix: pass the full task id, not {n}, with --session",
                     t.id
@@ -67,7 +83,16 @@ fn intake(ctx: &Ctx, a: &AssignArgs, tenant: &str) -> anyhow::Result<String> {
         Some(n) if !n.trim().is_empty() => format!("{} {}", a.task, n.trim()),
         _ => a.task.to_string(),
     };
-    record(ctx, &AssignArgs { tenant: Some(tenant), task: &id, note: Some(&text), ..*a }, true)
+    record(
+        ctx,
+        &AssignArgs {
+            tenant: Some(tenant),
+            task: &id,
+            note: Some(&text),
+            ..*a
+        },
+        true,
+    )
 }
 
 pub fn assign_with(ctx: &Ctx, a: &AssignArgs) -> anyhow::Result<String> {
@@ -81,7 +106,9 @@ fn record(ctx: &Ctx, a: &AssignArgs, intake: bool) -> anyhow::Result<String> {
     let task = a.task;
     let adopted = match a.session {
         Some(id) => {
-            let short = a.short.ok_or_else(|| anyhow::anyhow!("--session needs --short"))?;
+            let short = a
+                .short
+                .ok_or_else(|| anyhow::anyhow!("--session needs --short"))?;
             let short = crate::names::short(short)?;
             if let Some(r) = a.r#ref {
                 crate::names::check_ref(r)?;
@@ -92,11 +119,17 @@ fn record(ctx: &Ctx, a: &AssignArgs, intake: bool) -> anyhow::Result<String> {
             if let Some(t) = a.tenant
                 && t != owner.id
             {
-                anyhow::bail!("session {id} belongs to tenant {} (cwd {}), not {t}", owner.id, s.cwd.display());
+                anyhow::bail!(
+                    "session {id} belongs to tenant {} (cwd {}), not {t}",
+                    owner.id,
+                    s.cwd.display()
+                );
             }
             super::adopt::ensure_free(ctx, id)?;
             if let Some((tenant, task)) = ctx.ledger.pending_session(id)? {
-                anyhow::bail!("session {id} is already assigned to {tenant}/{task}; one session, one cook");
+                anyhow::bail!(
+                    "session {id} is already assigned to {tenant}/{task}; one session, one cook"
+                );
             }
             Some((s, name, owner))
         }
@@ -110,7 +143,9 @@ fn record(ctx: &Ctx, a: &AssignArgs, intake: bool) -> anyhow::Result<String> {
     let adopted = adopted.map(|(s, name, _)| (s, name));
     let note = a.note;
     match &adopted {
-        Some((s, name)) => ctx.ledger.add_session_assignment(&t.id, task, &s.id, s.kind, name, &s.cwd)?,
+        Some((s, name)) => ctx
+            .ledger
+            .add_session_assignment(&t.id, task, &s.id, s.kind, name, &s.cwd)?,
         None => ctx.ledger.add_assignment(&t.id, task, "human")?,
     }
     ctx.ledger.log_event(
@@ -162,13 +197,16 @@ fn record(ctx: &Ctx, a: &AssignArgs, intake: bool) -> anyhow::Result<String> {
         }
         match ctx.prompt_or_queue(&sous, &ctx.sender()?, &msg) {
             Ok(super::Delivery::Sent) => out.push_str("; sous notified"),
-            Ok(super::Delivery::Queued) => {
-                out.push_str("; the sous waits on a dialog: the message is queued until it is answered")
-            }
+            Ok(super::Delivery::Queued) => out.push_str(
+                "; the sous waits on a dialog: the message is queued until it is answered",
+            ),
             Err(e) => out.push_str(&format!("; could not prompt the sous: {e:#}")),
         }
     } else {
-        out.push_str(&format!("; no sous running (kitchen start-sous --tenant {})", t.id));
+        out.push_str(&format!(
+            "; no sous running (kitchen start-sous --tenant {})",
+            t.id
+        ));
     }
     if adopted.is_some() {
         out.push_str("; close the old thread before the sous hires");
@@ -184,12 +222,23 @@ mod tests {
     fn typed(k: &Kit, task: &str, note: Option<&str>) -> anyhow::Result<String> {
         assign_typed(
             &k.ctx(None),
-            &AssignArgs { tenant: Some("t"), task, note, session: None, short: None, r#ref: None },
+            &AssignArgs {
+                tenant: Some("t"),
+                task,
+                note,
+                session: None,
+                short: None,
+                r#ref: None,
+            },
         )
     }
 
     fn sous_prompt(k: &Kit) -> String {
-        k.api.calls().into_iter().rfind(|c| c.starts_with("agent_prompt ps")).unwrap_or_default()
+        k.api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("agent_prompt ps"))
+            .unwrap_or_default()
     }
 
     #[test]
@@ -202,7 +251,10 @@ mod tests {
         assert!(k.ledger.has_assignment("t", "intake-1", "human").unwrap());
         let p = sous_prompt(&k);
         assert!(p.contains("not a task id"), "{p}");
-        assert!(p.contains(&format!("{url} openai key alert")), "the whole text: {p}");
+        assert!(
+            p.contains(&format!("{url} openai key alert")),
+            "the whole text: {p}"
+        );
         assert!(p.contains("--task intake-1") && p.contains("--ref"), "{p}");
         // The next one gets the next number.
         typed(&k, "fix", Some("the openai alert")).unwrap();
@@ -214,7 +266,10 @@ mod tests {
         let mut k = Kit::new();
         k.agent(crate::ledger::Role::Sous, "ps");
         typed(&k, "123", None).unwrap();
-        assert!(k.ledger.has_assignment("t", "intake-1", "human").unwrap(), "no prefix: the sous finds the id");
+        assert!(
+            k.ledger.has_assignment("t", "intake-1", "human").unwrap(),
+            "no prefix: the sous finds the id"
+        );
         assert!(sous_prompt(&k).contains("123"));
         k.cfg.tenants[0].task_prefix = Some("ACME".into());
         let out = typed(&k, "124", Some("note")).unwrap();
@@ -246,9 +301,19 @@ mod tests {
     fn assign_passes_the_note_to_the_sous() {
         let k = Kit::new();
         k.agent(crate::ledger::Role::Sous, "ps");
-        assign(&k.ctx(None), "t", "logs-cleanup", Some("Rotate the bot logs weekly")).unwrap();
+        assign(
+            &k.ctx(None),
+            "t",
+            "logs-cleanup",
+            Some("Rotate the bot logs weekly"),
+        )
+        .unwrap();
         assert!(
-            k.api.calls().iter().any(|c| c.starts_with("agent_prompt ps") && c.contains("Rotate the bot logs weekly")),
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("agent_prompt ps")
+                    && c.contains("Rotate the bot logs weekly")),
             "{:#?}",
             k.api.calls()
         );
@@ -266,7 +331,11 @@ mod tests {
         assert!(k.ledger.has_assignment("t", "T-7", "human").unwrap());
         let q = k.ledger.queued_prompts(Some(sous)).unwrap();
         assert_eq!(q.len(), 1);
-        assert!(q[0].text.contains("T-7") && q[0].text.contains("fix the docs"), "{}", q[0].text);
+        assert!(
+            q[0].text.contains("T-7") && q[0].text.contains("fix the docs"),
+            "{}",
+            q[0].text
+        );
         assert_eq!(k.api.count("agent_prompt"), 0);
     }
 
@@ -277,13 +346,19 @@ mod tests {
         assign(&k.ctx(None), "t", "T-7", None).unwrap();
         assert!(k.ledger.has_assignment("t", "T-7", "human").unwrap());
         assert!(
-            k.api.calls().iter().any(|c| c.starts_with("agent_prompt ps") && c.contains("T-7")),
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("agent_prompt ps") && c.contains("T-7")),
             "{:#?}",
             k.api.calls()
         );
         // The sous may hand it to a cook already on the topic instead of hiring.
         assert!(
-            k.api.calls().iter().any(|c| c.starts_with("agent_prompt ps") && c.contains("--to <cook>")),
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("agent_prompt ps") && c.contains("--to <cook>")),
             "{:#?}",
             k.api.calls()
         );
@@ -300,7 +375,9 @@ mod tests {
         let k = Kit::new();
         k.agent(crate::ledger::Role::Sous, "ps");
         k.agent(crate::ledger::Role::Chef, "pc");
-        let err = assign(&k.ctx(Some("ps")), "t", "T-1", None).unwrap_err().to_string();
+        let err = assign(&k.ctx(Some("ps")), "t", "T-1", None)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("only the human"), "{err}");
         assert!(!k.ledger.has_assignment("t", "T-1", "human").unwrap());
         assign(&k.ctx(Some("pc")), "t", "T-1", None).unwrap();
@@ -316,7 +393,14 @@ mod tests {
     }
 
     fn args<'a>(tenant: Option<&'a str>, session: &'a str, short: &'a str) -> AssignArgs<'a> {
-        AssignArgs { tenant, task: "T-9", note: None, session: Some(session), short: Some(short), r#ref: None }
+        AssignArgs {
+            tenant,
+            task: "T-9",
+            note: None,
+            session: Some(session),
+            short: Some(short),
+            r#ref: None,
+        }
     }
 
     #[test]
@@ -324,16 +408,33 @@ mod tests {
         let k = Kit::new();
         session(&k, "s-1");
         assign_with(&k.ctx(None), &args(Some("t"), "s-1", "umbrella")).unwrap();
-        assert_eq!(k.ledger.session_assignment("t", "T-9").unwrap().unwrap().kind, "claude");
+        assert_eq!(
+            k.ledger
+                .session_assignment("t", "T-9")
+                .unwrap()
+                .unwrap()
+                .kind,
+            "claude"
+        );
     }
 
     #[test]
     fn assign_session_composes_the_name() {
         let k = Kit::new();
         session(&k, "s-1");
-        let a = AssignArgs { r#ref: Some("X-1"), ..args(Some("t"), "s-1", "Umbrella") };
+        let a = AssignArgs {
+            r#ref: Some("X-1"),
+            ..args(Some("t"), "s-1", "Umbrella")
+        };
         assign_with(&k.ctx(None), &a).unwrap();
-        assert_eq!(k.ledger.session_assignment("t", "T-9").unwrap().unwrap().cook_name, "X-1 umbrella");
+        assert_eq!(
+            k.ledger
+                .session_assignment("t", "T-9")
+                .unwrap()
+                .unwrap()
+                .cook_name,
+            "X-1 umbrella"
+        );
     }
 
     #[test]
@@ -343,12 +444,28 @@ mod tests {
         session(&k, "s-1");
         let out = assign_with(&k.ctx(None), &args(Some("t"), "s-1", "umbrella")).unwrap();
         assert!(out.contains("close the old thread"), "{out}");
-        let a = k.ledger.session_assignment("t", "T-9").unwrap().expect("row");
-        assert_eq!((a.session_id.as_str(), a.cook_name.as_str()), ("s-1", "T-9 umbrella"));
+        let a = k
+            .ledger
+            .session_assignment("t", "T-9")
+            .unwrap()
+            .expect("row");
+        assert_eq!(
+            (a.session_id.as_str(), a.cook_name.as_str()),
+            ("s-1", "T-9 umbrella")
+        );
         assert_eq!(a.cwd, k.cfg.tenants[0].root);
         let calls = k.api.calls();
-        let p = calls.iter().find(|c| c.starts_with("agent_prompt ps")).expect("sous prompted");
-        for s in ["existing thread", "s-1", "umbrella", "kitchen spawn --tenant t --task T-9", "--resume"] {
+        let p = calls
+            .iter()
+            .find(|c| c.starts_with("agent_prompt ps"))
+            .expect("sous prompted");
+        for s in [
+            "existing thread",
+            "s-1",
+            "umbrella",
+            "kitchen spawn --tenant t --task T-9",
+            "--resume",
+        ] {
             assert!(p.contains(s), "{s}: {p}");
         }
     }
@@ -370,7 +487,9 @@ mod tests {
         u.root = k.dir.path().join("repo-u");
         k.cfg.tenants.push(u);
         session(&k, "s-1");
-        let e = assign_with(&k.ctx(None), &args(Some("u"), "s-1", "umbrella")).unwrap_err().to_string();
+        let e = assign_with(&k.ctx(None), &args(Some("u"), "s-1", "umbrella"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("belongs to tenant t"), "{e}");
         assert!(k.ledger.session_assignment("u", "T-9").unwrap().is_none());
     }
@@ -381,7 +500,9 @@ mod tests {
         session(&k, "s-1");
         k.api.add_pane("px", "w1", crate::herdr::AgentStatus::Idle);
         k.api.set_session("px", "id", "s-1");
-        let e = assign_with(&k.ctx(None), &args(None, "s-1", "umbrella")).unwrap_err().to_string();
+        let e = assign_with(&k.ctx(None), &args(None, "s-1", "umbrella"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("close it first"), "{e}");
     }
 
@@ -390,7 +511,10 @@ mod tests {
         let k = Kit::new();
         session(&k, "s-1");
         assign_with(&k.ctx(None), &args(None, "s-1", "umbrella")).unwrap();
-        let again = AssignArgs { task: "T-10", ..args(None, "s-1", "other") };
+        let again = AssignArgs {
+            task: "T-10",
+            ..args(None, "s-1", "other")
+        };
         let e = assign_with(&k.ctx(None), &again).unwrap_err().to_string();
         assert!(e.contains("already assigned") && e.contains("T-9"), "{e}");
     }
@@ -399,9 +523,14 @@ mod tests {
     fn assign_with_a_bad_cook_name_is_refused() {
         let k = Kit::new();
         session(&k, "s-1");
-        let e = assign_with(&k.ctx(None), &args(None, "s-1", "one two three four five")).unwrap_err().to_string();
+        let e = assign_with(&k.ctx(None), &args(None, "s-1", "one two three four five"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("--short"), "{e}");
-        let a = AssignArgs { r#ref: Some("a b"), ..args(None, "s-1", "ok") };
+        let a = AssignArgs {
+            r#ref: Some("a b"),
+            ..args(None, "s-1", "ok")
+        };
         let e = assign_with(&k.ctx(None), &a).unwrap_err().to_string();
         assert!(e.contains("--ref"), "{e}");
     }
@@ -409,7 +538,14 @@ mod tests {
     #[test]
     fn assign_without_session_needs_a_tenant() {
         let k = Kit::new();
-        let a = AssignArgs { tenant: None, task: "T-9", note: None, session: None, short: None, r#ref: None };
+        let a = AssignArgs {
+            tenant: None,
+            task: "T-9",
+            note: None,
+            session: None,
+            short: None,
+            r#ref: None,
+        };
         let e = assign_with(&k.ctx(None), &a).unwrap_err().to_string();
         assert!(e.contains("pass --tenant"), "{e}");
     }
@@ -419,7 +555,9 @@ mod tests {
         let k = Kit::new();
         k.agent(crate::ledger::Role::Sous, "ps");
         session(&k, "s-1");
-        let e = assign_with(&k.ctx(Some("ps")), &args(None, "s-1", "umbrella")).unwrap_err().to_string();
+        let e = assign_with(&k.ctx(Some("ps")), &args(None, "s-1", "umbrella"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("only the human"), "{e}");
     }
 }

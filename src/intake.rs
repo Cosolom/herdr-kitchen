@@ -19,14 +19,21 @@ pub fn classify(word: &str) -> Word {
     if !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()) {
         return Word::Number(word.to_string());
     }
-    let chars_ok = word.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    let chars_ok = word
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
     let inner_dash = word.contains('-') && !word.starts_with('-') && !word.ends_with('-');
-    if !word.is_empty() && chars_ok && inner_dash { Word::Id(word.to_string()) } else { Word::Other }
+    if !word.is_empty() && chars_ok && inner_dash {
+        Word::Id(word.to_string())
+    } else {
+        Word::Other
+    }
 }
 
 /// Whether `task` is an intake id kitchen gave (`intake-3`).
 pub fn is_intake(task: &str) -> bool {
-    task.strip_prefix(PREFIX).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    task.strip_prefix(PREFIX)
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 #[cfg(test)]
@@ -37,9 +44,20 @@ mod tests {
     fn classify_ids_numbers_and_the_rest() {
         assert_eq!(classify("ACME-123"), Word::Id("ACME-123".into()));
         assert_eq!(classify("logs-cleanup"), Word::Id("logs-cleanup".into()));
-        assert_eq!(classify("fix-sentry-sweep"), Word::Id("fix-sentry-sweep".into()));
+        assert_eq!(
+            classify("fix-sentry-sweep"),
+            Word::Id("fix-sentry-sweep".into())
+        );
         assert_eq!(classify("123"), Word::Number("123".into()));
-        for other in ["https://x.slack.com/archives/C1/p1", "fix", "-a", "a-", "", "a b", "PNE_705"] {
+        for other in [
+            "https://x.slack.com/archives/C1/p1",
+            "fix",
+            "-a",
+            "a-",
+            "",
+            "a b",
+            "PNE_705",
+        ] {
             assert_eq!(classify(other), Word::Other, "{other:?}");
         }
     }

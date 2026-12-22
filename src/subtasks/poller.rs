@@ -42,7 +42,13 @@ pub struct Poller {
 }
 
 fn log(msg: String) {
-    crate::logline::emit(crate::logline::Out::Stderr, &format!("{} subtasks: {msg}", chrono::Local::now().format("%H:%M:%S")));
+    crate::logline::emit(
+        crate::logline::Out::Stderr,
+        &format!(
+            "{} subtasks: {msg}",
+            chrono::Local::now().format("%H:%M:%S")
+        ),
+    );
 }
 
 impl Poller {
@@ -50,7 +56,15 @@ impl Poller {
     /// poller exists yet.
     pub fn new(state_dir: PathBuf, procs: Box<dyn Procs>) -> Poller {
         let _ = std::fs::remove_dir_all(state_dir.join("subtasks"));
-        Poller { state_dir, procs, last_prune: None, keys: HashMap::new(), gens: HashMap::new(), runs: HashMap::new(), next_run: 0 }
+        Poller {
+            state_dir,
+            procs,
+            last_prune: None,
+            keys: HashMap::new(),
+            gens: HashMap::new(),
+            runs: HashMap::new(),
+            next_run: 0,
+        }
     }
 
     /// One pass with the bus's current config. Never fails: errors are logged.
@@ -74,13 +88,20 @@ impl Poller {
 
     /// Store a finished run's result if its key is still polled under the same generation.
     fn finished(&mut self, ledger: &Ledger, f: &Finished, now: DateTime<Local>) {
-        let Some((key, generation, dir)) = self.runs.remove(&f.run_id) else { return };
-        let current = self.keys.get_mut(&key).filter(|k| k.generation == generation);
+        let Some((key, generation, dir)) = self.runs.remove(&f.run_id) else {
+            return;
+        };
+        let current = self
+            .keys
+            .get_mut(&key)
+            .filter(|k| k.generation == generation);
         if let Some(k) = current {
             k.running = None;
             let (tenant, task) = (&key.0, &key.1);
             let stderr = std::fs::read_to_string(dir.join("stderr.txt")).ok();
-            let first = stderr.as_deref().and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty()));
+            let first = stderr
+                .as_deref()
+                .and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty()));
             let first = first.map(|l| l.chars().take(200).collect::<String>());
             let at = now.with_timezone(&Utc);
             let res = match super::run_error(&f.exit, first.as_deref()) {
@@ -100,25 +121,41 @@ impl Poller {
     /// Track the keys now active: a new key is due at once; a key that left gets a new
     /// generation, so a run it still has going is discarded when it ends.
     fn sync_keys(&mut self, active: HashMap<Key, String>, now: DateTime<Local>) {
-        let gone: Vec<Key> = self.keys.keys().filter(|k| !active.contains_key(*k)).cloned().collect();
+        let gone: Vec<Key> = self
+            .keys
+            .keys()
+            .filter(|k| !active.contains_key(*k))
+            .cloned()
+            .collect();
         for k in gone {
             self.keys.remove(&k);
             *self.gens.entry(k).or_default() += 1;
         }
         for (k, arg) in active {
             let generation = self.gens.get(&k).copied().unwrap_or_default();
-            let s = self.keys.entry(k).or_insert(KeyState { generation, due: now, running: None, arg: arg.clone() });
+            let s = self.keys.entry(k).or_insert(KeyState {
+                generation,
+                due: now,
+                running: None,
+                arg: arg.clone(),
+            });
             // A ref learned later (`kitchen rename`) is asked for from the next run.
             s.arg = arg;
         }
     }
 
     fn start_due(&mut self, ledger: &Ledger, cfg: &Config, now: DateTime<Local>) {
-        let due: Vec<Key> =
-            self.keys.iter().filter(|(_, s)| s.running.is_none() && s.due <= now).map(|(k, _)| k.clone()).collect();
+        let due: Vec<Key> = self
+            .keys
+            .iter()
+            .filter(|(_, s)| s.running.is_none() && s.due <= now)
+            .map(|(k, _)| k.clone())
+            .collect();
         for key in due {
             let Ok(t) = cfg.tenant(&key.0) else { continue };
-            let Some(argv) = t.subtasks_cmd.clone() else { continue };
+            let Some(argv) = t.subtasks_cmd.clone() else {
+                continue;
+            };
             self.next_run += 1;
             let run_id = self.next_run;
             let dir = self.state_dir.join("subtasks").join(run_id.to_string());
@@ -132,9 +169,12 @@ impl Poller {
                 out_dir: dir.clone(),
                 prod: false,
                 timeout: TIMEOUT,
-                env: RunEnv::Subtasks { task: self.keys[&key].arg.clone() },
+                env: RunEnv::Subtasks {
+                    task: self.keys[&key].arg.clone(),
+                },
             };
-            let every = chrono::Duration::from_std(t.subtasks_every()).unwrap_or(chrono::Duration::minutes(5));
+            let every = chrono::Duration::from_std(t.subtasks_every())
+                .unwrap_or(chrono::Duration::minutes(5));
             let state = self.keys.get_mut(&key).expect("due key exists");
             state.due = now + every;
             match self.procs.start(spec) {
@@ -144,7 +184,12 @@ impl Poller {
                 }
                 Err(e) => {
                     let _ = std::fs::remove_dir_all(&dir);
-                    if let Err(e2) = ledger.subtasks_failed(&key.0, &key.1, &format!("{e:#}"), now.with_timezone(&Utc)) {
+                    if let Err(e2) = ledger.subtasks_failed(
+                        &key.0,
+                        &key.1,
+                        &format!("{e:#}"),
+                        now.with_timezone(&Utc),
+                    ) {
                         log(format!("{}/{}: {e2:#}", key.0, key.1));
                     }
                 }
@@ -159,17 +204,31 @@ impl Poller {
 /// for: the task's tracker number when it has one, else its id (spec
 /// 2026-12-10-kitchen-names-and-steps §6).
 fn active_keys(ledger: &Ledger, cfg: &Config) -> anyhow::Result<HashMap<Key, String>> {
-    let with_cmd: HashSet<&str> = cfg.tenants.iter().filter(|t| t.subtasks_cmd.is_some()).map(|t| t.id.as_str()).collect();
+    let with_cmd: HashSet<&str> = cfg
+        .tenants
+        .iter()
+        .filter(|t| t.subtasks_cmd.is_some())
+        .map(|t| t.id.as_str())
+        .collect();
     let mut out = HashMap::new();
-    for a in ledger.pane_agents()?.into_iter().filter(|a| a.role == Role::Cook && a.job.is_none()) {
-        let (Some(tenant), Some(task)) = (a.tenant, a.task_id) else { continue };
+    for a in ledger
+        .pane_agents()?
+        .into_iter()
+        .filter(|a| a.role == Role::Cook && a.job.is_none())
+    {
+        let (Some(tenant), Some(task)) = (a.tenant, a.task_id) else {
+            continue;
+        };
         let task = task.trim().to_string();
         if task.is_empty() || !with_cmd.contains(tenant.as_str()) {
             continue;
         }
         // The cook's newest task row, open or done: a done cook's list keeps polling and must
         // still ask for the tracker number, not the kitchen id (`intake-N`).
-        let r#ref = ledger.task_of(a.id)?.filter(|t| t.task_id.trim() == task).and_then(|t| t.r#ref);
+        let r#ref = ledger
+            .task_of(a.id)?
+            .filter(|t| t.task_id.trim() == task)
+            .and_then(|t| t.r#ref);
         // An intake with no tracker task yet has nothing to ask the tracker for.
         if r#ref.is_none() && crate::intake::is_intake(&task) {
             continue;
@@ -215,8 +274,20 @@ mod tests {
         let cfg = crate::config::load(dir.path()).unwrap();
         let fake = FakeProcs::default();
         let p = Poller::new(state.clone(), Box::new(fake.clone()));
-        let t0 = "2026-11-26T10:00:00+03:00".parse::<DateTime<chrono::FixedOffset>>().unwrap().with_timezone(&Local);
-        H { _dir: dir, root, state, cfg, l: Ledger::open_memory().unwrap(), fake, p, t0 }
+        let t0 = "2026-11-26T10:00:00+03:00"
+            .parse::<DateTime<chrono::FixedOffset>>()
+            .unwrap()
+            .with_timezone(&Local);
+        H {
+            _dir: dir,
+            root,
+            state,
+            cfg,
+            l: Ledger::open_memory().unwrap(),
+            fake,
+            p,
+            t0,
+        }
     }
 
     impl H {
@@ -258,12 +329,23 @@ mod tests {
         let s = h.started();
         assert_eq!(s.len(), 2, "{s:?}");
         let tasks: Vec<_> = s.iter().map(|r| r.env.clone()).collect();
-        assert!(tasks.contains(&RunEnv::Subtasks { task: "HRB-705".into() }));
-        assert!(tasks.contains(&RunEnv::Subtasks { task: "HRB-712".into() }));
+        assert!(tasks.contains(&RunEnv::Subtasks {
+            task: "HRB-705".into()
+        }));
+        assert!(tasks.contains(&RunEnv::Subtasks {
+            task: "HRB-712".into()
+        }));
         for r in &s {
-            assert_eq!((r.purpose, &r.tenant, &r.cwd, r.timeout), (Purpose::Subtasks, &"nova".to_string(), &h.root, TIMEOUT));
+            assert_eq!(
+                (r.purpose, &r.tenant, &r.cwd, r.timeout),
+                (Purpose::Subtasks, &"nova".to_string(), &h.root, TIMEOUT)
+            );
             assert_eq!(r.argv, vec!["bash".to_string(), "s.sh".to_string()]);
-            assert!(r.out_dir.starts_with(h.state.join("subtasks")), "{:?}", r.out_dir);
+            assert!(
+                r.out_dir.starts_with(h.state.join("subtasks")),
+                "{:?}",
+                r.out_dir
+            );
         }
     }
 
@@ -288,10 +370,18 @@ mod tests {
         h.l.set_task_names(row, Some("HRB-705"), "seo").unwrap();
         h.tick(0);
         let run = h.started()[0].clone();
-        assert_eq!(run.env, RunEnv::Subtasks { task: "HRB-705".into() });
+        assert_eq!(
+            run.env,
+            RunEnv::Subtasks {
+                task: "HRB-705".into()
+            }
+        );
         h.fake.finish(run.run_id, Exit::Code(0), SPEC);
         h.tick(1);
-        assert!(h.list("fix-x").is_some(), "the list is keyed by the task id");
+        assert!(
+            h.list("fix-x").is_some(),
+            "the list is keyed by the task id"
+        );
     }
 
     #[test]
@@ -305,7 +395,12 @@ mod tests {
         h.l.set_task_names(row, Some("HRB-705"), "seo").unwrap();
         h.l.finish_task(c, "done", None, None, "").unwrap();
         h.tick(0);
-        assert_eq!(h.started()[0].env, RunEnv::Subtasks { task: "HRB-705".into() });
+        assert_eq!(
+            h.started()[0].env,
+            RunEnv::Subtasks {
+                task: "HRB-705".into()
+            }
+        );
     }
 
     #[test]
@@ -335,7 +430,10 @@ mod tests {
         h.fake.finish(run.run_id, Exit::Code(0), SPEC);
         h.tick(1);
         let s = h.list("HRB-705").unwrap();
-        assert_eq!((s.items.len(), s.source.as_str(), s.error.as_deref()), (2, "youtrack", None));
+        assert_eq!(
+            (s.items.len(), s.source.as_str(), s.error.as_deref()),
+            (2, "youtrack", None)
+        );
         assert!(!run.out_dir.exists(), "the run dir is removed");
     }
 
@@ -348,9 +446,16 @@ mod tests {
         std::fs::write(run.out_dir.join("stderr.txt"), "\n401 Unauthorized\nmore\n").unwrap();
         h.fake.finish(run.run_id, Exit::Code(1), "");
         h.tick(1);
-        assert_eq!(h.list("HRB-705").unwrap().error.as_deref(), Some("exit 1: 401 Unauthorized"));
+        assert_eq!(
+            h.list("HRB-705").unwrap().error.as_deref(),
+            Some("exit 1: 401 Unauthorized")
+        );
         h.tick(4);
-        assert_eq!(h.started().len(), 1, "not due before 5 minutes from the last attempt");
+        assert_eq!(
+            h.started().len(),
+            1,
+            "not due before 5 minutes from the last attempt"
+        );
         h.tick(5);
         assert_eq!(h.started().len(), 2);
     }
@@ -390,7 +495,11 @@ mod tests {
         h.l.close_agent(a, "done").unwrap();
         h.fake.finish(h.started()[0].run_id, Exit::Code(0), SPEC);
         h.tick(1);
-        assert_eq!(h.list("HRB-705").unwrap().items.len(), 2, "the key stayed: the result counts");
+        assert_eq!(
+            h.list("HRB-705").unwrap().items.len(),
+            2,
+            "the key stayed: the result counts"
+        );
         h.tick(5);
         assert_eq!(h.started().len(), 2);
     }
@@ -405,10 +514,18 @@ mod tests {
         h.tick(1);
         h.cook(Some("nova"), Some("HRB-705"));
         h.tick(2);
-        assert_eq!(h.started().len(), 2, "a key that comes back starts a fresh run");
+        assert_eq!(
+            h.started().len(),
+            2,
+            "a key that comes back starts a fresh run"
+        );
         h.fake.finish(old.run_id, Exit::Code(0), SPEC);
         h.tick(3);
-        assert_eq!(h.list("HRB-705"), None, "the old generation's result is dropped");
+        assert_eq!(
+            h.list("HRB-705"),
+            None,
+            "the old generation's result is dropped"
+        );
         assert!(!old.out_dir.exists());
     }
 
@@ -425,7 +542,16 @@ mod tests {
     #[test]
     fn inspector_runs_are_untouched() {
         let mut h = harness();
-        let rid = h.l.begin_run("nova", "server", Purpose::Script, Phase::Script, None, false).unwrap();
+        let rid =
+            h.l.begin_run(
+                "nova",
+                "server",
+                Purpose::Script,
+                Phase::Script,
+                None,
+                false,
+            )
+            .unwrap();
         let before = format!("{:?}", h.l.run(rid).unwrap());
         h.cook(Some("nova"), Some("HRB-705"));
         h.tick(0);
@@ -444,7 +570,10 @@ mod tests {
         std::fs::create_dir_all(&stale).unwrap();
         std::fs::write(stale.join("stdout.txt"), "old").unwrap();
         let _p = Poller::new(h.state.clone(), Box::new(FakeProcs::default()));
-        assert!(!stale.exists(), "a killed bus's run dirs go when the next one starts");
+        assert!(
+            !stale.exists(),
+            "a killed bus's run dirs go when the next one starts"
+        );
     }
 
     #[test]
@@ -455,8 +584,15 @@ mod tests {
         let a = h.cook(Some("nova"), Some("HRB-2"));
         h.l.subtasks_failed("nova", "HRB-2", "boom", old).unwrap();
         h.tick(0);
-        assert_eq!(h.list("HRB-1"), None, "no cook and untouched for 30 days: pruned");
-        assert!(h.list("HRB-2").is_some(), "an open cook's list stays however old");
+        assert_eq!(
+            h.list("HRB-1"),
+            None,
+            "no cook and untouched for 30 days: pruned"
+        );
+        assert!(
+            h.list("HRB-2").is_some(),
+            "an open cook's list stays however old"
+        );
         let _ = a;
     }
 

@@ -97,7 +97,9 @@ fn is_separator(line: &str) -> bool {
 /// Claude Code writes the key hints as `Enter to select` or, in later versions, `enter to select`.
 fn is_footer(line: &str) -> bool {
     let l = line.to_lowercase();
-    ["enter to select", "esc to cancel", "enter to confirm"].iter().any(|f| l.contains(f))
+    ["enter to select", "esc to cancel", "enter to confirm"]
+        .iter()
+        .any(|f| l.contains(f))
 }
 
 fn is_select_footer(line: &str) -> bool {
@@ -127,7 +129,9 @@ fn ask_header(line: &str) -> Option<Header> {
         return Some(Header::Tabs);
     }
     if let Some(title) = t.strip_prefix("Ask ·") {
-        return Some(Header::Title { title: title.trim().to_string() });
+        return Some(Header::Title {
+            title: title.trim().to_string(),
+        });
     }
     (t.starts_with("Ask  ") && t.ends_with("Submit")).then_some(Header::Tabs)
 }
@@ -142,8 +146,12 @@ struct Entry {
 
 /// `"[ ] alpha"` → `(Some(false), "alpha")`, `"[✔] alpha"` → `(Some(true), "alpha")`.
 fn checkbox(label: &str) -> (Option<bool>, &str) {
-    let Some(rest) = label.strip_prefix('[') else { return (None, label) };
-    let Some((mark, tail)) = rest.split_once(']') else { return (None, label) };
+    let Some(rest) = label.strip_prefix('[') else {
+        return (None, label);
+    };
+    let Some((mark, tail)) = rest.split_once(']') else {
+        return (None, label);
+    };
     let on = match mark.trim() {
         "" => false,
         "✔" | "✓" | "x" | "X" | "×" => true,
@@ -153,7 +161,9 @@ fn checkbox(label: &str) -> (Option<bool>, &str) {
 }
 
 fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
-    let first = lines.iter().rposition(|l| matches!(option_line(l), Some((1, _))))?;
+    let first = lines
+        .iter()
+        .rposition(|l| matches!(option_line(l), Some((1, _))))?;
     let mut entries: Vec<Entry> = Vec::new();
     let mut footer = None;
     let mut focused = None;
@@ -167,7 +177,8 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
             continue;
         }
         let bare = line.trim().trim_start_matches('❯').trim();
-        if matches!(bare, "Submit" | "Next") && entries.last().is_some_and(|e| e.checked.is_some()) {
+        if matches!(bare, "Submit" | "Next") && entries.last().is_some_and(|e| e.checked.is_some())
+        {
             // A multiSelect dialog's Submit row (`Next` on a tab before the last): no
             // number, under the options.
             submit_focused = line.trim_start().starts_with('❯');
@@ -179,7 +190,12 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
                     focused = Some(n);
                 }
                 let (checked, label) = checkbox(label);
-                entries.push(Entry { n, label: label.to_string(), extra: vec![], checked })
+                entries.push(Entry {
+                    n,
+                    label: label.to_string(),
+                    extra: vec![],
+                    checked,
+                })
             }
             _ => entries.last_mut()?.extra.push(line.trim().to_string()),
         }
@@ -196,7 +212,14 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
         && (multi || footer.is_some_and(is_select_footer))
     {
         if multi {
-            return Some(multi_dialog(lines, before, ti, entries, focused, submit_focused));
+            return Some(multi_dialog(
+                lines,
+                before,
+                ti,
+                entries,
+                focused,
+                submit_focused,
+            ));
         }
         let (title, mut body) = if entries.first().is_some_and(|e| e.label == "Submit answers") {
             // After the last tab: the answers given, then Submit / Cancel.
@@ -216,9 +239,14 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
             if Some(e.n) == draft_row {
                 type_option = Some(e.n);
                 if !e.label.starts_with("Type something") {
-                    let draft = std::iter::once(e.label.as_str()).chain(e.extra.iter().map(String::as_str));
+                    let draft =
+                        std::iter::once(e.label.as_str()).chain(e.extra.iter().map(String::as_str));
                     let note = format!("{DRAFT_NOTE}{}", draft.collect::<Vec<_>>().join(" "));
-                    body = if body.is_empty() { note } else { format!("{body}\n{note}") };
+                    body = if body.is_empty() {
+                        note
+                    } else {
+                        format!("{body}\n{note}")
+                    };
                 }
             } else if e.label.starts_with("Type something") {
                 type_option = Some(e.n);
@@ -246,7 +274,10 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
     if !title.ends_with('?') {
         return None;
     }
-    let start = before[..qi].iter().rposition(|l| l.trim().starts_with('─')).map_or(0, |i| i + 1);
+    let start = before[..qi]
+        .iter()
+        .rposition(|l| l.trim().starts_with('─'))
+        .map_or(0, |i| i + 1);
     let body = before[start..qi]
         .iter()
         .map(|l| l.trim())
@@ -263,12 +294,20 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
             }
         })
         .collect();
-    Some(Dialog { title: title.to_string(), body, options, ..Default::default() })
+    Some(Dialog {
+        title: title.to_string(),
+        body,
+        options,
+        ..Default::default()
+    })
 }
 
 /// The lines under an AskUserQuestion header, without their `│` bar; rules left out.
 fn question_lines<'a>(before: &'a [&'a str], ti: usize) -> impl Iterator<Item = &'a str> {
-    before[ti + 1..].iter().map(|l| l.trim().trim_start_matches('│').trim()).filter(|l| !is_separator(l))
+    before[ti + 1..]
+        .iter()
+        .map(|l| l.trim().trim_start_matches('│').trim())
+        .filter(|l| !is_separator(l))
 }
 
 /// The question text under an AskUserQuestion header: `(title, body)`. Under a tab bar the
@@ -322,10 +361,13 @@ fn unwrap_lines(screen: &[&str], before: &[&str], ti: usize) -> String {
 
 /// `• item`, `- item`, `1. item`: starts a line of its own.
 pub fn is_list_item(line: &str) -> bool {
-    ["• ", "- ", "* ", "– ", "— "].iter().any(|m| line.starts_with(m)) || {
-        let digits = line.chars().take_while(char::is_ascii_digit).count();
-        (1..=2).contains(&digits) && [". ", ") "].iter().any(|m| line[digits..].starts_with(m))
-    }
+    ["• ", "- ", "* ", "– ", "— "]
+        .iter()
+        .any(|m| line.starts_with(m))
+        || {
+            let digits = line.chars().take_while(char::is_ascii_digit).count();
+            (1..=2).contains(&digits) && [". ", ") "].iter().any(|m| line[digits..].starts_with(m))
+        }
 }
 
 /// Whether two texts are the same but for white space: where a text is broken depends on the
@@ -340,7 +382,10 @@ const DRAFT_NOTE: &str = "✎ typed, not sent: ";
 
 /// `text` without the note of a draft.
 pub fn without_draft(text: &str) -> String {
-    text.lines().filter(|l| !l.starts_with(DRAFT_NOTE)).collect::<Vec<_>>().join("\n")
+    text.lines()
+        .filter(|l| !l.starts_with(DRAFT_NOTE))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// What the screen shows above its dialog (the agent's last work): the dialog itself is on
@@ -350,19 +395,42 @@ pub fn above_dialog(screen: &str) -> Vec<&str> {
     if parse_dialog(&lines).is_none() {
         return lines;
     }
-    let first = lines.iter().rposition(|l| matches!(option_line(l), Some((1, _)))).unwrap_or(0);
-    let top = lines[..first].iter().rposition(|l| ask_header(l).is_some()).unwrap_or(first);
-    let end = lines[..top].iter().rposition(|l| l.trim().starts_with('─')).unwrap_or(if top < first { top } else { 0 });
-    let end = lines[..end].iter().rposition(|l| !l.trim().is_empty()).map_or(0, |i| i + 1);
+    let first = lines
+        .iter()
+        .rposition(|l| matches!(option_line(l), Some((1, _))))
+        .unwrap_or(0);
+    let top = lines[..first]
+        .iter()
+        .rposition(|l| ask_header(l).is_some())
+        .unwrap_or(first);
+    let end = lines[..top]
+        .iter()
+        .rposition(|l| l.trim().starts_with('─'))
+        .unwrap_or(if top < first { top } else { 0 });
+    let end = lines[..end]
+        .iter()
+        .rposition(|l| !l.trim().is_empty())
+        .map_or(0, |i| i + 1);
     lines[..end].to_vec()
 }
 
 /// A multiSelect AskUserQuestion. Its last row is the free-text one: `Type something`
 /// until text is typed into it, then the text.
-fn multi_dialog(screen: &[&str], before: &[&str], ti: usize, entries: Vec<Entry>, focused: Option<u8>, submit_focused: bool) -> Dialog {
+fn multi_dialog(
+    screen: &[&str],
+    before: &[&str],
+    ti: usize,
+    entries: Vec<Entry>,
+    focused: Option<u8>,
+    submit_focused: bool,
+) -> Dialog {
     let (title, body) = ask_text(screen, before, ti);
     let submit_row = entries.len() as u8 + 1;
-    let checked = entries.iter().filter(|e| e.checked == Some(true)).map(|e| e.n).collect();
+    let checked = entries
+        .iter()
+        .filter(|e| e.checked == Some(true))
+        .map(|e| e.n)
+        .collect();
     let last = entries.len();
     let mut options = Vec::new();
     let mut type_option = None;
@@ -387,7 +455,11 @@ fn multi_dialog(screen: &[&str], before: &[&str], ti: usize, entries: Vec<Entry>
         type_option,
         multi: true,
         checked,
-        cursor: if submit_focused { Some(submit_row) } else { focused },
+        cursor: if submit_focused {
+            Some(submit_row)
+        } else {
+            focused
+        },
         submit_row: Some(submit_row),
         typed,
         ..Default::default()
@@ -407,7 +479,10 @@ mod tests {
         assert_eq!(d.body, "Выберите цвет");
         assert_eq!(
             d.options,
-            vec!["red (красный) — Красный цвет".to_string(), "blue (синий) — Синий цвет".to_string()]
+            vec![
+                "red (красный) — Красный цвет".to_string(),
+                "blue (синий) — Синий цвет".to_string()
+            ]
         );
         assert_eq!(d.type_option, Some(3));
     }
@@ -419,10 +494,17 @@ mod tests {
         let Parsed::Dialog(d) = parse(include_str!("../tests/fixtures/dialog_tabs_3.txt")) else {
             panic!("expected a dialog");
         };
-        assert_eq!(d.title, "«Clients Google Workspace» для info@estates-mail.es — какой тенант?");
+        assert_eq!(
+            d.title,
+            "«Clients Google Workspace» для info@estates-mail.es — какой тенант?"
+        );
         assert_eq!(d.body, "");
         assert_eq!(d.options.len(), 2, "{:?}", d.options);
-        assert!(d.options[0].starts_with("clientco.com (Recommended) — Тенант"), "{:?}", d.options);
+        assert!(
+            d.options[0].starts_with("clientco.com (Recommended) — Тенант"),
+            "{:?}",
+            d.options
+        );
         assert_eq!(d.type_option, Some(3));
     }
 
@@ -439,9 +521,16 @@ mod tests {
     fn parses_an_ask_dialog_of_claude_2_1_339() {
         let d = dialog(include_str!("../tests/fixtures/dialog_ask_v2.txt"));
         assert_eq!(d.title, "Вопрос");
-        assert_eq!(d.body, "Ваше сообщение обрезано: текст вопроса после `question \\` не передан. Что делаем?");
+        assert_eq!(
+            d.body,
+            "Ваше сообщение обрезано: текст вопроса после `question \\` не передан. Что делаем?"
+        );
         assert_eq!(d.options.len(), 3, "{:?}", d.options);
-        assert!(d.options[0].starts_with("Ввести текст вручную — Напишите нужный вопрос"), "{:?}", d.options);
+        assert!(
+            d.options[0].starts_with("Ввести текст вручную — Напишите нужный вопрос"),
+            "{:?}",
+            d.options
+        );
         assert_eq!(d.type_option, Some(4));
     }
 
@@ -451,7 +540,11 @@ mod tests {
         let d = dialog(include_str!("../tests/fixtures/dialog_ask_v3.txt"));
         assert_eq!(d.title, "Prod SSH");
         assert!(d.body.starts_with("ACME-3609 (баны CrowdSec"), "{}", d.body);
-        assert!(d.body.ends_with("Ничего не меняю. Разрешаешь?"), "{}", d.body);
+        assert!(
+            d.body.ends_with("Ничего не меняю. Разрешаешь?"),
+            "{}",
+            d.body
+        );
         assert_eq!(d.options.len(), 3, "{:?}", d.options);
         assert_eq!(
             d.options[1],
@@ -463,7 +556,9 @@ mod tests {
     /// The agent's own line breaks stay (paragraphs, a list); a line the pane wrapped is joined.
     #[test]
     fn keeps_the_line_breaks_of_a_question() {
-        let d = dialog(include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt"));
+        let d = dialog(include_str!(
+            "../tests/fixtures/dialog_tabs_v3_multiline.txt"
+        ));
         assert_eq!(d.title, "Отправить Адаму в личку это сообщение?");
         assert_eq!(
             d.body,
@@ -477,17 +572,37 @@ mod tests {
 
     #[test]
     fn an_empty_line_inside_the_body_stays() {
-        let s = include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt").replace(" Ask  Адаму   Андрею   Submit", " Ask · Адаму");
+        let s = include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt")
+            .replace(" Ask  Адаму   Андрею   Submit", " Ask · Адаму");
         let d = dialog(&s);
         assert_eq!(d.title, "Адаму");
-        assert!(d.body.starts_with("Отправить Адаму в личку это сообщение?\n\nAdam, recap from today:\n• "), "{}", d.body);
+        assert!(
+            d.body.starts_with(
+                "Отправить Адаму в личку это сообщение?\n\nAdam, recap from today:\n• "
+            ),
+            "{}",
+            d.body
+        );
     }
 
     #[test]
     fn what_is_above_a_dialog_is_the_agents_work() {
-        let above = above_dialog(include_str!("../tests/fixtures/dialog_tabs_v3_multiline.txt"));
-        assert_eq!(above, ["● Черновики готовы, отправляю на согласование.", "", "› slack drafts: 2 ready"]);
-        assert_eq!(above_dialog("› grep\n● done"), ["› grep", "● done"], "no dialog: all of it");
+        let above = above_dialog(include_str!(
+            "../tests/fixtures/dialog_tabs_v3_multiline.txt"
+        ));
+        assert_eq!(
+            above,
+            [
+                "● Черновики готовы, отправляю на согласование.",
+                "",
+                "› slack drafts: 2 ready"
+            ]
+        );
+        assert_eq!(
+            above_dialog("› grep\n● done"),
+            ["› grep", "● done"],
+            "no dialog: all of it"
+        );
     }
 
     /// The free-text row holds a draft that was never sent (its Enter became a new line):
@@ -500,7 +615,10 @@ mod tests {
         assert_eq!(d.options, vec!["red — Красный", "blue — Синий"]);
         assert_eq!(d.type_option, Some(3));
         assert!(d.editing);
-        assert_eq!(d.body, "✎ typed, not sent: надо исследовать почему на проде dev пакеты и разобраться. такого по хорошему быть не должно 33");
+        assert_eq!(
+            d.body,
+            "✎ typed, not sent: надо исследовать почему на проде dev пакеты и разобраться. такого по хорошему быть не должно 33"
+        );
         assert!(!dialog(include_str!("../tests/fixtures/dialog_tabs_v2_1.txt")).editing);
     }
 
@@ -518,7 +636,13 @@ mod tests {
         assert_eq!(d.type_option, Some(3));
         let d = dialog(include_str!("../tests/fixtures/dialog_tabs_v2_2.txt"));
         assert_eq!(d.title, "Кто логинится в CRM?");
-        assert_eq!(d.options, vec!["Я — Вход в CRM выполняет пользователь (вы).", "Ты — Вход в CRM выполняет Claude (ассистент)."]);
+        assert_eq!(
+            d.options,
+            vec![
+                "Я — Вход в CRM выполняет пользователь (вы).",
+                "Ты — Вход в CRM выполняет Claude (ассистент)."
+            ]
+        );
     }
 
     /// After the last tab: the answers and Submit / Cancel. It is a question too, or the
@@ -540,7 +664,10 @@ mod tests {
         assert!(d.multi);
         assert_eq!(d.title, "Bugs");
         assert_eq!(d.body, "Which to file?");
-        assert_eq!(d.options, vec!["alpha — first", "beta — second", "gamma — third"]);
+        assert_eq!(
+            d.options,
+            vec!["alpha — first", "beta — second", "gamma — third"]
+        );
         assert_eq!(d.type_option, Some(4));
         assert_eq!(d.checked, Vec::<u8>::new());
         assert_eq!(d.cursor, Some(1));
@@ -561,7 +688,10 @@ mod tests {
         assert_eq!(d.checked, vec![1, 4]);
         assert_eq!(d.cursor, Some(4));
         assert_eq!(d.typed.as_deref(), Some("delta free"));
-        assert!(!d.editing, "digits toggle here; the text field is not a single-select draft");
+        assert!(
+            !d.editing,
+            "digits toggle here; the text field is not a single-select draft"
+        );
 
         let d = dialog(include_str!("../tests/fixtures/dialog_multi_submit.txt"));
         assert_eq!(d.cursor, Some(5));
@@ -575,7 +705,10 @@ mod tests {
         let d = dialog(include_str!("../tests/fixtures/dialog_multi_tabs.txt"));
         assert!(d.multi);
         assert_eq!(d.title, "Какие баги заводить?");
-        assert_eq!(d.options, vec!["alpha — Заводим баг alpha", "beta — Заводим баг beta"]);
+        assert_eq!(
+            d.options,
+            vec!["alpha — Заводим баг alpha", "beta — Заводим баг beta"]
+        );
         assert_eq!(d.type_option, Some(3));
         assert_eq!(d.typed, None);
         assert_eq!((d.cursor, d.submit_row), (Some(4), Some(4)));
@@ -595,7 +728,11 @@ mod tests {
             panic!("expected a dialog");
         };
         assert_eq!(d.title, "Do you want to proceed?");
-        assert!(d.body.contains("echo kitchen-probe > probe.txt"), "{}", d.body);
+        assert!(
+            d.body.contains("echo kitchen-probe > probe.txt"),
+            "{}",
+            d.body
+        );
         assert_eq!(d.options.len(), 4);
         assert_eq!(d.options[0], "Yes");
         assert_eq!(
@@ -624,15 +761,23 @@ mod tests {
     #[test]
     fn raw_summary_prefers_the_question_line() {
         let s = raw_summary(include_str!("../tests/fixtures/trust_prompt.txt"));
-        assert!(s.starts_with("Quick safety check: Is this a project"), "{s}");
-        assert_eq!(raw_summary("output\nWaiting for input\n───\nEsc to cancel\n"), "Waiting for input");
+        assert!(
+            s.starts_with("Quick safety check: Is this a project"),
+            "{s}"
+        );
+        assert_eq!(
+            raw_summary("output\nWaiting for input\n───\nEsc to cancel\n"),
+            "Waiting for input"
+        );
         assert_eq!(raw_summary(""), "blocked");
     }
 
     #[test]
     fn raw_keeps_last_30_lines() {
         let screen: String = (1..=50).map(|i| format!("line {i}\n")).collect();
-        let Parsed::Raw(text) = parse(&screen) else { panic!() };
+        let Parsed::Raw(text) = parse(&screen) else {
+            panic!()
+        };
         assert_eq!(text.lines().count(), 30);
         assert!(text.starts_with("line 21"));
     }

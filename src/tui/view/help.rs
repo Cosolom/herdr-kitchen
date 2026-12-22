@@ -40,7 +40,12 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "o (or a double click on a question) open the asker in herdr · s let sous decide · z snooze 30m",
         ],
     ),
-    ("plan", &["1-9 check / uncheck an item · space all · ⏎ approve checked · e return with comment · x reject"]),
+    (
+        "plan",
+        &[
+            "1-9 check / uncheck an item · space all · ⏎ approve checked · e return with comment · x reject",
+        ],
+    ),
     (
         "writing",
         &[
@@ -82,7 +87,11 @@ fn lines() -> Vec<Line<'static>> {
     let mut out = vec![];
     for (name, rows) in SECTIONS {
         for (i, r) in rows.iter().enumerate() {
-            let label = if i == 0 { format!("{name:<10}") } else { " ".repeat(10) };
+            let label = if i == 0 {
+                format!("{name:<10}")
+            } else {
+                " ".repeat(10)
+            };
             out.push(Line::from(vec![
                 Span::styled(label, St::default().fg(SOUS).add_modifier(Modifier::BOLD)),
                 Span::styled(r.to_string(), St::default().fg(TEXT)),
@@ -90,7 +99,10 @@ fn lines() -> Vec<Line<'static>> {
         }
         out.push(Line::raw(""));
     }
-    out.push(Line::styled("any key closes this help", St::default().fg(DIM)));
+    out.push(Line::styled(
+        "any key closes this help",
+        St::default().fg(DIM),
+    ));
     out
 }
 
@@ -101,13 +113,24 @@ pub fn draw(f: &mut Frame, area: Rect) {
     let inner = w.saturating_sub(2).max(1) as usize;
     let rows: usize = body.iter().map(|l| l.width().max(1).div_ceil(inner)).sum();
     let h = (rows as u16 + 2).min(area.height.saturating_sub(2));
-    let r = Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h };
+    let r = Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(St::default().fg(SOUS))
-        .title(Span::styled(" KEYS · F1 ", St::default().fg(SOUS).add_modifier(Modifier::BOLD)))
+        .title(Span::styled(
+            " KEYS · F1 ",
+            St::default().fg(SOUS).add_modifier(Modifier::BOLD),
+        ))
         .style(St::default().bg(PANEL_BG));
     f.render_widget(Clear, r);
-    f.render_widget(Paragraph::new(body).block(block).wrap(Wrap { trim: false }), r);
+    f.render_widget(
+        Paragraph::new(body).block(block).wrap(Wrap { trim: false }),
+        r,
+    );
 }

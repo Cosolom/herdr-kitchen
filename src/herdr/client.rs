@@ -19,7 +19,9 @@ pub struct HerdrClient {
 
 impl HerdrClient {
     pub fn new(socket: impl Into<PathBuf>) -> Self {
-        Self { socket: socket.into() }
+        Self {
+            socket: socket.into(),
+        }
     }
 
     /// Resolve the endpoint (see `choose_endpoint`).
@@ -36,7 +38,10 @@ impl HerdrClient {
         if let Some(s) = session {
             cmd.arg("--session").arg(s);
         }
-        let out = cmd.arg("status").output().context("running `herdr status`")?;
+        let out = cmd
+            .arg("status")
+            .output()
+            .context("running `herdr status`")?;
         let text = String::from_utf8_lossy(&out.stdout);
         let socket = socket_from_status(&text)
             .ok_or_else(|| anyhow::anyhow!("no `socket:` line in `herdr status` output"))?;
@@ -51,7 +56,12 @@ impl HerdrClient {
         self.call_within(method, params, transport::READ_TIMEOUT)
     }
 
-    fn call_within(&self, method: &str, params: Value, timeout: std::time::Duration) -> anyhow::Result<Value> {
+    fn call_within(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: std::time::Duration,
+    ) -> anyhow::Result<Value> {
         let conn = connect(&self.socket)
             .with_context(|| format!("connecting to herdr at {}", self.socket.display()))?;
         transport::call_timeout(conn, method, params, timeout)
@@ -69,7 +79,10 @@ pub enum Endpoint {
 /// inside a Herdr pane always inherits the live session's socket, and kitchen must
 /// never act on the live session when a different one was asked for.
 pub fn choose_endpoint(session: Option<&str>, socket: Option<&str>) -> Endpoint {
-    match (session.filter(|s| !s.is_empty()), socket.filter(|s| !s.is_empty())) {
+    match (
+        session.filter(|s| !s.is_empty()),
+        socket.filter(|s| !s.is_empty()),
+    ) {
         (Some(s), _) => Endpoint::Session(s.to_string()),
         (None, Some(p)) => Endpoint::Socket(p.to_string()),
         (None, None) => Endpoint::Default,
@@ -144,7 +157,9 @@ impl HerdrApi for HerdrClient {
             "pane.read",
             json!({"pane_id": pane_id, "source": "visible", "lines": lines, "strip_ansi": true}),
         )?;
-        Ok(str_at(&r, &["read", "text"]).unwrap_or_default().to_string())
+        Ok(str_at(&r, &["read", "text"])
+            .unwrap_or_default()
+            .to_string())
     }
 
     fn report_metadata(&self, meta: &PaneMeta) -> anyhow::Result<()> {
@@ -176,7 +191,8 @@ impl HerdrApi for HerdrClient {
         message: Option<&str>,
         resume: Option<&[String]>,
     ) -> anyhow::Result<()> {
-        let mut p = json!({"pane_id": pane_id, "source": SOURCE, "agent": agent, "state": state.as_str()});
+        let mut p =
+            json!({"pane_id": pane_id, "source": SOURCE, "agent": agent, "state": state.as_str()});
         if let Some(m) = message {
             p["message"] = json!(m);
         }
@@ -255,7 +271,11 @@ impl HerdrApi for HerdrClient {
                 .map(|p| json!({"type": "pane.agent_status_changed", "pane_id": p})),
         );
         let mut conn = connect(&self.socket)?;
-        transport::send(conn.as_mut(), "events.subscribe", json!({"subscriptions": subs}))?;
+        transport::send(
+            conn.as_mut(),
+            "events.subscribe",
+            json!({"subscriptions": subs}),
+        )?;
         let mut reader = BufReader::new(conn);
         let mut ack = String::new();
         reader.read_line(&mut ack)?;
@@ -290,8 +310,12 @@ mod tests {
 
     #[test]
     fn socket_from_status_reads_server_socket() {
-        let text = "client:\n  version: x\n\nserver:\n  status: running\n  socket: C:\\h\\herdr.sock\n";
-        assert_eq!(socket_from_status(text).as_deref(), Some(r"C:\h\herdr.sock"));
+        let text =
+            "client:\n  version: x\n\nserver:\n  status: running\n  socket: C:\\h\\herdr.sock\n";
+        assert_eq!(
+            socket_from_status(text).as_deref(),
+            Some(r"C:\h\herdr.sock")
+        );
         assert_eq!(socket_from_status("client:\n"), None);
     }
 }

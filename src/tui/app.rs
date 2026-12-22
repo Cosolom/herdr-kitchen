@@ -4,7 +4,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use serde::{Deserialize, Serialize};
 
 pub use super::editor::Editor;
@@ -117,7 +119,13 @@ pub struct Columns {
 
 impl Default for Columns {
     fn default() -> Self {
-        Self { progress: true, ctx: true, model: true, cost: true, tok: true }
+        Self {
+            progress: true,
+            ctx: true,
+            model: true,
+            cost: true,
+            tok: true,
+        }
     }
 }
 
@@ -196,7 +204,11 @@ pub enum SetAt {
 impl Settings {
     /// Moves the tenant at the cursor one place up or down; the cursor follows it.
     fn shift(&mut self, i: usize, up: bool) {
-        let j = if up { i.checked_sub(1) } else { Some(i + 1).filter(|&j| j < self.order.len()) };
+        let j = if up {
+            i.checked_sub(1)
+        } else {
+            Some(i + 1).filter(|&j| j < self.order.len())
+        };
         if let Some(j) = j {
             self.order.swap(i, j);
             self.at = SetAt::Order(j);
@@ -250,11 +262,23 @@ pub struct PlainScreen {
 /// What a confirm prompt (`y` / anything else) will do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pending {
-    Stop { agent: i64, name: String },
+    Stop {
+        agent: i64,
+        name: String,
+    },
     /// `/clear`, then the role's kitchen skill (`chef`: `/kitchen-chef`, else `/kitchen-sous`).
-    Restart { agent: i64, name: String, chef: bool },
-    Autonomy { tenant: String, mode: Autonomy },
-    PlanReject { qid: i64 },
+    Restart {
+        agent: i64,
+        name: String,
+        chef: bool,
+    },
+    Autonomy {
+        tenant: String,
+        mode: Autonomy,
+    },
+    PlanReject {
+        qid: i64,
+    },
     Reload,
 }
 
@@ -266,14 +290,32 @@ pub enum Input {
     #[default]
     None,
     Filter(String),
-    Answer { qid: i64, text: Editor },
-    Message { agent: i64, text: Editor },
+    Answer {
+        qid: i64,
+        text: Editor,
+    },
+    Message {
+        agent: i64,
+        text: Editor,
+    },
     /// A first message to a chef that is not running: it starts (or resumes) with it.
     Chef(Editor),
-    Assign { tenant: String, text: Editor },
-    Comment { qid: i64, text: Editor },
+    Assign {
+        tenant: String,
+        text: Editor,
+    },
+    Comment {
+        qid: i64,
+        text: Editor,
+    },
     /// Why a WARN is ok (or a fail): the reason the board shows.
-    Triage { tenant: String, job: String, check: String, ok: bool, text: Editor },
+    Triage {
+        tenant: String,
+        job: String,
+        check: String,
+        ok: bool,
+        text: Editor,
+    },
     Confirm(Pending),
 }
 
@@ -300,7 +342,13 @@ impl Input {
             Input::Chef(_) => DraftKey::Chef,
             Input::Assign { tenant, .. } => DraftKey::Assign(tenant.clone()),
             Input::Comment { qid, .. } => DraftKey::Comment(*qid),
-            Input::Triage { tenant, job, check, ok, .. } => DraftKey::Triage(format!("{tenant}/{job}/{check}"), *ok),
+            Input::Triage {
+                tenant,
+                job,
+                check,
+                ok,
+                ..
+            } => DraftKey::Triage(format!("{tenant}/{job}/{check}"), *ok),
             Input::None | Input::Filter(_) | Input::Confirm(_) => return None,
         })
     }
@@ -320,7 +368,9 @@ impl Input {
 
 /// The addressee of a text box: a box closed with Esc keeps its text under this key until
 /// the box is opened again for the same addressee (canvas `Thread`, prop `input = draft kept`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum DraftKey {
     Answer(i64),
     Message(i64),
@@ -334,14 +384,20 @@ pub enum DraftKey {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
     Focus(i64),
-    Answer { qid: i64, reply: Reply },
+    Answer {
+        qid: i64,
+        reply: Reply,
+    },
     Open(i64),
     Delegate(i64),
     /// An undelivered `ask` answer: send it again, or close the question.
     ResendAsk(i64),
     DropAsk(i64),
     Snooze(i64),
-    Message { agent: i64, text: String },
+    Message {
+        agent: i64,
+        text: String,
+    },
     /// Save the clipboard's image to a file for the box of this addressee: its text carries
     /// the path, which the agent reads (every box alike, as Claude Code pastes an image).
     SaveImage(DraftKey),
@@ -354,22 +410,58 @@ pub enum Act {
     /// A fresh context for the chef or a sous: `/clear`, then its kitchen skill.
     Restart(i64),
     StartSous(String),
-    Assign { tenant: String, task: String, note: Option<String> },
-    Autonomy { tenant: String, mode: Autonomy },
-    PlanApprove { qid: i64, items: Vec<u32> },
-    PlanReturn { qid: i64, comment: String },
-    PlanReject { qid: i64 },
+    Assign {
+        tenant: String,
+        task: String,
+        note: Option<String>,
+    },
+    Autonomy {
+        tenant: String,
+        mode: Autonomy,
+    },
+    PlanApprove {
+        qid: i64,
+        items: Vec<u32>,
+    },
+    PlanReturn {
+        qid: i64,
+        comment: String,
+    },
+    PlanReject {
+        qid: i64,
+    },
     PlanDeliver(i64),
     /// Inspector: run a job now, pause / resume it, ack a check, open a run directory.
-    RunJob { tenant: String, job: String },
+    RunJob {
+        tenant: String,
+        job: String,
+    },
     /// Pause or resume `kitchen jobs pause` target: `*`, a tenant, `t/job` or `t/job/check`.
-    Pause { target: String, pause: bool },
-    AckCheck { tenant: String, job: String, check: String },
+    Pause {
+        target: String,
+        pause: bool,
+    },
+    AckCheck {
+        tenant: String,
+        job: String,
+        check: String,
+    },
     /// Hand `t/job` (its failing checks) or `t/job/check` to the tenant's sous now.
-    HandToSous { target: String },
+    HandToSous {
+        target: String,
+    },
     /// Triage a WARN: ok (the run counts as PASS) or fail (the ladder starts), with why.
-    Triage { tenant: String, job: String, check: String, ok: bool, why: String },
-    OpenRun { tenant: String, path: String },
+    Triage {
+        tenant: String,
+        job: String,
+        check: String,
+        ok: bool,
+        why: String,
+    },
+    OpenRun {
+        tenant: String,
+        path: String,
+    },
     /// Open a subtask's tracker page in the browser (an http(s) URL, checked again on use).
     OpenUrl(String),
     /// Put a thread turn's text on the clipboard.
@@ -383,10 +475,14 @@ pub enum Act {
 /// red row), and its subtasks when the list has items or an error.
 pub fn side_tabs(m: &Model, n: &Node) -> Vec<SideTab> {
     let mut tabs = vec![];
-    if n.agent_id.is_some_and(|a| m.pass.iter().any(|r| r.agent_id == a)) {
+    if n.agent_id
+        .is_some_and(|a| m.pass.iter().any(|r| r.agent_id == a))
+    {
         tabs.push(SideTab::Question);
     }
-    if m.subtasks_of(n).is_some_and(|l| !l.items.is_empty() || l.error.is_some()) {
+    if m.subtasks_of(n)
+        .is_some_and(|l| !l.items.is_empty() || l.error.is_some())
+    {
         tabs.push(SideTab::Tasks);
     }
     if m.steps_of(n).is_some() {
@@ -442,11 +538,17 @@ pub enum Target {
     /// A pass item: in the pass list or in the pass beside the table.
     PassRow(i64),
     /// An answer option of a dialog (1-based, as its key).
-    PassOption { qid: i64, n: u8 },
+    PassOption {
+        qid: i64,
+        n: u8,
+    },
     /// The pass's buttons and its answer line, acting on the selected item as their key
     /// (`i`, `o`, `s`, `z`, `⏎`).
     PassKey(char),
-    PlanItem { qid: i64, idx: u32 },
+    PlanItem {
+        qid: i64,
+        idx: u32,
+    },
     HistoryRow(usize),
     /// Inspector: a tenant in the list, a row of the job table.
     InspTenant(String),
@@ -495,7 +597,11 @@ impl App {
     pub fn scroll_thread(&mut self, up: bool, by: usize) {
         let max = self.thread_max.get().unwrap_or(usize::MAX);
         let cur = self.thread_scroll.min(max);
-        self.thread_scroll = if up { cur.saturating_add(by).min(max) } else { cur.saturating_sub(by) };
+        self.thread_scroll = if up {
+            cur.saturating_add(by).min(max)
+        } else {
+            cur.saturating_sub(by)
+        };
     }
 
     /// Whether the run of tool calls keyed `key` is drawn unfolded.
@@ -521,7 +627,11 @@ impl Hits {
     /// The target at a point and the area it covers.
     pub fn hit(&self, x: u16, y: u16) -> Option<(ratatui::layout::Rect, &Target)> {
         let p = ratatui::layout::Position { x, y };
-        self.0.iter().rev().find(|(r, _)| r.contains(p)).map(|(r, t)| (*r, t))
+        self.0
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(p))
+            .map(|(r, t)| (*r, t))
     }
 }
 
@@ -642,13 +752,18 @@ fn is_tenant(n: &Node) -> bool {
 
 fn row(depth: usize, n: &Node, open: bool, m: &Model) -> VisRow {
     fn busy(n: &Node) -> bool {
-        n.children.iter().any(|c| matches!(c.disp, Disp::Working | Disp::Waiting) || busy(c))
+        n.children
+            .iter()
+            .any(|c| matches!(c.disp, Disp::Working | Disp::Waiting) || busy(c))
     }
     let has_children = !n.children.is_empty();
     let tenant = matches!(n.role, NodeRole::Sous | NodeRole::Tenant);
     VisRow {
         depth,
-        node: Node { children: vec![], ..n.clone() },
+        node: Node {
+            children: vec![],
+            ..n.clone()
+        },
         has_children,
         open: has_children && open,
         summary: false,
@@ -662,11 +777,23 @@ fn row(depth: usize, n: &Node, open: bool, m: &Model) -> VisRow {
 /// always stay).
 fn grouped_tree(app: &App, m: &Model) -> Node {
     let hidden = |n: &Node| {
-        n.tenant.as_deref().and_then(|t| m.group_of(t)).is_some_and(|g| app.toggles.hidden_groups.iter().any(|h| h == g))
+        n.tenant
+            .as_deref()
+            .and_then(|t| m.group_of(t))
+            .is_some_and(|g| app.toggles.hidden_groups.iter().any(|h| h == g))
     };
-    let mut children: Vec<Node> = m.tree.children.iter().filter(|c| !hidden(c)).cloned().collect();
+    let mut children: Vec<Node> = m
+        .tree
+        .children
+        .iter()
+        .filter(|c| !hidden(c))
+        .cloned()
+        .collect();
     order_tenants(&mut children, &app.toggles.tenant_order);
-    Node { children, ..m.tree.clone() }
+    Node {
+        children,
+        ..m.tree.clone()
+    }
 }
 
 /// Puts the tenant nodes among `nodes` in `order` (ids), those not in it after them in their
@@ -677,7 +804,12 @@ fn order_tenants(nodes: &mut [Node], order: &[String]) {
     }
     let slots: Vec<usize> = (0..nodes.len()).filter(|&i| is_tenant(&nodes[i])).collect();
     let mut tenants: Vec<Node> = slots.iter().map(|&i| nodes[i].clone()).collect();
-    let rank = |n: &Node| n.tenant.as_deref().and_then(|t| order.iter().position(|o| o == t)).unwrap_or(usize::MAX);
+    let rank = |n: &Node| {
+        n.tenant
+            .as_deref()
+            .and_then(|t| order.iter().position(|o| o == t))
+            .unwrap_or(usize::MAX)
+    };
     tenants.sort_by_key(rank);
     for (i, t) in slots.into_iter().zip(tenants) {
         nodes[i] = t;
@@ -692,17 +824,26 @@ pub fn shown_tree(app: &App, m: &Model) -> Option<Node> {
 /// The brigade rows in display order: the whole (filtered) tree with collapsed subtrees
 /// folded, or in one-level mode the children of the drilled node.
 pub fn visible(app: &App, m: &Model) -> Vec<VisRow> {
-    let Some(tree) = shown_tree(app, m) else { return vec![] };
+    let Some(tree) = shown_tree(app, m) else {
+        return vec![];
+    };
     match app.toggles.levels {
         Levels::One => {
             // Like a folder (spec 2026-12-13): the level itself heads it (⏎ goes up), its
             // children follow one step in; tenants read their summaries.
-            let base = app.drill.last().and_then(|k| find(&tree, k)).unwrap_or(&tree);
+            let base = app
+                .drill
+                .last()
+                .and_then(|k| find(&tree, k))
+                .unwrap_or(&tree);
             let mut head = row(0, base, true, m);
             head.head = true;
             head.summary = is_tenant(base);
             let focus = app.focus_on();
-            let kids = base.children.iter().filter(|c| !focus || is_tenant(c) || c.needs || c.needs_below > 0);
+            let kids = base
+                .children
+                .iter()
+                .filter(|c| !focus || is_tenant(c) || c.needs || c.needs_below > 0);
             // The cards draw the level as the breadcrumb, not as a card.
             let cards = app.toggles.view == View::Cards;
             (!cards)
@@ -743,7 +884,11 @@ fn walk_tree(n: &Node, depth: usize, top: bool, app: &App, m: &Model, out: &mut 
     r.summary = tenant && (!r.open || focus);
     out.push(r);
     if open {
-        for c in n.children.iter().filter(|c| !focus || is_tenant(c) || c.needs || c.needs_below > 0) {
+        for c in n
+            .children
+            .iter()
+            .filter(|c| !focus || is_tenant(c) || c.needs || c.needs_below > 0)
+        {
             walk_tree(c, depth + 1, false, app, m, out);
         }
     }
@@ -752,10 +897,22 @@ fn walk_tree(n: &Node, depth: usize, top: bool, app: &App, m: &Model, out: &mut 
 /// The strip's picked item as a tree: the picked tenant's node, else the root without its
 /// tenants (an unknown or hidden pick falls back to it).
 fn strip_base(app: &App, tree: &Node) -> Node {
-    let picked = app.toggles.strip_pick.as_deref().and_then(|t| strip_tenant(tree, t));
+    let picked = app
+        .toggles
+        .strip_pick
+        .as_deref()
+        .and_then(|t| strip_tenant(tree, t));
     match picked {
         Some(n) => n.clone(),
-        None => Node { children: tree.children.iter().filter(|c| !is_tenant(c)).cloned().collect(), ..tree.clone() },
+        None => Node {
+            children: tree
+                .children
+                .iter()
+                .filter(|c| !is_tenant(c))
+                .cloned()
+                .collect(),
+            ..tree.clone()
+        },
     }
 }
 
@@ -764,18 +921,35 @@ pub fn strip_node(app: &App, m: &Model, item: Option<&str>) -> Option<Node> {
     let tree = grouped_tree(app, m);
     match item {
         Some(t) => strip_tenant(&tree, t).cloned(),
-        None => Some(Node { children: tree.children.iter().filter(|c| !is_tenant(c)).cloned().collect(), ..tree }),
+        None => Some(Node {
+            children: tree
+                .children
+                .iter()
+                .filter(|c| !is_tenant(c))
+                .cloned()
+                .collect(),
+            ..tree
+        }),
     }
 }
 
 fn strip_tenant<'a>(tree: &'a Node, tenant: &str) -> Option<&'a Node> {
-    tree.children.iter().find(|c| is_tenant(c) && c.tenant.as_deref() == Some(tenant))
+    tree.children
+        .iter()
+        .find(|c| is_tenant(c) && c.tenant.as_deref() == Some(tenant))
 }
 
 /// The strip's items in order: the chef (`None`), then the shown tenants.
 pub fn strip_items(app: &App, m: &Model) -> Vec<Option<String>> {
     let tree = grouped_tree(app, m);
-    std::iter::once(None).chain(tree.children.iter().filter(|c| is_tenant(c)).map(|c| c.tenant.clone())).collect()
+    std::iter::once(None)
+        .chain(
+            tree.children
+                .iter()
+                .filter(|c| is_tenant(c))
+                .map(|c| c.tenant.clone()),
+        )
+        .collect()
 }
 
 fn next_autonomy(a: Autonomy) -> Autonomy {
@@ -788,7 +962,10 @@ fn next_autonomy(a: Autonomy) -> Autonomy {
 
 impl App {
     pub fn new(toggles: Toggles) -> Self {
-        Self { toggles, ..Default::default() }
+        Self {
+            toggles,
+            ..Default::default()
+        }
     }
 
     /// Turns a tenant group off or on in the brigade.
@@ -811,10 +988,21 @@ impl App {
     /// Opens the settings dialog on the current toggles: every configured tenant (hidden
     /// groups too) in the brigade's order.
     pub fn open_settings(&mut self, m: &Model) {
-        let mut tenants: Vec<Node> = m.tree.children.iter().filter(|c| is_tenant(c)).cloned().collect();
+        let mut tenants: Vec<Node> = m
+            .tree
+            .children
+            .iter()
+            .filter(|c| is_tenant(c))
+            .cloned()
+            .collect();
         order_tenants(&mut tenants, &self.toggles.tenant_order);
         let order = tenants.into_iter().filter_map(|n| n.tenant).collect();
-        self.settings = Some(Settings { style: self.toggles.tenant_style, cols: self.toggles.cols, order, at: SetAt::Style });
+        self.settings = Some(Settings {
+            style: self.toggles.tenant_style,
+            cols: self.toggles.cols,
+            order,
+            at: SetAt::Style,
+        });
     }
 
     /// ⏎ in the settings: applies them (the board saves the toggles) and closes.
@@ -835,7 +1023,10 @@ impl App {
             && let Some(key) = self.sel_brigade.clone()
         {
             let tree = grouped_tree(self, m);
-            let home = tree.children.iter().find(|c| is_tenant(c) && find(c, &key).is_some());
+            let home = tree
+                .children
+                .iter()
+                .find(|c| is_tenant(c) && find(c, &key).is_some());
             if home.is_some() || find(&tree, &key).is_some() {
                 self.toggles.strip_pick = home.and_then(|c| c.tenant.clone());
             }
@@ -882,7 +1073,10 @@ impl App {
             self.drill.clear();
         }
         let rows = visible(self, m);
-        if let Some(i) = rows.iter().position(|r| Some(&r.node.key) == self.sel_brigade.as_ref()) {
+        if let Some(i) = rows
+            .iter()
+            .position(|r| Some(&r.node.key) == self.sel_brigade.as_ref())
+        {
             self.last_brigade_idx = i;
             return;
         }
@@ -921,20 +1115,37 @@ impl App {
     /// or an open box for it is there. True when it was kept.
     pub fn keep_unsent(&mut self, act: &Act) -> bool {
         let (k, e) = match act {
-            Act::Answer { qid, reply: Reply::Text(t) } => (DraftKey::Answer(*qid), Editor::with_text(false, t)),
-            Act::Message { agent, text } => (DraftKey::Message(*agent), Editor::with_text(true, text)),
+            Act::Answer {
+                qid,
+                reply: Reply::Text(t),
+            } => (DraftKey::Answer(*qid), Editor::with_text(false, t)),
+            Act::Message { agent, text } => {
+                (DraftKey::Message(*agent), Editor::with_text(true, text))
+            }
             Act::Chef(text) => (DraftKey::Chef, Editor::with_text(true, text)),
             Act::Assign { tenant, task, note } => {
                 let t = match note {
                     Some(n) => format!("{task} {n}"),
                     None => task.clone(),
                 };
-                (DraftKey::Assign(tenant.clone()), Editor::with_text(false, &t))
+                (
+                    DraftKey::Assign(tenant.clone()),
+                    Editor::with_text(false, &t),
+                )
             }
-            Act::PlanReturn { qid, comment } => (DraftKey::Comment(*qid), Editor::with_text(true, comment)),
-            Act::Triage { tenant, job, check, ok, why } => {
-                (DraftKey::Triage(format!("{tenant}/{job}/{check}"), *ok), Editor::with_text(true, why))
+            Act::PlanReturn { qid, comment } => {
+                (DraftKey::Comment(*qid), Editor::with_text(true, comment))
             }
+            Act::Triage {
+                tenant,
+                job,
+                check,
+                ok,
+                why,
+            } => (
+                DraftKey::Triage(format!("{tenant}/{job}/{check}"), *ok),
+                Editor::with_text(true, why),
+            ),
             _ => return false,
         };
         if self.input.draft_key().as_ref() == Some(&k) {
@@ -966,7 +1177,13 @@ impl App {
     /// the open box's cursor, else at the end of its draft (a new draft if there is none).
     pub fn put_image(&mut self, k: &DraftKey, path: &str) {
         let r = format!("[image: {path}] ");
-        let gap = |t: &str| if t.is_empty() || t.ends_with(char::is_whitespace) { "" } else { " " };
+        let gap = |t: &str| {
+            if t.is_empty() || t.ends_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            }
+        };
         if self.input.draft_key().as_ref() == Some(k)
             && let Some(e) = self.input.editor_mut()
         {
@@ -976,7 +1193,10 @@ impl App {
         }
         let multiline = !matches!(k, DraftKey::Answer(_) | DraftKey::Assign(_));
         // The draft's editor itself, so its paste tokens stay.
-        let d = self.drafts.entry(k.clone()).or_insert_with(|| Editor::new(multiline));
+        let d = self
+            .drafts
+            .entry(k.clone())
+            .or_insert_with(|| Editor::new(multiline));
         let g = gap(&d.text());
         d.push_end(&format!("{g}{r}"));
     }
@@ -1022,8 +1242,12 @@ impl App {
     /// Ctrl+S in the open box: its text is put aside; an empty box takes the stash back; a
     /// box with text and a stash swaps them.
     pub fn stash_flip(&mut self) {
-        let Some(k) = self.input.draft_key() else { return };
-        let Some(e) = self.input.editor_mut() else { return };
+        let Some(k) = self.input.draft_key() else {
+            return;
+        };
+        let Some(e) = self.input.editor_mut() else {
+            return;
+        };
         let multiline = e.multiline();
         let had = !e.text().trim().is_empty();
         let back = self.stashes.remove(&k);
@@ -1044,9 +1268,16 @@ impl App {
     /// stays (a message, the chef), else as the addressee's draft.
     fn unstash_after_send(&mut self, sent: &Input) {
         let Some(k) = sent.draft_key() else { return };
-        let Some(e) = self.stashes.remove(&k) else { return };
+        let Some(e) = self.stashes.remove(&k) else {
+            return;
+        };
         match sent {
-            Input::Message { agent, .. } => self.input = Input::Message { agent: *agent, text: e },
+            Input::Message { agent, .. } => {
+                self.input = Input::Message {
+                    agent: *agent,
+                    text: e,
+                }
+            }
             Input::Chef(_) => self.input = Input::Chef(e),
             _ => {
                 self.drafts.insert(k, e);
@@ -1063,13 +1294,21 @@ impl App {
     /// Keep selections valid after a refresh: stay on the same id; if it is gone, take the
     /// row now at the last selected position.
     pub fn sync(&mut self, m: &Model) {
-        for t in m.tree.children.iter().filter(|t| t.role == NodeRole::Tenant) {
+        for t in m
+            .tree
+            .children
+            .iter()
+            .filter(|t| t.role == NodeRole::Tenant)
+        {
             if self.folded_once.insert(t.key.clone()) {
                 self.collapsed.insert(t.key.clone());
             }
         }
         let rows = visible(self, m);
-        match rows.iter().position(|r| Some(&r.node.key) == self.sel_brigade.as_ref()) {
+        match rows
+            .iter()
+            .position(|r| Some(&r.node.key) == self.sel_brigade.as_ref())
+        {
             Some(i) => self.last_brigade_idx = i,
             None => {
                 let i = self.last_brigade_idx.min(rows.len().saturating_sub(1));
@@ -1085,7 +1324,11 @@ impl App {
             }
         }
         self.sel_history = self.sel_history.min(m.history.len().saturating_sub(1));
-        if self.sel_insp_tenant.as_ref().is_none_or(|t| !m.insp_tenants.contains(t)) {
+        if self
+            .sel_insp_tenant
+            .as_ref()
+            .is_none_or(|t| !m.insp_tenants.contains(t))
+        {
             self.sel_insp_tenant = m.insp_tenants.first().cloned();
             self.sel_insp_row = 0;
         }
@@ -1101,18 +1344,34 @@ impl App {
 
     /// The inspector rows: the selected tenant's, or every tenant's in the tree.
     pub fn insp_rows(&self, m: &Model) -> Vec<super::inspector::InspRow> {
-        let open_job = |t: &str, job: &str| self.insp_open.get(&(t.to_string(), job.to_string())).copied();
+        let open_job = |t: &str, job: &str| {
+            self.insp_open
+                .get(&(t.to_string(), job.to_string()))
+                .copied()
+        };
         if self.toggles.insp_tree {
-            return super::inspector::tree(m, |t| self.insp_open_tenant.get(t).copied(), open_job, self.toggles.insp_problems);
+            return super::inspector::tree(
+                m,
+                |t| self.insp_open_tenant.get(t).copied(),
+                open_job,
+                self.toggles.insp_problems,
+            );
         }
-        let Some(t) = self.sel_insp_tenant.as_deref() else { return Vec::new() };
-        super::inspector::shown(super::inspector::rows(m, t), |job| open_job(t, job), self.toggles.insp_problems)
+        let Some(t) = self.sel_insp_tenant.as_deref() else {
+            return Vec::new();
+        };
+        super::inspector::shown(
+            super::inspector::rows(m, t),
+            |job| open_job(t, job),
+            self.toggles.insp_problems,
+        )
     }
 
     /// Select row `i` of `rows` (clamped) and remember its key.
     pub fn insp_pick(&mut self, rows: &[super::inspector::InspRow], i: usize) {
         self.sel_insp_row = i.min(rows.len().saturating_sub(1));
-        self.sel_insp_key = (!rows.is_empty()).then(|| super::inspector::key_of(rows, self.sel_insp_row));
+        self.sel_insp_key =
+            (!rows.is_empty()).then(|| super::inspector::key_of(rows, self.sel_insp_row));
     }
 
     /// Select the row of `k` if it is shown, else its job's, else its tenant's, else the first.
@@ -1121,7 +1380,9 @@ impl App {
         let rows = self.insp_rows(m);
         let find = |k: &RowKey| (0..rows.len()).find(|&i| &key_of(&rows, i) == k);
         let at = match k {
-            RowKey::Check(t, j, _) => find(k).or_else(|| find(&RowKey::Job(t.clone(), j.clone()))).or_else(|| find(&RowKey::Tenant(t.clone()))),
+            RowKey::Check(t, j, _) => find(k)
+                .or_else(|| find(&RowKey::Job(t.clone(), j.clone())))
+                .or_else(|| find(&RowKey::Tenant(t.clone()))),
             RowKey::Job(t, _) => find(k).or_else(|| find(&RowKey::Tenant(t.clone()))),
             RowKey::Tenant(_) => find(k),
         };
@@ -1137,8 +1398,14 @@ impl App {
     /// Space: fold or open the selected tenant or job; on a check, fold its job and select it.
     pub fn insp_fold(&mut self, m: &Model) {
         let rows = self.insp_rows(m);
-        let Some(r) = rows.get(self.sel_insp_row) else { return };
-        let open = match (&r.head, r.fold, super::inspector::is_child(&rows, self.sel_insp_row)) {
+        let Some(r) = rows.get(self.sel_insp_row) else {
+            return;
+        };
+        let open = match (
+            &r.head,
+            r.fold,
+            super::inspector::is_child(&rows, self.sel_insp_row),
+        ) {
             (Some(h), _, _) => !h.open,
             (None, Some(f), _) => !f.open,
             (None, None, true) => false,
@@ -1219,11 +1486,16 @@ impl App {
         let rows = self.insp_rows(m);
         let r = rows.get(self.sel_insp_row)?;
         if !r.handable {
-            self.status = "nothing to hand to the sous here: no failing check that is not acked or with it".into();
+            self.status =
+                "nothing to hand to the sous here: no failing check that is not acked or with it"
+                    .into();
             return None;
         }
         Some(Act::HandToSous {
-            target: match (&r.check, super::inspector::is_child(&rows, self.sel_insp_row)) {
+            target: match (
+                &r.check,
+                super::inspector::is_child(&rows, self.sel_insp_row),
+            ) {
                 (Some(c), true) => format!("{}/{}/{c}", r.tenant, r.job),
                 _ => format!("{}/{}", r.tenant, r.job),
             },
@@ -1236,10 +1508,14 @@ impl App {
         let rows = self.insp_rows(m);
         let r = rows.get(self.sel_insp_row)?;
         Some(match (&r.check, is_child(&rows, self.sel_insp_row)) {
-            (Some(c), true) => {
-                Act::Pause { target: format!("{}/{}/{c}", r.tenant, r.job), pause: r.held != Some(HeldBy::Check) }
-            }
-            _ => Act::Pause { target: format!("{}/{}", r.tenant, r.job), pause: !r.paused },
+            (Some(c), true) => Act::Pause {
+                target: format!("{}/{}/{c}", r.tenant, r.job),
+                pause: r.held != Some(HeldBy::Check),
+            },
+            _ => Act::Pause {
+                target: format!("{}/{}", r.tenant, r.job),
+                pause: !r.paused,
+            },
         })
     }
 
@@ -1262,13 +1538,18 @@ impl App {
 
     /// The pause-all button.
     pub fn insp_pause_all(&self, m: &Model) -> Act {
-        Act::Pause { target: "*".into(), pause: m.insp.holds.all().is_none() }
+        Act::Pause {
+            target: "*".into(),
+            pause: m.insp.holds.all().is_none(),
+        }
     }
 
     /// The right panel's tab for `n`: the picked one if it is there, else the first.
     pub fn side_view(&self, m: &Model, n: &Node) -> Option<SideTab> {
         let tabs = side_tabs(m, n);
-        self.side.filter(|t| tabs.contains(t)).or(tabs.first().copied())
+        self.side
+            .filter(|t| tabs.contains(t))
+            .or(tabs.first().copied())
     }
 
     /// Another agent is selected: its thread starts at the newest line, its panel on its
@@ -1286,7 +1567,10 @@ impl App {
         if rows.is_empty() {
             return;
         }
-        let cur = rows.iter().position(|r| Some(&r.node.key) == self.sel_brigade.as_ref()).unwrap_or(0);
+        let cur = rows
+            .iter()
+            .position(|r| Some(&r.node.key) == self.sel_brigade.as_ref())
+            .unwrap_or(0);
         let i = (cur as isize + delta).clamp(0, rows.len() as isize - 1) as usize;
         self.sel_brigade = Some(rows[i].node.key.clone());
         self.last_brigade_idx = i;
@@ -1297,27 +1581,47 @@ impl App {
             return;
         }
         let n = m.pass.len() as isize;
-        let cur = m.pass.iter().position(|r| Some(r.qid) == self.sel_pass).unwrap_or(0) as isize;
-        let i = if wrap { (cur + delta).rem_euclid(n) } else { (cur + delta).clamp(0, n - 1) } as usize;
+        let cur = m
+            .pass
+            .iter()
+            .position(|r| Some(r.qid) == self.sel_pass)
+            .unwrap_or(0) as isize;
+        let i = if wrap {
+            (cur + delta).rem_euclid(n)
+        } else {
+            (cur + delta).clamp(0, n - 1)
+        } as usize;
         self.sel_pass = Some(m.pass[i].qid);
         self.last_pass_idx = i;
     }
 
     pub fn selected_node(&self, m: &Model) -> Option<Node> {
         let key = self.sel_brigade.as_ref()?;
-        visible(self, m).into_iter().find(|r| &r.node.key == key).map(|r| r.node)
+        visible(self, m)
+            .into_iter()
+            .find(|r| &r.node.key == key)
+            .map(|r| r.node)
     }
 
     /// A multi question's options checked on the board, in order.
     pub fn multi_checked(&self, qid: i64) -> Vec<u8> {
-        self.multi_on.get(&qid).map(|s| s.iter().copied().collect()).unwrap_or_default()
+        self.multi_on
+            .get(&qid)
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
     }
 
     fn checked_items(&self, m: &Model, qid: i64) -> Vec<u32> {
         let unchecked = self.plan_unchecked.get(&qid);
         m.plan_items
             .get(&qid)
-            .map(|items| items.iter().map(|i| i.idx).filter(|i| unchecked.is_none_or(|u| !u.contains(i))).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|i| i.idx)
+                    .filter(|i| unchecked.is_none_or(|u| !u.contains(i)))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
@@ -1340,7 +1644,9 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     }
     app.status.clear();
     // Select mode: the terminal has the mouse; `y` or Esc takes it back, other keys work.
-    if k.modifiers.is_empty() && (k.code == KeyCode::Char('y') || (app.select && k.code == KeyCode::Esc)) {
+    if k.modifiers.is_empty()
+        && (k.code == KeyCode::Char('y') || (app.select && k.code == KeyCode::Esc))
+    {
         app.select = !app.select;
         return None;
     }
@@ -1381,7 +1687,12 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::F(12) => {
             app.mouse_debug = !app.mouse_debug;
-            app.status = if app.mouse_debug { "mouse debug on: click anywhere" } else { "mouse debug off" }.into();
+            app.status = if app.mouse_debug {
+                "mouse debug on: click anywhere"
+            } else {
+                "mouse debug off"
+            }
+            .into();
             return None;
         }
         KeyCode::Char('q') => return Some(Act::Quit),
@@ -1393,7 +1704,8 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             return None;
         }
         KeyCode::Char(c @ '1'..='4') if app.toggles.tab != Tab::Pass => {
-            app.toggles.tab = [Tab::Brigade, Tab::Pass, Tab::History, Tab::Inspector][c as usize - '1' as usize];
+            app.toggles.tab =
+                [Tab::Brigade, Tab::Pass, Tab::History, Tab::Inspector][c as usize - '1' as usize];
             return None;
         }
         KeyCode::Char('/') => {
@@ -1426,7 +1738,9 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         Tab::Pass => on_pass(app, m, k),
         Tab::History => {
             match k.code {
-                KeyCode::Up | KeyCode::Char('k') => app.sel_history = app.sel_history.saturating_sub(1),
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.sel_history = app.sel_history.saturating_sub(1)
+                }
                 KeyCode::Down | KeyCode::Char('j') => {
                     app.sel_history = (app.sel_history + 1).min(m.history.len().saturating_sub(1))
                 }
@@ -1446,13 +1760,22 @@ fn on_inspector(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     let n = rows.len();
     // A tenant's row in the tree: the keys of a job or check do nothing there.
     let on_head = rows.get(app.sel_insp_row).is_some_and(|r| r.head.is_some());
-    if on_head && matches!(k.code, KeyCode::Char('r' | 's' | 'p' | 'a' | 'o' | 'x') | KeyCode::Enter) {
+    if on_head
+        && matches!(
+            k.code,
+            KeyCode::Char('r' | 's' | 'p' | 'a' | 'o' | 'x') | KeyCode::Enter
+        )
+    {
         app.status = "select a job or check".into();
         return None;
     }
     match k.code {
-        KeyCode::Up | KeyCode::Char('k') => app.insp_pick(&rows, app.sel_insp_row.saturating_sub(1)),
-        KeyCode::Down | KeyCode::Char('j') => app.insp_pick(&rows, (app.sel_insp_row + 1).min(n.saturating_sub(1))),
+        KeyCode::Up | KeyCode::Char('k') => {
+            app.insp_pick(&rows, app.sel_insp_row.saturating_sub(1))
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            app.insp_pick(&rows, (app.sel_insp_row + 1).min(n.saturating_sub(1)))
+        }
         KeyCode::Right | KeyCode::Char('l') if app.toggles.insp_tree => app.insp_set_fold(m, true),
         KeyCode::Left | KeyCode::Char('h') if app.toggles.insp_tree => app.insp_set_fold(m, false),
         KeyCode::Char('t') => app.insp_flip_mode(m),
@@ -1461,9 +1784,16 @@ fn on_inspector(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             if ts.is_empty() {
                 return None;
             }
-            let i = ts.iter().position(|t| Some(t) == app.sel_insp_tenant.as_ref()).unwrap_or(0);
+            let i = ts
+                .iter()
+                .position(|t| Some(t) == app.sel_insp_tenant.as_ref())
+                .unwrap_or(0);
             let back = matches!(k.code, KeyCode::Left | KeyCode::Char('h'));
-            let j = if back { i.saturating_sub(1) } else { (i + 1).min(ts.len() - 1) };
+            let j = if back {
+                i.saturating_sub(1)
+            } else {
+                (i + 1).min(ts.len() - 1)
+            };
             if j != i {
                 app.sel_insp_tenant = Some(ts[j].clone());
                 let rows = app.insp_rows(m);
@@ -1472,15 +1802,25 @@ fn on_inspector(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::Char('r') => {
             let r = app.insp_row(m)?;
-            return Some(Act::RunJob { tenant: r.tenant, job: r.job });
+            return Some(Act::RunJob {
+                tenant: r.tenant,
+                job: r.job,
+            });
         }
         KeyCode::Char(c @ ('o' | 'x')) => {
             let r = app.insp_row(m)?;
-            let (Some(check), true) = (r.check, r.triage.as_ref().is_some_and(|t| t.waiting())) else {
+            let (Some(check), true) = (r.check, r.triage.as_ref().is_some_and(|t| t.waiting()))
+            else {
                 app.status = "no WARN waiting for triage here".into();
                 return None;
             };
-            app.open(Input::Triage { tenant: r.tenant, job: r.job, check, ok: c == 'o', text: Editor::new(true) });
+            app.open(Input::Triage {
+                tenant: r.tenant,
+                job: r.job,
+                check,
+                ok: c == 'o',
+                text: Editor::new(true),
+            });
         }
         KeyCode::Char('s') => return app.insp_hand_row(m),
         KeyCode::Char(' ') => app.insp_fold(m),
@@ -1493,7 +1833,11 @@ fn on_inspector(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
                 app.status = "select a check to ack".into();
                 return None;
             };
-            return Some(Act::AckCheck { tenant: r.tenant, job: r.job, check });
+            return Some(Act::AckCheck {
+                tenant: r.tenant,
+                job: r.job,
+                check,
+            });
         }
         KeyCode::Enter => {
             let r = app.insp_row(m)?;
@@ -1501,7 +1845,10 @@ fn on_inspector(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
                 app.status = "no run yet".into();
                 return None;
             };
-            return Some(Act::OpenRun { tenant: r.tenant, path });
+            return Some(Act::OpenRun {
+                tenant: r.tenant,
+                path,
+            });
         }
         _ => {}
     }
@@ -1510,16 +1857,30 @@ fn on_inspector(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
 
 /// Handle one mouse event against the clickable areas of the last frame. Clicks reuse the
 /// key handlers, so a click can do nothing a key could not.
-pub fn on_mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::Instant) -> Option<Act> {
+pub fn on_mouse(
+    app: &mut App,
+    m: &Model,
+    hits: &Hits,
+    ev: MouseEvent,
+    now: std::time::Instant,
+) -> Option<Act> {
     let act = mouse(app, m, hits, ev, now);
     if app.mouse_debug && ev.kind != MouseEventKind::Moved {
-        let what = hits.at(ev.column, ev.row).map_or("nothing".to_string(), |t| format!("{t:?}"));
+        let what = hits
+            .at(ev.column, ev.row)
+            .map_or("nothing".to_string(), |t| format!("{t:?}"));
         app.status = format!("mouse {:?} at {},{} → {what}", ev.kind, ev.column, ev.row);
     }
     act
 }
 
-fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::Instant) -> Option<Act> {
+fn mouse(
+    app: &mut App,
+    m: &Model,
+    hits: &Hits,
+    ev: MouseEvent,
+    now: std::time::Instant,
+) -> Option<Act> {
     if matches!(ev.kind, MouseEventKind::Moved | MouseEventKind::Drag(_)) {
         app.hover = Some((ev.column, ev.row));
         return None;
@@ -1551,7 +1912,10 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
     match ev.kind {
         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if !app.help => {
             // Over the subtask list the wheel scrolls the list, up to its end.
-            if matches!(hits.at(ev.column, ev.row), Some(Target::SubtaskList | Target::SubtaskRow(_))) {
+            if matches!(
+                hits.at(ev.column, ev.row),
+                Some(Target::SubtaskList | Target::SubtaskRow(_))
+            ) {
                 app.sub_scroll = if ev.kind == MouseEventKind::ScrollDown {
                     (app.sub_scroll + 1).min(app.sub_max.get())
                 } else {
@@ -1560,11 +1924,18 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
                 return None;
             }
             // Over the thread the wheel scrolls the thread, not the brigade's selection.
-            if matches!(hits.at(ev.column, ev.row), Some(Target::ThreadText | Target::ToolRun(_) | Target::Turn(_))) {
+            if matches!(
+                hits.at(ev.column, ev.row),
+                Some(Target::ThreadText | Target::ToolRun(_) | Target::Turn(_))
+            ) {
                 app.scroll_thread(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
                 return None;
             }
-            let code = if ev.kind == MouseEventKind::ScrollDown { KeyCode::Down } else { KeyCode::Up };
+            let code = if ev.kind == MouseEventKind::ScrollDown {
+                KeyCode::Down
+            } else {
+                KeyCode::Up
+            };
             return on_key(app, m, plain(code));
         }
         MouseEventKind::Down(MouseButton::Left) => {}
@@ -1575,7 +1946,10 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
         return None;
     }
     let t = hits.at(ev.column, ev.row)?.clone();
-    let double = app.last_click.as_ref().is_some_and(|(prev, at)| *prev == t && now.duration_since(*at) <= DOUBLE_CLICK);
+    let double = app
+        .last_click
+        .as_ref()
+        .is_some_and(|(prev, at)| *prev == t && now.duration_since(*at) <= DOUBLE_CLICK);
     // A double click is consumed: a third click starts over.
     app.last_click = if double { None } else { Some((t.clone(), now)) };
     app.status.clear();
@@ -1607,7 +1981,12 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
             None
         }
         // Only drawn while the dialog is open, which takes the clicks above.
-        Target::SetStyle(_) | Target::SetCol(_) | Target::SetRow(_) | Target::SetMove(..) | Target::SetSave | Target::SetCancel => None,
+        Target::SetStyle(_)
+        | Target::SetCol(_)
+        | Target::SetRow(_)
+        | Target::SetMove(..)
+        | Target::SetSave
+        | Target::SetCancel => None,
         Target::Group(g) => {
             app.toggle_group(m, &g);
             None
@@ -1637,7 +2016,11 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
             }
             app.sel_brigade = Some(key);
             app.sync(m);
-            if double { on_brigade(app, m, plain(KeyCode::Enter)) } else { None }
+            if double {
+                on_brigade(app, m, plain(KeyCode::Enter))
+            } else {
+                None
+            }
         }
         Target::PassRow(qid) => {
             app.toggles.tab = Tab::Pass;
@@ -1649,9 +2032,18 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
         Target::PassOption { qid, n } => {
             app.sel_pass = Some(qid);
             app.sync(m);
-            (app.sel_pass == Some(qid)).then(|| on_pass(app, m, plain(KeyCode::Char((b'0' + n) as char))))?
+            (app.sel_pass == Some(qid))
+                .then(|| on_pass(app, m, plain(KeyCode::Char((b'0' + n) as char))))?
         }
-        Target::PassKey(c) => on_pass(app, m, plain(if c == '⏎' { KeyCode::Enter } else { KeyCode::Char(c) })),
+        Target::PassKey(c) => on_pass(
+            app,
+            m,
+            plain(if c == '⏎' {
+                KeyCode::Enter
+            } else {
+                KeyCode::Char(c)
+            }),
+        ),
         Target::PlanItem { qid, idx } => {
             app.sel_pass = Some(qid);
             app.sync(m);
@@ -1678,10 +2070,16 @@ fn mouse(app: &mut App, m: &Model, hits: &Hits, ev: MouseEvent, now: std::time::
                 return None;
             }
             // An escalation waiting for the author: answer it on the pass; else open the run.
-            if let Some(qid) = app.insp_row(m).and_then(|r| super::inspector::open_question(m, &r)) {
+            if let Some(qid) = app
+                .insp_row(m)
+                .and_then(|r| super::inspector::open_question(m, &r))
+            {
                 // Snoozed: not in the pass's list; the pass would select another question.
                 if !m.pass.iter().any(|r| r.qid == qid) {
-                    app.status = format!("pass #{qid} is snoozed{}", super::inspector::snoozed_till(m, qid));
+                    app.status = format!(
+                        "pass #{qid} is snoozed{}",
+                        super::inspector::snoozed_till(m, qid)
+                    );
                     return None;
                 }
                 app.toggles.tab = Tab::Pass;
@@ -1760,9 +2158,15 @@ fn on_input(app: &mut App, k: KeyEvent) -> Option<Act> {
         app.input = Input::Filter(t);
         return None;
     }
-    let plain_enter = k.code == KeyCode::Enter && !k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+    let plain_enter = k.code == KeyCode::Enter
+        && !k
+            .modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
     // An image key: caught before the editor (which would take ctrl+v for a page down).
-    if k.code == KeyCode::Char('v') && k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+    if k.code == KeyCode::Char('v')
+        && k.modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
         app.input = input;
         return image_paste(app);
     }
@@ -1798,7 +2202,10 @@ fn on_input(app: &mut App, k: KeyEvent) -> Option<Act> {
 
 /// ⏎ in a box: the act it sends, or none (the box stays open when there is nothing to send).
 fn send(app: &mut App, input: Input) -> Option<Act> {
-    let t = input.editor().map(|e| e.text().trim().to_string()).unwrap_or_default();
+    let t = input
+        .editor()
+        .map(|e| e.text().trim().to_string())
+        .unwrap_or_default();
     if t.is_empty() {
         // Nothing to send: the box stays open.
         app.input = input;
@@ -1808,7 +2215,14 @@ fn send(app: &mut App, input: Input) -> Option<Act> {
         // A multi question's text goes with the options checked on the board.
         Input::Answer { qid, .. } => {
             let options = app.multi_checked(qid);
-            let reply = if options.is_empty() { Reply::Text(t) } else { Reply::Many { options, text: Some(t) } };
+            let reply = if options.is_empty() {
+                Reply::Text(t)
+            } else {
+                Reply::Many {
+                    options,
+                    text: Some(t),
+                }
+            };
             Some(Act::Answer { qid, reply })
         }
         Input::Message { agent, .. } => Some(Act::Message { agent, text: t }),
@@ -1821,7 +2235,19 @@ fn send(app: &mut App, input: Input) -> Option<Act> {
             Some(Act::Assign { tenant, task, note })
         }
         Input::Comment { qid, .. } => Some(Act::PlanReturn { qid, comment: t }),
-        Input::Triage { tenant, job, check, ok, .. } => Some(Act::Triage { tenant, job, check, ok, why: t }),
+        Input::Triage {
+            tenant,
+            job,
+            check,
+            ok,
+            ..
+        } => Some(Act::Triage {
+            tenant,
+            job,
+            check,
+            ok,
+            why: t,
+        }),
         Input::None | Input::Filter(_) | Input::Confirm(_) => None,
     }
 }
@@ -1879,13 +2305,19 @@ fn drill_into(app: &mut App, m: &Model, key: NodeKey) {
 
 /// What ⏎ does on the selected brigade row, as the thread header's hint reads it.
 pub fn enter_hint(app: &App, m: &Model) -> &'static str {
-    let Some(key) = app.sel_brigade.as_ref() else { return "open in herdr" };
+    let Some(key) = app.sel_brigade.as_ref() else {
+        return "open in herdr";
+    };
     if app.toggles.levels == Levels::One {
         if app.is_head(key) {
             if !app.drill.is_empty() {
                 return "up a level";
             }
-        } else if shown_tree(app, m).as_ref().and_then(|t| find(t, key)).is_some_and(|n| !n.children.is_empty()) {
+        } else if shown_tree(app, m)
+            .as_ref()
+            .and_then(|t| find(t, key))
+            .is_some_and(|n| !n.children.is_empty())
+        {
             return "open";
         }
     }
@@ -1914,7 +2346,9 @@ fn jump_needs(app: &mut App, m: &Model, forward: bool) {
         app.status = "nothing needs you".into();
         return;
     }
-    let at = all.iter().position(|(k, _)| Some(k) == app.sel_brigade.as_ref());
+    let at = all
+        .iter()
+        .position(|(k, _)| Some(k) == app.sel_brigade.as_ref());
     let i = match (at, forward) {
         (Some(i), true) => (i + 1) % all.len(),
         (Some(i), false) => (i + all.len() - 1) % all.len(),
@@ -1930,9 +2364,16 @@ fn jump_needs(app: &mut App, m: &Model, forward: bool) {
             if app.toggles.levels == Levels::Tenants {
                 // The strip picks the tenant the row is in (the chef's own rows: the chef).
                 let tree = shown_tree(app, m);
-                let in_tenant = |k: &NodeKey| tree.as_ref().and_then(|t| find(t, k)).filter(|n| is_tenant(n));
-                app.toggles.strip_pick =
-                    ups.iter().chain(std::iter::once(&key)).find_map(in_tenant).and_then(|n| n.tenant.clone());
+                let in_tenant = |k: &NodeKey| {
+                    tree.as_ref()
+                        .and_then(|t| find(t, k))
+                        .filter(|n| is_tenant(n))
+                };
+                app.toggles.strip_pick = ups
+                    .iter()
+                    .chain(std::iter::once(&key))
+                    .find_map(in_tenant)
+                    .and_then(|n| n.tenant.clone());
             }
         }
         Levels::One => app.drill = ups.into_iter().skip(1).collect(),
@@ -1955,12 +2396,22 @@ fn go_up(app: &mut App, m: &Model) {
 /// ← / →. Tree (table, all levels): fold / unfold, then parent / first child. One level in
 /// the table: up a level / into the selected node. Cards: the previous / next card.
 fn arrow_lr(app: &mut App, m: &Model, right: bool) {
-    let Some(tree) = shown_tree(app, m) else { return };
+    let Some(tree) = shown_tree(app, m) else {
+        return;
+    };
     let cards = app.toggles.view == View::Cards;
     // In the strip mode the tree is the picked item's.
-    let tree = if app.toggles.levels == Levels::Tenants && !cards { strip_base(app, &tree) } else { tree };
-    let Some(key) = app.sel_brigade.clone() else { return };
-    let Some(node) = find(&tree, &key) else { return };
+    let tree = if app.toggles.levels == Levels::Tenants && !cards {
+        strip_base(app, &tree)
+    } else {
+        tree
+    };
+    let Some(key) = app.sel_brigade.clone() else {
+        return;
+    };
+    let Some(node) = find(&tree, &key) else {
+        return;
+    };
     let has_kids = !node.children.is_empty();
     match (app.toggles.levels, cards) {
         (Levels::One, true) => app.move_brigade(m, if right { 1 } else { -1 }),
@@ -2007,21 +2458,27 @@ fn arrow_lr(app: &mut App, m: &Model, right: bool) {
 /// ↑↓ in the all-levels card grid: to the card one grid row up or down (a cook picked inside
 /// a card moves with its card); above the top row is the chef line, the tree's root.
 fn card_rows(app: &mut App, m: &Model, down: bool) {
-    let Some(tree) = shown_tree(app, m) else { return };
+    let Some(tree) = shown_tree(app, m) else {
+        return;
+    };
     let tops: Vec<&Node> = tree.children.iter().collect();
     if tops.is_empty() {
         return;
     }
     let cols = app.grid_cols.get().max(1);
     let key = app.sel_brigade.clone();
-    let cur = key.as_ref().and_then(|k| tops.iter().position(|c| find(c, k).is_some()));
+    let cur = key
+        .as_ref()
+        .and_then(|k| tops.iter().position(|c| find(c, k).is_some()));
     let next = match (cur, down) {
         (None, true) => Some(tops[0].key.clone()),
         (None, false) => None,
         (Some(i), false) if i < cols => Some(tree.key.clone()),
         (Some(i), false) => Some(tops[i - cols].key.clone()),
         // The last grid row may be short: down from above it lands on its last card.
-        (Some(i), true) if i / cols < (tops.len() - 1) / cols => Some(tops[(i + cols).min(tops.len() - 1)].key.clone()),
+        (Some(i), true) if i / cols < (tops.len() - 1) / cols => {
+            Some(tops[(i + cols).min(tops.len() - 1)].key.clone())
+        }
         (Some(i), true) => Some(tops[i].key.clone()),
     };
     if let Some(k) = next {
@@ -2034,7 +2491,9 @@ fn card_rows(app: &mut App, m: &Model, down: bool) {
 /// flip the style, ←→ pick a column and space show / hide it, shift+↑↓ or K / J move a
 /// tenant, ⏎ saves, esc cancels.
 fn on_settings(app: &mut App, m: &Model, k: KeyEvent) {
-    let Some(s) = app.settings.as_mut() else { return };
+    let Some(s) = app.settings.as_mut() else {
+        return;
+    };
     let n = s.order.len();
     let shift = k.modifiers.contains(KeyModifiers::SHIFT);
     let first_col = SetAt::Col(Col::ALL[0]);
@@ -2049,7 +2508,11 @@ fn on_settings(app: &mut App, m: &Model, k: KeyEvent) {
         (KeyCode::BackTab, SetAt::Col(_)) => s.at = SetAt::Style,
         (KeyCode::BackTab, SetAt::Order(_)) => s.at = first_col,
         (KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right, SetAt::Style) => {
-            s.style = if s.style == TenantStyle::Short { TenantStyle::Full } else { TenantStyle::Short };
+            s.style = if s.style == TenantStyle::Short {
+                TenantStyle::Full
+            } else {
+                TenantStyle::Short
+            };
         }
         (KeyCode::Down | KeyCode::Char('j'), SetAt::Style) if !shift => s.at = first_col,
         (KeyCode::Left | KeyCode::Char('h'), SetAt::Col(c)) => s.at = SetAt::Col(c.step(-1)),
@@ -2063,7 +2526,9 @@ fn on_settings(app: &mut App, m: &Model, k: KeyEvent) {
         (KeyCode::Char('J'), SetAt::Order(i)) => s.shift(i, false),
         (KeyCode::Up | KeyCode::Char('k'), SetAt::Order(0)) => s.at = first_col,
         (KeyCode::Up | KeyCode::Char('k'), SetAt::Order(i)) => s.at = SetAt::Order(i - 1),
-        (KeyCode::Down | KeyCode::Char('j'), SetAt::Order(i)) => s.at = SetAt::Order((i + 1).min(n.saturating_sub(1))),
+        (KeyCode::Down | KeyCode::Char('j'), SetAt::Order(i)) => {
+            s.at = SetAt::Order((i + 1).min(n.saturating_sub(1)))
+        }
         _ => {}
     }
 }
@@ -2110,7 +2575,10 @@ pub fn session_keys(n: &Node) -> &'static [char] {
 fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     if app.toggles.view == View::Cards
         && app.toggles.levels != Levels::One
-        && matches!(k.code, KeyCode::Up | KeyCode::Down | KeyCode::Char('j' | 'k'))
+        && matches!(
+            k.code,
+            KeyCode::Up | KeyCode::Down | KeyCode::Char('j' | 'k')
+        )
     {
         card_rows(app, m, matches!(k.code, KeyCode::Down | KeyCode::Char('j')));
         return None;
@@ -2169,9 +2637,16 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::Char(c @ ('[' | ']')) if app.toggles.levels == Levels::Tenants => {
             let items = strip_items(app, m);
-            let at = items.iter().position(|t| *t == app.toggles.strip_pick).unwrap_or(0);
+            let at = items
+                .iter()
+                .position(|t| *t == app.toggles.strip_pick)
+                .unwrap_or(0);
             let n = items.len();
-            let next = if c == ']' { (at + 1) % n } else { (at + n - 1) % n };
+            let next = if c == ']' {
+                (at + 1) % n
+            } else {
+                (at + n - 1) % n
+            };
             app.pick_strip(m, items[next].clone());
             return None;
         }
@@ -2185,7 +2660,11 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             return None;
         }
         KeyCode::Char('v') => {
-            app.toggles.view = if app.toggles.view == View::Table { View::Cards } else { View::Table }
+            app.toggles.view = if app.toggles.view == View::Table {
+                View::Cards
+            } else {
+                View::Table
+            }
         }
         KeyCode::Char('c') => {
             app.toggles.style = match app.toggles.style {
@@ -2222,7 +2701,9 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
                 }
             }
             if node.role == NodeRole::Commis {
-                return parent_of(&m.tree, &node.key).and_then(|p| p.agent_id).map(Act::Focus);
+                return parent_of(&m.tree, &node.key)
+                    .and_then(|p| p.agent_id)
+                    .map(Act::Focus);
             }
             if agent.is_none() {
                 app.status = "nothing to open here".into();
@@ -2243,7 +2724,10 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::Char('m' | 'i') if node.role != NodeRole::Commis => {
             match agent {
-                Some(a) => app.open(Input::Message { agent: a, text: Editor::new(true) }),
+                Some(a) => app.open(Input::Message {
+                    agent: a,
+                    text: Editor::new(true),
+                }),
                 // The top row with no chef yet: the first message starts it.
                 None if node.role == NodeRole::Kitchen => app.open(Input::Chef(Editor::new(true))),
                 None => {}
@@ -2272,14 +2756,21 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             if c == 'C' {
                 return Some(Act::Compact(a));
             }
-            app.input = Input::Confirm(Pending::Restart { agent: a, name: node.name.clone(), chef });
+            app.input = Input::Confirm(Pending::Restart {
+                agent: a,
+                name: node.name.clone(),
+                chef,
+            });
             None
         }
         KeyCode::Char('x') => {
             if node.role == NodeRole::Cook
                 && let Some(a) = agent
             {
-                app.input = Input::Confirm(Pending::Stop { agent: a, name: node.name.clone() });
+                app.input = Input::Confirm(Pending::Stop {
+                    agent: a,
+                    name: node.name.clone(),
+                });
             } else {
                 app.status = "only cooks are stopped from the board".into();
             }
@@ -2296,7 +2787,10 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         KeyCode::Char('A') => {
             // Any row of a tenant (its sous, a cook, a commis, the inspector) assigns to its sous.
             if let Some(t) = &node.tenant {
-                app.open(Input::Assign { tenant: t.clone(), text: Editor::new(false) });
+                app.open(Input::Assign {
+                    tenant: t.clone(),
+                    text: Editor::new(false),
+                });
             }
             None
         }
@@ -2304,7 +2798,10 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             if let (Some(t), Some(a)) = (&node.tenant, node.autonomy)
                 && matches!(node.role, NodeRole::Tenant | NodeRole::Sous)
             {
-                app.input = Input::Confirm(Pending::Autonomy { tenant: t.clone(), mode: next_autonomy(a) });
+                app.input = Input::Confirm(Pending::Autonomy {
+                    tenant: t.clone(),
+                    mode: next_autonomy(a),
+                });
             }
             None
         }
@@ -2335,7 +2832,11 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     }
     let q = m.questions.get(&qid)?;
     if q.kind == QKind::Plan {
-        let all: BTreeSet<u32> = m.plan_items.get(&qid).map(|v| v.iter().map(|i| i.idx).collect()).unwrap_or_default();
+        let all: BTreeSet<u32> = m
+            .plan_items
+            .get(&qid)
+            .map(|v| v.iter().map(|i| i.idx).collect())
+            .unwrap_or_default();
         return match k.code {
             KeyCode::Char(c @ '1'..='9') => {
                 let n = c as u32 - '0' as u32;
@@ -2361,7 +2862,10 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
                 Some(Act::PlanApprove { qid, items })
             }
             KeyCode::Char('e') => {
-                app.open(Input::Comment { qid, text: Editor::new(true) });
+                app.open(Input::Comment {
+                    qid,
+                    text: Editor::new(true),
+                });
                 None
             }
             KeyCode::Char('x') => {
@@ -2373,7 +2877,8 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         };
     }
     // An `ask` whose answer came back undelivered: kitchen's options (canvas `Pass` prop `ask`).
-    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed && !row.delegated {
+    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed && !row.delegated
+    {
         return match k.code {
             KeyCode::Char('1') => Some(Act::ResendAsk(qid)),
             KeyCode::Char('2' | 's') => Some(Act::Delegate(qid)),
@@ -2398,27 +2903,47 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             KeyCode::Enter => {
                 let options = app.multi_checked(qid);
                 if options.is_empty() {
-                    app.status = "nothing checked (1-9 or a click toggles one, i adds a text)".into();
+                    app.status =
+                        "nothing checked (1-9 or a click toggles one, i adds a text)".into();
                     return None;
                 }
-                return Some(Act::Answer { qid, reply: Reply::Many { options, text: None } });
+                return Some(Act::Answer {
+                    qid,
+                    reply: Reply::Many {
+                        options,
+                        text: None,
+                    },
+                });
             }
             _ => {}
         }
     }
-    let dialog = matches!(q.kind, QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal | QKind::Ask) && !row.delegated;
+    let dialog = matches!(
+        q.kind,
+        QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal | QKind::Ask
+    ) && !row.delegated;
     match k.code {
         KeyCode::Char(c @ '1'..='9') if dialog => {
             let n = c as u8 - b'0';
-            (usize::from(n) <= q.options.len()).then_some(Act::Answer { qid, reply: Reply::Option(n) })
+            (usize::from(n) <= q.options.len()).then_some(Act::Answer {
+                qid,
+                reply: Reply::Option(n),
+            })
         }
         KeyCode::Char('i') if dialog && q.type_option.is_some() => {
-            app.open(Input::Answer { qid, text: Editor::new(false) });
+            app.open(Input::Answer {
+                qid,
+                text: Editor::new(false),
+            });
             None
         }
         KeyCode::Char('o') => Some(Act::Open(qid)),
         // The sous asks a proposal: it cannot decide it.
-        KeyCode::Char('s') if dialog && (!q.options.is_empty() || q.kind == QKind::Ask) && q.kind != QKind::Proposal => {
+        KeyCode::Char('s')
+            if dialog
+                && (!q.options.is_empty() || q.kind == QKind::Ask)
+                && q.kind != QKind::Proposal =>
+        {
             Some(Act::Delegate(qid))
         }
         KeyCode::Char('z') => Some(Act::Snooze(qid)),
@@ -2429,7 +2954,7 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ledger::{Agent, Question, QStatus, Role};
+    use crate::ledger::{Agent, QStatus, Question, Role};
     use crate::tui::model::{Inputs, TenantView, build_model};
 
     fn key(c: KeyCode) -> KeyEvent {
@@ -2474,7 +2999,11 @@ mod tests {
             owner: "human".into(),
             kind,
             text: "Pick?".into(),
-            options: if kind == QKind::Dialog { vec!["x".into(), "y".into()] } else { vec![] },
+            options: if kind == QKind::Dialog {
+                vec!["x".into(), "y".into()]
+            } else {
+                vec![]
+            },
             type_option,
             raw: None,
             status: QStatus::Open,
@@ -2536,9 +3065,15 @@ mod tests {
         let m = model(vec![]);
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(8));
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Focus(8)));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Focus(8))
+        );
         select(&mut app, &m, NodeKey::Agent(9));
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Focus(7)));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Focus(7))
+        );
     }
 
     #[test]
@@ -2547,16 +3082,37 @@ mod tests {
         let mut app = App::default();
         app.toggles.levels = Levels::One;
         app.sync(&m);
-        let rows: Vec<NodeKey> = visible(&app, &m).iter().map(|r| r.node.key.clone()).collect();
-        assert_eq!(rows, vec![NodeKey::Root, NodeKey::Agent(5), NodeKey::Tenant("b".into())], "the chef heads its children");
+        let rows: Vec<NodeKey> = visible(&app, &m)
+            .iter()
+            .map(|r| r.node.key.clone())
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                NodeKey::Root,
+                NodeKey::Agent(5),
+                NodeKey::Tenant("b".into())
+            ],
+            "the chef heads its children"
+        );
         select(&mut app, &m, NodeKey::Agent(5));
         assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), None);
         assert_eq!(app.drill, vec![NodeKey::Agent(5)]);
-        let rows: Vec<NodeKey> = visible(&app, &m).iter().map(|r| r.node.key.clone()).collect();
-        assert_eq!(rows[..3], [NodeKey::Agent(5), NodeKey::Agent(7), NodeKey::Agent(8)]);
+        let rows: Vec<NodeKey> = visible(&app, &m)
+            .iter()
+            .map(|r| r.node.key.clone())
+            .collect();
+        assert_eq!(
+            rows[..3],
+            [NodeKey::Agent(5), NodeKey::Agent(7), NodeKey::Agent(8)]
+        );
         on_key(&mut app, &m, key(KeyCode::Backspace));
         assert!(app.drill.is_empty());
-        assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)), "selection returns to where we came from");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Agent(5)),
+            "selection returns to where we came from"
+        );
     }
 
     #[test]
@@ -2566,11 +3122,28 @@ mod tests {
         app.toggles.levels = Levels::One;
         app.toggles.tenant_order = vec!["b".into(), "gone".into()];
         app.sync(&m);
-        let rows: Vec<NodeKey> = visible(&app, &m).iter().map(|r| r.node.key.clone()).collect();
-        assert_eq!(rows, vec![NodeKey::Root, NodeKey::Tenant("b".into()), NodeKey::Agent(5)]);
+        let rows: Vec<NodeKey> = visible(&app, &m)
+            .iter()
+            .map(|r| r.node.key.clone())
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                NodeKey::Root,
+                NodeKey::Tenant("b".into()),
+                NodeKey::Agent(5)
+            ]
+        );
         app.toggles.tenant_order = vec![];
-        let rows: Vec<NodeKey> = visible(&app, &m).iter().map(|r| r.node.key.clone()).collect();
-        assert_eq!(rows[1..], [NodeKey::Agent(5), NodeKey::Tenant("b".into())], "no order: config order");
+        let rows: Vec<NodeKey> = visible(&app, &m)
+            .iter()
+            .map(|r| r.node.key.clone())
+            .collect();
+        assert_eq!(
+            rows[1..],
+            [NodeKey::Agent(5), NodeKey::Tenant("b".into())],
+            "no order: config order"
+        );
     }
 
     #[test]
@@ -2579,9 +3152,21 @@ mod tests {
         let mut app = App::default();
         app.toggles.levels = Levels::Tenants;
         app.sync(&m);
-        let keys = |app: &App| visible(app, &m).iter().map(|r| (r.depth, r.node.key.clone())).collect::<Vec<_>>();
-        assert_eq!(keys(&app), vec![(0, NodeKey::Root)], "the chef alone: no tenants under it");
-        assert!(!visible(&app, &m)[0].has_children, "its tenants are not its children here");
+        let keys = |app: &App| {
+            visible(app, &m)
+                .iter()
+                .map(|r| (r.depth, r.node.key.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            keys(&app),
+            vec![(0, NodeKey::Root)],
+            "the chef alone: no tenants under it"
+        );
+        assert!(
+            !visible(&app, &m)[0].has_children,
+            "its tenants are not its children here"
+        );
         app.toggles.strip_pick = Some("a".into());
         assert_eq!(
             keys(&app),
@@ -2594,7 +3179,11 @@ mod tests {
             ]
         );
         app.toggles.strip_pick = Some("gone".into());
-        assert_eq!(keys(&app), vec![(0, NodeKey::Root)], "an unknown pick falls back to the chef");
+        assert_eq!(
+            keys(&app),
+            vec![(0, NodeKey::Root)],
+            "an unknown pick falls back to the chef"
+        );
     }
 
     #[test]
@@ -2606,11 +3195,21 @@ mod tests {
         on_key(&mut app, &m, key(KeyCode::Char('l')));
         assert_eq!(app.toggles.levels, Levels::Tenants);
         on_key(&mut app, &m, key(KeyCode::Char(']')));
-        assert_eq!((app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()), (Some("a"), Some(NodeKey::Agent(5))));
+        assert_eq!(
+            (app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()),
+            (Some("a"), Some(NodeKey::Agent(5)))
+        );
         on_key(&mut app, &m, key(KeyCode::Char(']')));
-        assert_eq!((app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()), (Some("b"), Some(NodeKey::Tenant("b".into()))));
+        assert_eq!(
+            (app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()),
+            (Some("b"), Some(NodeKey::Tenant("b".into())))
+        );
         on_key(&mut app, &m, key(KeyCode::Char(']')));
-        assert_eq!((app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()), (None, Some(NodeKey::Root)), "wraps to the chef");
+        assert_eq!(
+            (app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()),
+            (None, Some(NodeKey::Root)),
+            "wraps to the chef"
+        );
         on_key(&mut app, &m, key(KeyCode::Char('[')));
         assert_eq!(app.toggles.strip_pick.as_deref(), Some("b"));
         on_key(&mut app, &m, key(KeyCode::Char('l')));
@@ -2625,25 +3224,59 @@ mod tests {
         app.sync(&m);
         on_key(&mut app, &m, key(KeyCode::Char(',')));
         let s = app.settings.clone().expect("open on any tab");
-        assert_eq!((s.order.clone(), s.style, s.at), (vec!["a".to_string(), "b".into()], TenantStyle::Short, SetAt::Style));
+        assert_eq!(
+            (s.order.clone(), s.style, s.at),
+            (
+                vec!["a".to_string(), "b".into()],
+                TenantStyle::Short,
+                SetAt::Style
+            )
+        );
         on_key(&mut app, &m, key(KeyCode::Tab));
-        assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Col(Col::Progress), "tab: the next section");
+        assert_eq!(
+            app.settings.as_ref().unwrap().at,
+            SetAt::Col(Col::Progress),
+            "tab: the next section"
+        );
         on_key(&mut app, &m, key(KeyCode::Tab));
         assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Order(0));
         on_key(&mut app, &m, key(KeyCode::Down));
         assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Order(1));
-        on_key(&mut app, &m, KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+        on_key(
+            &mut app,
+            &m,
+            KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT),
+        );
         let s = app.settings.clone().unwrap();
-        assert_eq!((s.order.clone(), s.at), (vec!["b".to_string(), "a".into()], SetAt::Order(0)), "the tenant moves with the cursor");
+        assert_eq!(
+            (s.order.clone(), s.at),
+            (vec!["b".to_string(), "a".into()], SetAt::Order(0)),
+            "the tenant moves with the cursor"
+        );
         on_key(&mut app, &m, key(KeyCode::Char('J')));
-        assert_eq!(app.settings.as_ref().unwrap().order, vec!["a".to_string(), "b".into()]);
+        assert_eq!(
+            app.settings.as_ref().unwrap().order,
+            vec!["a".to_string(), "b".into()]
+        );
         on_key(&mut app, &m, key(KeyCode::Char('K')));
         on_key(&mut app, &m, key(KeyCode::Up));
-        assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Col(Col::Progress), "up from the first tenant: the columns");
+        assert_eq!(
+            app.settings.as_ref().unwrap().at,
+            SetAt::Col(Col::Progress),
+            "up from the first tenant: the columns"
+        );
         on_key(&mut app, &m, key(KeyCode::Up));
-        assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Style, "up from the columns: the style");
+        assert_eq!(
+            app.settings.as_ref().unwrap().at,
+            SetAt::Style,
+            "up from the columns: the style"
+        );
         on_key(&mut app, &m, key(KeyCode::Char(' ')));
-        assert_eq!(app.toggles.tenant_style, TenantStyle::Short, "nothing applies before saving");
+        assert_eq!(
+            app.toggles.tenant_style,
+            TenantStyle::Short,
+            "nothing applies before saving"
+        );
         on_key(&mut app, &m, key(KeyCode::Enter));
         assert!(app.settings.is_none());
         assert_eq!(app.toggles.tenant_order, vec!["b".to_string(), "a".into()]);
@@ -2663,13 +3296,20 @@ mod tests {
         assert_eq!(app.toggles.tenant_style, TenantStyle::Short);
         on_key(&mut app, &m, key(KeyCode::Char(',')));
         let before = app.sel_brigade.clone();
-        let mut tap = |t: Target| on_mouse(&mut app, &m, &hits(vec![t]), click(1, 0), Instant::now());
+        let mut tap =
+            |t: Target| on_mouse(&mut app, &m, &hits(vec![t]), click(1, 0), Instant::now());
         tap(Target::SetMove(1, true));
         tap(Target::Row(NodeKey::Agent(8)));
         tap(Target::SetStyle(TenantStyle::Full));
         tap(Target::SetSave);
-        assert_eq!(app.sel_brigade, before, "the board under the dialog takes no click");
-        assert_eq!((app.toggles.tenant_style, app.toggles.tenant_order.clone()), (TenantStyle::Full, vec!["b".to_string(), "a".into()]));
+        assert_eq!(
+            app.sel_brigade, before,
+            "the board under the dialog takes no click"
+        );
+        assert_eq!(
+            (app.toggles.tenant_style, app.toggles.tenant_order.clone()),
+            (TenantStyle::Full, vec!["b".to_string(), "a".into()])
+        );
     }
 
     #[test]
@@ -2678,7 +3318,10 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(9));
         app.set_levels(&m, Levels::Tenants);
-        assert_eq!((app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()), (Some("a"), Some(NodeKey::Agent(9))));
+        assert_eq!(
+            (app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()),
+            (Some("a"), Some(NodeKey::Agent(9)))
+        );
     }
 
     #[test]
@@ -2688,7 +3331,10 @@ mod tests {
         app.toggles.levels = Levels::Tenants;
         app.sync(&m);
         on_key(&mut app, &m, key(KeyCode::Char('n')));
-        assert_eq!((app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()), (Some("a"), Some(NodeKey::Agent(7))));
+        assert_eq!(
+            (app.toggles.strip_pick.as_deref(), app.sel_brigade.clone()),
+            (Some("a"), Some(NodeKey::Agent(7)))
+        );
     }
 
     #[test]
@@ -2703,7 +3349,11 @@ mod tests {
             assert_eq!(on_key(&mut app, &m, ch('y')), Some(Act::Reload));
         }
         on_key(&mut app, &m, key(KeyCode::F(5)));
-        assert_eq!(on_key(&mut app, &m, ch('n')), None, "anything but y cancels");
+        assert_eq!(
+            on_key(&mut app, &m, ch('n')),
+            None,
+            "anything but y cancels"
+        );
         assert_eq!(app.status, "canceled");
         // The footer hint is clickable too.
         let h = hits(vec![Target::Reload]);
@@ -2717,23 +3367,41 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(8));
         assert_eq!(on_key(&mut app, &m, ch('x')), None);
-        assert_eq!(app.input, Input::Confirm(Pending::Stop { agent: 8, name: "cook8".into() }));
+        assert_eq!(
+            app.input,
+            Input::Confirm(Pending::Stop {
+                agent: 8,
+                name: "cook8".into()
+            })
+        );
         app.sel_brigade = Some(NodeKey::Agent(7)); // selection moved meanwhile
         assert_eq!(on_key(&mut app, &m, ch('y')), Some(Act::Stop(8)));
         assert_eq!(app.input, Input::None);
         select(&mut app, &m, NodeKey::Agent(8));
         on_key(&mut app, &m, ch('x'));
-        assert_eq!(on_key(&mut app, &m, ch('n')), None, "anything but y cancels");
+        assert_eq!(
+            on_key(&mut app, &m, ch('n')),
+            None,
+            "anything but y cancels"
+        );
         select(&mut app, &m, NodeKey::Agent(5));
         assert_eq!(on_key(&mut app, &m, ch('x')), None);
-        assert_eq!(app.input, Input::None, "sous cannot be stopped from the board");
+        assert_eq!(
+            app.input,
+            Input::None,
+            "sous cannot be stopped from the board"
+        );
     }
 
     #[test]
     fn c_compacts_any_agent_with_a_pane_at_once() {
         let m = model(vec![]);
         let mut app = App::default();
-        for (key, id) in [(NodeKey::Root, 1), (NodeKey::Agent(5), 5), (NodeKey::Agent(8), 8)] {
+        for (key, id) in [
+            (NodeKey::Root, 1),
+            (NodeKey::Agent(5), 5),
+            (NodeKey::Agent(8), 8),
+        ] {
             select(&mut app, &m, key);
             assert_eq!(on_key(&mut app, &m, ch('C')), Some(Act::Compact(id)));
         }
@@ -2747,12 +3415,34 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(5));
         assert_eq!(on_key(&mut app, &m, ch('R')), None);
-        assert_eq!(app.input, Input::Confirm(Pending::Restart { agent: 5, name: "a".into(), chef: false }));
+        assert_eq!(
+            app.input,
+            Input::Confirm(Pending::Restart {
+                agent: 5,
+                name: "a".into(),
+                chef: false
+            })
+        );
         assert_eq!(on_key(&mut app, &m, ch('y')), Some(Act::Restart(5)));
         select(&mut app, &m, NodeKey::Root);
         on_key(&mut app, &m, ch('R'));
-        assert!(matches!(app.input, Input::Confirm(Pending::Restart { agent: 1, chef: true, .. })), "{:?}", app.input);
-        assert_eq!(on_key(&mut app, &m, ch('n')), None, "anything but y cancels");
+        assert!(
+            matches!(
+                app.input,
+                Input::Confirm(Pending::Restart {
+                    agent: 1,
+                    chef: true,
+                    ..
+                })
+            ),
+            "{:?}",
+            app.input
+        );
+        assert_eq!(
+            on_key(&mut app, &m, ch('n')),
+            None,
+            "anything but y cancels"
+        );
         select(&mut app, &m, NodeKey::Agent(8));
         assert_eq!(on_key(&mut app, &m, ch('R')), None);
         assert_eq!(app.input, Input::None, "a cook is not restarted");
@@ -2761,7 +3451,11 @@ mod tests {
 
     #[test]
     fn compact_and_restart_wait_until_the_agent_rests() {
-        let mut i_agents = vec![agent(1, Role::Chef, None), agent(5, Role::Sous, None), agent(8, Role::Cook, None)];
+        let mut i_agents = vec![
+            agent(1, Role::Chef, None),
+            agent(5, Role::Sous, None),
+            agent(8, Role::Cook, None),
+        ];
         i_agents[1].state = "working".into();
         i_agents[2].state = "blocked".into();
         let i = Inputs {
@@ -2785,22 +3479,49 @@ mod tests {
     #[test]
     fn buttons_dim_for_a_plain_agent() {
         // Canvas `Thread` prop `plain`: kitchen cannot type opencode's commands.
-        let mut ag = vec![agent(1, Role::Chef, None), agent(5, Role::Sous, None), agent(8, Role::Cook, None)];
+        let mut ag = vec![
+            agent(1, Role::Chef, None),
+            agent(5, Role::Sous, None),
+            agent(8, Role::Cook, None),
+        ];
         ag[1].kind = "opencode".into();
         ag[2].kind = "opencode".into();
-        let i = Inputs { agents: ag, tenants: tenants(&["a"]), now: "2026-11-21T11:00:00+00:00".parse().unwrap(), ..Default::default() };
+        let i = Inputs {
+            agents: ag,
+            tenants: tenants(&["a"]),
+            now: "2026-11-21T11:00:00+00:00".parse().unwrap(),
+            ..Default::default()
+        };
         let m = build_model(&i, true, None);
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(5));
         let n = app.selected_node(&m).unwrap();
-        assert_eq!(unsupported_why(&n, 'C').as_deref(), Some("not supported by opencode"));
-        assert_eq!(unsupported_why(&n, 'R').as_deref(), Some("not supported by opencode"));
+        assert_eq!(
+            unsupported_why(&n, 'C').as_deref(),
+            Some("not supported by opencode")
+        );
+        assert_eq!(
+            unsupported_why(&n, 'R').as_deref(),
+            Some("not supported by opencode")
+        );
         assert_eq!(on_key(&mut app, &m, ch('C')), None);
-        assert!(app.status.contains("not supported by opencode"), "{}", app.status);
+        assert!(
+            app.status.contains("not supported by opencode"),
+            "{}",
+            app.status
+        );
         assert_eq!(on_key(&mut app, &m, ch('R')), None);
-        assert_eq!(app.input, Input::None, "no confirm for a restart it cannot do");
+        assert_eq!(
+            app.input,
+            Input::None,
+            "no confirm for a restart it cannot do"
+        );
         select(&mut app, &m, NodeKey::Root);
-        assert_eq!(unsupported_why(&app.selected_node(&m).unwrap(), 'C'), None, "a Claude chef compacts");
+        assert_eq!(
+            unsupported_why(&app.selected_node(&m).unwrap(), 'C'),
+            None,
+            "a Claude chef compacts"
+        );
     }
 
     #[test]
@@ -2809,55 +3530,122 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(5));
         let h = hits(vec![Target::Session('C')]);
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()), Some(Act::Compact(5)));
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()),
+            Some(Act::Compact(5))
+        );
         let h = hits(vec![Target::Session('R')]);
-        on_mouse(&mut app, &m, &h, click(1, 0), Instant::now() + Duration::from_secs(1));
-        assert!(matches!(app.input, Input::Confirm(Pending::Restart { agent: 5, .. })));
+        on_mouse(
+            &mut app,
+            &m,
+            &h,
+            click(1, 0),
+            Instant::now() + Duration::from_secs(1),
+        );
+        assert!(matches!(
+            app.input,
+            Input::Confirm(Pending::Restart { agent: 5, .. })
+        ));
     }
 
     #[test]
     fn pass_digit_answers_selected_qid() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         assert_eq!(app.sel_pass, Some(1));
         on_key(&mut app, &m, key(KeyCode::Down));
-        assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Answer { qid: 2, reply: Reply::Option(2) }));
+        assert_eq!(
+            on_key(&mut app, &m, ch('2')),
+            Some(Act::Answer {
+                qid: 2,
+                reply: Reply::Option(2)
+            })
+        );
         assert_eq!(on_key(&mut app, &m, ch('3')), None, "out of range");
     }
 
     #[test]
     fn selection_follows_qid_after_reorder() {
-        let m1 = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let m1 = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m1);
         on_key(&mut app, &m1, key(KeyCode::Down));
         assert_eq!(app.sel_pass, Some(2));
-        let m2 = model(vec![q(3, 5, QKind::Dialog, None), q(2, 8, QKind::Dialog, None), q(1, 7, QKind::Dialog, None)]);
+        let m2 = model(vec![
+            q(3, 5, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+            q(1, 7, QKind::Dialog, None),
+        ]);
         app.sync(&m2);
         assert_eq!(app.sel_pass, Some(2));
-        assert_eq!(on_key(&mut app, &m2, ch('1')), Some(Act::Answer { qid: 2, reply: Reply::Option(1) }));
-        let m3 = model(vec![q(3, 5, QKind::Dialog, None), q(1, 7, QKind::Dialog, None)]);
+        assert_eq!(
+            on_key(&mut app, &m2, ch('1')),
+            Some(Act::Answer {
+                qid: 2,
+                reply: Reply::Option(1)
+            })
+        );
+        let m3 = model(vec![
+            q(3, 5, QKind::Dialog, None),
+            q(1, 7, QKind::Dialog, None),
+        ]);
         app.sync(&m3);
         assert_eq!(app.sel_pass, Some(1), "gone: the row that took its place");
     }
 
     #[test]
     fn i_opens_text_only_with_type_option() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, Some(3))]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, Some(3)),
+        ]);
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         on_key(&mut app, &m, ch('i'));
         assert_eq!(app.input, Input::None);
         on_key(&mut app, &m, ch('n'));
         on_key(&mut app, &m, ch('i'));
-        assert_eq!(app.input, Input::Answer { qid: 2, text: Editor::new(false) });
+        assert_eq!(
+            app.input,
+            Input::Answer {
+                qid: 2,
+                text: Editor::new(false)
+            }
+        );
         for c in "ok go".chars() {
             on_key(&mut app, &m, ch(c));
         }
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Answer { qid: 2, reply: Reply::Text("ok go".into()) })
+            Some(Act::Answer {
+                qid: 2,
+                reply: Reply::Text("ok go".into())
+            })
         );
     }
 
@@ -2869,19 +3657,37 @@ mod tests {
         mq.options = vec!["a".into(), "b".into()];
         mq.multi = true;
         let m = model(vec![mq]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         assert_eq!(on_key(&mut app, &m, ch('2')), None);
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Answer { qid: 1, reply: Reply::Many { options: vec![2], text: None } })
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Many {
+                    options: vec![2],
+                    text: None
+                }
+            })
         );
         // A single-choice ask answers on its digit.
         let mut sq = q(2, 7, QKind::Ask, Some(3));
         sq.options = vec!["a".into(), "b".into()];
         let m = model(vec![sq]);
         app.sync(&m);
-        assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Answer { qid: 2, reply: Reply::Option(2) }));
+        assert_eq!(
+            on_key(&mut app, &m, ch('2')),
+            Some(Act::Answer {
+                qid: 2,
+                reply: Reply::Option(2)
+            })
+        );
     }
 
     #[test]
@@ -2892,12 +3698,22 @@ mod tests {
         aq.status = QStatus::DeliveryFailed;
         aq.answer = Some("option 1: a".into());
         let m = model(vec![aq]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         assert_eq!(on_key(&mut app, &m, ch('1')), Some(Act::ResendAsk(2)));
         assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Delegate(2)));
         assert_eq!(on_key(&mut app, &m, ch('3')), Some(Act::DropAsk(2)));
-        assert_eq!(on_key(&mut app, &m, ch('i')), None, "no new answer while one is kept");
+        assert_eq!(
+            on_key(&mut app, &m, ch('i')),
+            None,
+            "no new answer while one is kept"
+        );
         assert_eq!(app.input, Input::None);
     }
 
@@ -2906,9 +3722,19 @@ mod tests {
         let mut mq = q(1, 7, QKind::Multi, Some(4));
         mq.options = vec!["a".into(), "b".into(), "c".into()];
         let m = model(vec![mq]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), None, "nothing checked yet");
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            None,
+            "nothing checked yet"
+        );
         assert_eq!(on_key(&mut app, &m, ch('3')), None);
         assert_eq!(on_key(&mut app, &m, ch('1')), None);
         assert_eq!(on_key(&mut app, &m, ch('9')), None, "out of range: ignored");
@@ -2918,11 +3744,20 @@ mod tests {
         on_key(&mut app, &m, ch('2'));
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Answer { qid: 1, reply: Reply::Many { options: vec![1, 2], text: None } })
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Many {
+                    options: vec![1, 2],
+                    text: None
+                }
+            })
         );
         // A click on an option toggles it, as its digit does.
         let h = hits(vec![Target::PassOption { qid: 1, n: 3 }]);
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()), None);
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()),
+            None
+        );
         assert_eq!(app.multi_checked(1), vec![1, 2, 3]);
         on_key(&mut app, &m, ch('i'));
         for c in "more".chars() {
@@ -2930,42 +3765,105 @@ mod tests {
         }
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Answer { qid: 1, reply: Reply::Many { options: vec![1, 2, 3], text: Some("more".into()) } })
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Many {
+                    options: vec![1, 2, 3],
+                    text: Some("more".into())
+                }
+            })
         );
     }
 
     #[test]
     fn pass_digits_answer_a_check_question() {
         let mut question = q(1, 7, QKind::Check, Some(3));
-        question.options = vec!["Ask sous a to handle it".into(), "Ack: stop paging, keep watching".into()];
+        question.options = vec![
+            "Ask sous a to handle it".into(),
+            "Ack: stop paging, keep watching".into(),
+        ];
         let m = model(vec![question]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
-        assert_eq!(on_key(&mut app, &m, ch('2')), Some(Act::Answer { qid: 1, reply: Reply::Option(2) }));
+        assert_eq!(
+            on_key(&mut app, &m, ch('2')),
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Option(2)
+            })
+        );
         on_key(&mut app, &m, ch('i'));
-        assert_eq!(app.input, Input::Answer { qid: 1, text: Editor::new(false) });
+        assert_eq!(
+            app.input,
+            Input::Answer {
+                qid: 1,
+                text: Editor::new(false)
+            }
+        );
     }
 
     #[test]
     fn a_proposal_is_answered_on_the_pass_not_delegated() {
         let mut question = q(1, 7, QKind::Proposal, Some(4));
-        question.options = vec!["Hire a cook".into(), "Do it yourself".into(), "Not needed".into()];
+        question.options = vec![
+            "Hire a cook".into(),
+            "Do it yourself".into(),
+            "Not needed".into(),
+        ];
         let m = model(vec![question]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
-        assert_eq!(on_key(&mut app, &m, ch('1')), Some(Act::Answer { qid: 1, reply: Reply::Option(1) }));
-        assert_eq!(on_key(&mut app, &m, ch('s')), None, "the sous asked it: it cannot decide it");
+        assert_eq!(
+            on_key(&mut app, &m, ch('1')),
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Option(1)
+            })
+        );
+        assert_eq!(
+            on_key(&mut app, &m, ch('s')),
+            None,
+            "the sous asked it: it cannot decide it"
+        );
         on_key(&mut app, &m, ch('i'));
-        assert_eq!(app.input, Input::Answer { qid: 1, text: Editor::new(false) });
+        assert_eq!(
+            app.input,
+            Input::Answer {
+                qid: 1,
+                text: Editor::new(false)
+            }
+        );
     }
 
     #[test]
     fn raw_has_no_answer_keys() {
         let m = model(vec![q(1, 7, QKind::Raw, None)]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         assert_eq!(on_key(&mut app, &m, ch('1')), None);
-        assert_eq!(on_key(&mut app, &m, ch('s')), None, "raw cannot be delegated");
+        assert_eq!(
+            on_key(&mut app, &m, ch('s')),
+            None,
+            "raw cannot be delegated"
+        );
         assert_eq!(on_key(&mut app, &m, ch('o')), Some(Act::Open(1)));
         assert_eq!(on_key(&mut app, &m, ch('z')), Some(Act::Snooze(1)));
     }
@@ -2984,23 +3882,45 @@ mod tests {
             approved: None,
         };
         m.plan_items.insert(4, vec![item(1), item(2), item(3)]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         on_key(&mut app, &m, ch('2'));
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::PlanApprove { qid: 4, items: vec![1, 3] }));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::PlanApprove {
+                qid: 4,
+                items: vec![1, 3]
+            })
+        );
         on_key(&mut app, &m, ch(' ')); // some unchecked → check all
         on_key(&mut app, &m, ch(' ')); // all checked → uncheck all
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), None, "nothing checked");
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            None,
+            "nothing checked"
+        );
         on_key(&mut app, &m, ch('e'));
         for c in "split".chars() {
             on_key(&mut app, &m, ch(c));
         }
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::PlanReturn { qid: 4, comment: "split".into() })
+            Some(Act::PlanReturn {
+                qid: 4,
+                comment: "split".into()
+            })
         );
         on_key(&mut app, &m, ch('x'));
-        assert_eq!(on_key(&mut app, &m, ch('y')), Some(Act::PlanReject { qid: 4 }));
+        assert_eq!(
+            on_key(&mut app, &m, ch('y')),
+            Some(Act::PlanReject { qid: 4 })
+        );
     }
 
     #[test]
@@ -3008,17 +3928,28 @@ mod tests {
         let m = model(vec![]);
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Tenant("b".into()));
-        assert_eq!(on_key(&mut app, &m, ch('S')), Some(Act::StartSous("b".into())));
+        assert_eq!(
+            on_key(&mut app, &m, ch('S')),
+            Some(Act::StartSous("b".into()))
+        );
         on_key(&mut app, &m, ch('A'));
         for c in "T-5 rotate logs".chars() {
             on_key(&mut app, &m, ch(c));
         }
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Assign { tenant: "b".into(), task: "T-5".into(), note: Some("rotate logs".into()) })
+            Some(Act::Assign {
+                tenant: "b".into(),
+                task: "T-5".into(),
+                note: Some("rotate logs".into())
+            })
         );
         // Below the sous (a cook, its commis, the inspector) A assigns to the tenant's sous.
-        for k in [NodeKey::Agent(7), NodeKey::Agent(9), NodeKey::Inspector("a".into())] {
+        for k in [
+            NodeKey::Agent(7),
+            NodeKey::Agent(9),
+            NodeKey::Inspector("a".into()),
+        ] {
             select(&mut app, &m, k.clone());
             app.input = Input::None;
             on_key(&mut app, &m, ch('A'));
@@ -3032,10 +3963,19 @@ mod tests {
         select(&mut app, &m, NodeKey::Agent(5));
         assert_eq!(on_key(&mut app, &m, ch('S')), None, "sous already running");
         on_key(&mut app, &m, ch('M'));
-        assert_eq!(app.input, Input::Confirm(Pending::Autonomy { tenant: "a".into(), mode: Autonomy::Plan }));
+        assert_eq!(
+            app.input,
+            Input::Confirm(Pending::Autonomy {
+                tenant: "a".into(),
+                mode: Autonomy::Plan
+            })
+        );
         assert_eq!(
             on_key(&mut app, &m, ch('y')),
-            Some(Act::Autonomy { tenant: "a".into(), mode: Autonomy::Plan })
+            Some(Act::Autonomy {
+                tenant: "a".into(),
+                mode: Autonomy::Plan
+            })
         );
     }
 
@@ -3047,7 +3987,14 @@ mod tests {
         on_key(&mut app, &m, ch('/'));
         assert_eq!(on_key(&mut app, &m, ch('q')), None, "typed into the filter");
         assert_eq!(app.input, Input::Filter("q".into()));
-        assert_eq!(on_key(&mut app, &m, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)), Some(Act::Quit));
+        assert_eq!(
+            on_key(
+                &mut app,
+                &m,
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
+            ),
+            Some(Act::Quit)
+        );
     }
 
     #[test]
@@ -3057,11 +4004,18 @@ mod tests {
         on_key(&mut app, &m, ch('l'));
         on_key(&mut app, &m, ch('v'));
         on_key(&mut app, &m, ch('c'));
-        assert_eq!((app.toggles.levels, app.toggles.view, app.toggles.style), (Levels::One, View::Cards, Style::A));
+        assert_eq!(
+            (app.toggles.levels, app.toggles.view, app.toggles.style),
+            (Levels::One, View::Cards, Style::A)
+        );
         on_key(&mut app, &m, key(KeyCode::Tab));
         assert_eq!(app.toggles.tab, Tab::Pass);
         on_key(&mut app, &m, ch('3'));
-        assert_eq!(app.toggles.tab, Tab::Pass, "digits answer on the pass, never switch tabs there");
+        assert_eq!(
+            app.toggles.tab,
+            Tab::Pass,
+            "digits answer on the pass, never switch tabs there"
+        );
         on_key(&mut app, &m, key(KeyCode::Tab));
         assert_eq!(app.toggles.tab, Tab::History);
         on_key(&mut app, &m, ch('1'));
@@ -3070,7 +4024,10 @@ mod tests {
 
     #[test]
     fn a_jumps_to_the_agents_question() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(8));
         on_key(&mut app, &m, ch('a'));
@@ -3084,19 +4041,41 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn click(x: u16, y: u16) -> MouseEvent {
-        MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: x, row: y, modifiers: KeyModifiers::NONE }
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        }
     }
 
     fn wheel(down: bool) -> MouseEvent {
-        let kind = if down { MouseEventKind::ScrollDown } else { MouseEventKind::ScrollUp };
-        MouseEvent { kind, column: 0, row: 0, modifiers: KeyModifiers::NONE }
+        let kind = if down {
+            MouseEventKind::ScrollDown
+        } else {
+            MouseEventKind::ScrollUp
+        };
+        MouseEvent {
+            kind,
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        }
     }
 
     /// One target per row: y = 0, 1, 2, ...
     fn hits(ts: Vec<Target>) -> Hits {
         let mut h = Hits::default();
         for (y, t) in ts.into_iter().enumerate() {
-            h.add(Rect { x: 0, y: y as u16, width: 20, height: 1 }, t);
+            h.add(
+                Rect {
+                    x: 0,
+                    y: y as u16,
+                    width: 20,
+                    height: 1,
+                },
+                t,
+            );
         }
         h
     }
@@ -3104,8 +4083,24 @@ mod tests {
     #[test]
     fn later_hit_wins_and_misses_are_none() {
         let mut h = Hits::default();
-        h.add(Rect { x: 0, y: 0, width: 10, height: 5 }, Target::Row(NodeKey::Agent(5)));
-        h.add(Rect { x: 2, y: 2, width: 3, height: 1 }, Target::Row(NodeKey::Agent(7)));
+        h.add(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 5,
+            },
+            Target::Row(NodeKey::Agent(5)),
+        );
+        h.add(
+            Rect {
+                x: 2,
+                y: 2,
+                width: 3,
+                height: 1,
+            },
+            Target::Row(NodeKey::Agent(7)),
+        );
         assert_eq!(h.at(3, 2), Some(&Target::Row(NodeKey::Agent(7))));
         assert_eq!(h.at(0, 0), Some(&Target::Row(NodeKey::Agent(5))));
         assert_eq!(h.at(30, 0), None);
@@ -3116,7 +4111,10 @@ mod tests {
         let m = model(vec![]);
         let mut app = App::default();
         app.sync(&m);
-        let h = hits(vec![Target::Tab(Tab::History), Target::Row(NodeKey::Agent(8))]);
+        let h = hits(vec![
+            Target::Tab(Tab::History),
+            Target::Row(NodeKey::Agent(8)),
+        ]);
         let t = Instant::now();
         assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), t), None);
         assert_eq!(app.toggles.tab, Tab::History);
@@ -3133,8 +4131,15 @@ mod tests {
         let h = hits(vec![Target::WriteBox]);
         let mut by_key = app.clone();
         on_key(&mut by_key, &m, ch('i'));
-        assert_ne!(by_key.input, Input::None, "the selected row takes a message");
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()), None);
+        assert_ne!(
+            by_key.input,
+            Input::None,
+            "the selected row takes a message"
+        );
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()),
+            None
+        );
         assert_eq!(app.input, by_key.input);
     }
 
@@ -3146,10 +4151,23 @@ mod tests {
         let h = hits(vec![Target::Row(NodeKey::Agent(8))]);
         let t = Instant::now();
         on_mouse(&mut app, &m, &h, click(1, 0), t);
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), t + Duration::from_millis(200)), Some(Act::Focus(8)));
+        assert_eq!(
+            on_mouse(
+                &mut app,
+                &m,
+                &h,
+                click(1, 0),
+                t + Duration::from_millis(200)
+            ),
+            Some(Act::Focus(8))
+        );
         let t2 = t + Duration::from_secs(5);
         on_mouse(&mut app, &m, &h, click(1, 0), t2);
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), t2 + Duration::from_secs(1)), None, "too slow");
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 0), t2 + Duration::from_secs(1)),
+            None,
+            "too slow"
+        );
     }
 
     #[test]
@@ -3159,52 +4177,119 @@ mod tests {
         app.sync(&m);
         let h = hits(vec![Target::Turn("> Dear Tetiana,\n> hi".into())]);
         let t = Instant::now();
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), t), None, "one click copies nothing");
         assert_eq!(
-            on_mouse(&mut app, &m, &h, click(1, 0), t + Duration::from_millis(200)),
+            on_mouse(&mut app, &m, &h, click(1, 0), t),
+            None,
+            "one click copies nothing"
+        );
+        assert_eq!(
+            on_mouse(
+                &mut app,
+                &m,
+                &h,
+                click(1, 0),
+                t + Duration::from_millis(200)
+            ),
             Some(Act::Copy("> Dear Tetiana,\n> hi".into()))
         );
         app.thread_max.set(Some(50));
-        on_mouse(&mut app, &m, &h, MouseEvent { column: 1, ..wheel(false) }, t);
-        assert_eq!(app.thread_scroll, THREAD_WHEEL, "the wheel over a turn scrolls the thread");
+        on_mouse(
+            &mut app,
+            &m,
+            &h,
+            MouseEvent {
+                column: 1,
+                ..wheel(false)
+            },
+            t,
+        );
+        assert_eq!(
+            app.thread_scroll, THREAD_WHEEL,
+            "the wheel over a turn scrolls the thread"
+        );
     }
 
     #[test]
     fn click_option_answers_that_question_and_side_pass_click_opens_the_pass() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
         let mut app = App::default();
         app.sync(&m);
-        let h = hits(vec![Target::PassRow(2), Target::PassOption { qid: 2, n: 2 }, Target::PassOption { qid: 2, n: 3 }]);
+        let h = hits(vec![
+            Target::PassRow(2),
+            Target::PassOption { qid: 2, n: 2 },
+            Target::PassOption { qid: 2, n: 3 },
+        ]);
         let t = Instant::now();
         on_mouse(&mut app, &m, &h, click(1, 0), t);
         assert_eq!((app.toggles.tab, app.sel_pass), (Tab::Pass, Some(2)));
         assert_eq!(
             on_mouse(&mut app, &m, &h, click(1, 1), t),
-            Some(Act::Answer { qid: 2, reply: Reply::Option(2) })
+            Some(Act::Answer {
+                qid: 2,
+                reply: Reply::Option(2)
+            })
         );
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 2), t), None, "no such option");
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 2), t),
+            None,
+            "no such option"
+        );
     }
 
     #[test]
     fn the_pass_buttons_act_as_their_keys() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         app.sel_pass = Some(2);
         let h = hits(vec![Target::PassKey('o'), Target::PassKey('z')]);
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()), Some(Act::Open(2)));
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 1), Instant::now()), Some(Act::Snooze(2)));
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 0), Instant::now()),
+            Some(Act::Open(2))
+        );
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 1), Instant::now()),
+            Some(Act::Snooze(2))
+        );
     }
 
     #[test]
     fn double_click_on_a_pass_row_opens_the_askers_pane() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
         let mut app = App::default();
         app.sync(&m);
         let h = hits(vec![Target::PassRow(2)]);
         let t = Instant::now();
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), t), None, "one click selects");
-        assert_eq!(on_mouse(&mut app, &m, &h, click(1, 0), t + Duration::from_millis(200)), Some(Act::Open(2)));
+        assert_eq!(
+            on_mouse(&mut app, &m, &h, click(1, 0), t),
+            None,
+            "one click selects"
+        );
+        assert_eq!(
+            on_mouse(
+                &mut app,
+                &m,
+                &h,
+                click(1, 0),
+                t + Duration::from_millis(200)
+            ),
+            Some(Act::Open(2))
+        );
         assert_eq!(app.sel_pass, Some(2));
     }
 
@@ -3222,7 +4307,13 @@ mod tests {
             approved: None,
         };
         m.plan_items.insert(4, vec![item(1), item(2)]);
-        let mut app = App { toggles: Toggles { tab: Tab::Pass, ..Default::default() }, ..Default::default() };
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         app.sync(&m);
         let h = hits(vec![Target::PlanItem { qid: 4, idx: 1 }]);
         on_mouse(&mut app, &m, &h, click(1, 0), Instant::now());
@@ -3231,12 +4322,19 @@ mod tests {
 
     #[test]
     fn wheel_moves_the_selection_of_the_current_tab() {
-        let m = model(vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)]);
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, None),
+            q(2, 8, QKind::Dialog, None),
+        ]);
         let mut app = App::default();
         app.sync(&m);
         let h = Hits::default();
         on_mouse(&mut app, &m, &h, wheel(true), Instant::now());
-        assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)), "root → first child");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Agent(5)),
+            "root → first child"
+        );
         app.toggles.tab = Tab::Pass;
         on_mouse(&mut app, &m, &h, wheel(true), Instant::now());
         assert_eq!(app.sel_pass, Some(2));
@@ -3250,14 +4348,21 @@ mod tests {
         let mut app = App::default();
         app.sync(&m);
         app.drill = vec![NodeKey::Agent(5)];
-        let h = hits(vec![Target::Levels(Levels::One), Target::View(View::Cards), Target::Style(Style::A)]);
+        let h = hits(vec![
+            Target::Levels(Levels::One),
+            Target::View(View::Cards),
+            Target::Style(Style::A),
+        ]);
         let t = Instant::now();
         on_mouse(&mut app, &m, &h, click(1, 0), t);
         assert_eq!(app.toggles.levels, Levels::One);
         assert!(app.drill.is_empty(), "switching levels starts at the top");
         on_mouse(&mut app, &m, &h, click(1, 1), t);
         on_mouse(&mut app, &m, &h, click(1, 2), t);
-        assert_eq!((app.toggles.view, app.toggles.style), (View::Cards, Style::A));
+        assert_eq!(
+            (app.toggles.view, app.toggles.style),
+            (View::Cards, Style::A)
+        );
     }
 
     #[test]
@@ -3267,25 +4372,52 @@ mod tests {
         app.sync(&m);
         on_key(&mut app, &m, key(KeyCode::Char(',')));
         on_key(&mut app, &m, key(KeyCode::Down));
-        assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Col(Col::Progress), "down from the style: the columns");
+        assert_eq!(
+            app.settings.as_ref().unwrap().at,
+            SetAt::Col(Col::Progress),
+            "down from the style: the columns"
+        );
         for _ in 0..6 {
             on_key(&mut app, &m, key(KeyCode::Right));
         }
-        assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Col(Col::Tok), "→ stops at the last column");
+        assert_eq!(
+            app.settings.as_ref().unwrap().at,
+            SetAt::Col(Col::Tok),
+            "→ stops at the last column"
+        );
         on_key(&mut app, &m, key(KeyCode::Char(' ')));
         on_key(&mut app, &m, key(KeyCode::Left));
         assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Col(Col::Cost));
         assert!(!app.settings.as_ref().unwrap().cols.shows(Col::Tok));
-        assert!(app.toggles.cols.shows(Col::Tok), "nothing applies before saving");
+        assert!(
+            app.toggles.cols.shows(Col::Tok),
+            "nothing applies before saving"
+        );
         // A click flips a column and puts the cursor on it.
         let t = Instant::now();
-        on_mouse(&mut app, &m, &hits(vec![Target::SetCol(Col::Ctx)]), click(1, 0), t);
+        on_mouse(
+            &mut app,
+            &m,
+            &hits(vec![Target::SetCol(Col::Ctx)]),
+            click(1, 0),
+            t,
+        );
         assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Col(Col::Ctx));
         on_key(&mut app, &m, key(KeyCode::Down));
-        assert_eq!(app.settings.as_ref().unwrap().at, SetAt::Order(0), "down from the columns: the tenants");
+        assert_eq!(
+            app.settings.as_ref().unwrap().at,
+            SetAt::Order(0),
+            "down from the columns: the tenants"
+        );
         on_key(&mut app, &m, key(KeyCode::Enter));
         let c = app.toggles.cols;
-        assert!(!c.shows(Col::Tok) && !c.shows(Col::Ctx) && c.shows(Col::Cost) && c.shows(Col::Progress), "{c:?}");
+        assert!(
+            !c.shows(Col::Tok)
+                && !c.shows(Col::Ctx)
+                && c.shows(Col::Cost)
+                && c.shows(Col::Progress),
+            "{c:?}"
+        );
         // Esc drops a change.
         on_key(&mut app, &m, key(KeyCode::Char(',')));
         on_key(&mut app, &m, key(KeyCode::Down));
@@ -3301,13 +4433,22 @@ mod tests {
     fn grouped(questions: Vec<Question>, with_c: bool) -> Model {
         let mut chef = agent(1, Role::Chef, None);
         chef.tenant = None;
-        let mut ts = tenants(if with_c { &["a", "b", "c"] } else { &["a", "b"] });
+        let mut ts = tenants(if with_c {
+            &["a", "b", "c"]
+        } else {
+            &["a", "b"]
+        });
         ts[0].group = Some("x".into());
         if with_c {
             ts[2].group = Some("y".into());
         }
         let i = Inputs {
-            agents: vec![chef, agent(5, Role::Sous, None), agent(7, Role::Cook, None), agent(8, Role::Cook, None)],
+            agents: vec![
+                chef,
+                agent(5, Role::Sous, None),
+                agent(7, Role::Cook, None),
+                agent(8, Role::Cook, None),
+            ],
             commis: vec![agent(9, Role::Commis, Some(7))],
             human: questions,
             tenants: ts,
@@ -3329,10 +4470,20 @@ mod tests {
         let all = keys_of(&app, &m);
         app.toggle_group(&m, "x");
         let shown = shown_tree(&app, &m).unwrap();
-        assert!(shown.children.iter().all(|c| c.tenant.as_deref() != Some("a")), "{:?}", shown.children);
+        assert!(
+            shown
+                .children
+                .iter()
+                .all(|c| c.tenant.as_deref() != Some("a")),
+            "{:?}",
+            shown.children
+        );
         let keys = keys_of(&app, &m);
         for id in [5, 7, 8, 9] {
-            assert!(!keys.contains(&NodeKey::Agent(id)), "agent {id} still shown: {keys:?}");
+            assert!(
+                !keys.contains(&NodeKey::Agent(id)),
+                "agent {id} still shown: {keys:?}"
+            );
         }
         assert_eq!(keys, vec![NodeKey::Root, NodeKey::Tenant("b".into())]);
         app.toggle_group(&m, "x");
@@ -3374,8 +4525,17 @@ mod tests {
         let rows = visible(&app, &m);
         assert_eq!(rows[0].node.key, NodeKey::Root);
         assert!(rows[0].head && rows[0].depth == 0);
-        let rest: Vec<(NodeKey, usize, bool)> = rows[1..].iter().map(|r| (r.node.key.clone(), r.depth, r.summary)).collect();
-        assert_eq!(rest, vec![(NodeKey::Agent(5), 1, true), (NodeKey::Tenant("b".into()), 1, true)]);
+        let rest: Vec<(NodeKey, usize, bool)> = rows[1..]
+            .iter()
+            .map(|r| (r.node.key.clone(), r.depth, r.summary))
+            .collect();
+        assert_eq!(
+            rest,
+            vec![
+                (NodeKey::Agent(5), 1, true),
+                (NodeKey::Tenant("b".into()), 1, true)
+            ]
+        );
         assert!(rows[1..].iter().all(|r| !r.head));
     }
 
@@ -3387,7 +4547,10 @@ mod tests {
         app.drill = vec![NodeKey::Agent(5)];
         select(&mut app, &m, NodeKey::Agent(5));
         let rows = visible(&app, &m);
-        assert!(rows[0].head && rows[0].summary && rows[0].node.key == NodeKey::Agent(5), "the tenant heads its level");
+        assert!(
+            rows[0].head && rows[0].summary && rows[0].node.key == NodeKey::Agent(5),
+            "the tenant heads its level"
+        );
         assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), None);
         assert!(app.drill.is_empty());
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)));
@@ -3399,7 +4562,10 @@ mod tests {
         let mut app = App::default();
         app.toggles.levels = Levels::One;
         select(&mut app, &m, NodeKey::Root);
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Focus(1)));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Focus(1))
+        );
         assert!(app.drill.is_empty(), "the top level has nothing above it");
     }
 
@@ -3414,7 +4580,13 @@ mod tests {
         let t = Instant::now();
         on_mouse(&mut app, &m, &h, click(1, 0), t);
         assert_eq!(app.drill, vec![NodeKey::Agent(5)], "one click only selects");
-        on_mouse(&mut app, &m, &h, click(1, 0), t + Duration::from_millis(200));
+        on_mouse(
+            &mut app,
+            &m,
+            &h,
+            click(1, 0),
+            t + Duration::from_millis(200),
+        );
         assert!(app.drill.is_empty());
     }
 
@@ -3425,7 +4597,11 @@ mod tests {
         app.toggles.levels = Levels::One;
         select(&mut app, &m, NodeKey::Agent(5));
         on_key(&mut app, &m, key(KeyCode::Right));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Agent(7)), "the first child, not the head");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Agent(7)),
+            "the first child, not the head"
+        );
         select(&mut app, &m, NodeKey::Agent(5));
         on_key(&mut app, &m, key(KeyCode::Right));
         assert_eq!(app.drill, vec![NodeKey::Agent(5)], "→ on the head stays");
@@ -3442,7 +4618,13 @@ mod tests {
         let mut ts = tenants(&["a", "b"]);
         ts[0].group = Some("x".into());
         let i = Inputs {
-            agents: vec![chef, agent(5, Role::Sous, None), agent(7, Role::Cook, None), agent(8, Role::Cook, None), c12],
+            agents: vec![
+                chef,
+                agent(5, Role::Sous, None),
+                agent(7, Role::Cook, None),
+                agent(8, Role::Cook, None),
+                c12,
+            ],
             commis: vec![agent(9, Role::Commis, Some(7))],
             human: vec![q(1, 7, QKind::Dialog, None)],
             tenants: ts,
@@ -3459,7 +4641,13 @@ mod tests {
         let mut c12 = agent(12, Role::Cook, None);
         c12.tenant = Some("b".into());
         let i = Inputs {
-            agents: vec![chef, agent(5, Role::Sous, None), agent(7, Role::Cook, None), agent(8, Role::Cook, None), c12],
+            agents: vec![
+                chef,
+                agent(5, Role::Sous, None),
+                agent(7, Role::Cook, None),
+                agent(8, Role::Cook, None),
+                c12,
+            ],
             commis: vec![agent(9, Role::Commis, Some(7))],
             human: vec![q(1, 7, QKind::Dialog, None), q(2, 12, QKind::Dialog, None)],
             tenants: tenants(&["a", "b"]),
@@ -3481,7 +4669,11 @@ mod tests {
         on_key(&mut app, &m, ch('n'));
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(7)), "wraps around");
         on_key(&mut app, &m, ch('N'));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Agent(12)), "N goes back, wrapping");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Agent(12)),
+            "N goes back, wrapping"
+        );
     }
 
     #[test]
@@ -3539,13 +4731,30 @@ mod tests {
         app.sync(&m);
         let rows = visible(&app, &m);
         let keys: Vec<NodeKey> = rows.iter().map(|r| r.node.key.clone()).collect();
-        assert_eq!(keys, vec![NodeKey::Root, NodeKey::Agent(5), NodeKey::Agent(7), NodeKey::Tenant("b".into())]);
+        assert_eq!(
+            keys,
+            vec![
+                NodeKey::Root,
+                NodeKey::Agent(5),
+                NodeKey::Agent(7),
+                NodeKey::Tenant("b".into())
+            ]
+        );
         let a = &rows[1];
-        assert!(a.open && a.summary, "a tenant that needs you is open, with its summary");
+        assert!(
+            a.open && a.summary,
+            "a tenant that needs you is open, with its summary"
+        );
         let b = &rows[3];
-        assert!(!b.open && b.has_children && b.summary, "a calm tenant is folded to its summary");
+        assert!(
+            !b.open && b.has_children && b.summary,
+            "a calm tenant is folded to its summary"
+        );
         app.toggles.focus = false;
-        assert!(!visible(&app, &m)[1].summary, "an open tenant keeps its title out of focus");
+        assert!(
+            !visible(&app, &m)[1].summary,
+            "an open tenant keeps its title out of focus"
+        );
     }
 
     #[test]
@@ -3555,7 +4764,10 @@ mod tests {
         app.toggles.focus = true;
         app.toggles.hidden_groups = vec!["x".into()];
         app.sync(&m);
-        assert_eq!(keys_of(&app, &m), vec![NodeKey::Root, NodeKey::Tenant("b".into())]);
+        assert_eq!(
+            keys_of(&app, &m),
+            vec![NodeKey::Root, NodeKey::Tenant("b".into())]
+        );
         app.toggles.hidden_groups.clear();
         app.filter = "zzz".into();
         assert!(keys_of(&app, &m).is_empty());
@@ -3580,7 +4792,10 @@ mod tests {
         app.sync(&m);
         on_key(&mut app, &m, ch('g'));
         on_key(&mut app, &m, ch('1'));
-        assert_eq!((app.toggles.hidden_groups.clone(), app.toggles.tab), (vec!["x".to_string()], Tab::Brigade));
+        assert_eq!(
+            (app.toggles.hidden_groups.clone(), app.toggles.tab),
+            (vec!["x".to_string()], Tab::Brigade)
+        );
         on_key(&mut app, &m, ch('g'));
         on_key(&mut app, &m, ch('0'));
         assert!(app.toggles.hidden_groups.is_empty(), "g0 shows every group");
@@ -3591,7 +4806,10 @@ mod tests {
         on_key(&mut app, &m, ch('g'));
         on_key(&mut app, &m, ch('e'));
         assert!(!app.pending_g);
-        assert!(app.collapsed.contains(&NodeKey::Agent(7)), "e after g folds as usual");
+        assert!(
+            app.collapsed.contains(&NodeKey::Agent(7)),
+            "e after g folds as usual"
+        );
         on_key(&mut app, &m, ch('2'));
         assert_eq!(app.toggles.tab, Tab::Pass, "a digit alone switches tabs");
     }
@@ -3602,10 +4820,22 @@ mod tests {
         let mut app = App::default();
         app.sync(&m);
         on_key(&mut app, &m, ch('g'));
-        on_mouse(&mut app, &m, &hits(vec![Target::Tab(Tab::Pass)]), click(1, 0), Instant::now());
+        on_mouse(
+            &mut app,
+            &m,
+            &hits(vec![Target::Tab(Tab::Pass)]),
+            click(1, 0),
+            Instant::now(),
+        );
         assert!(!app.pending_g);
         app.sync(&m);
-        assert_eq!(on_key(&mut app, &m, ch('1')), Some(Act::Answer { qid: 1, reply: Reply::Option(1) }));
+        assert_eq!(
+            on_key(&mut app, &m, ch('1')),
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Option(1)
+            })
+        );
     }
 
     #[test]
@@ -3639,7 +4869,9 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Tenant("c".into()));
         app.toggle_group(&m, "x");
-        let at = keys_of(&app, &m).iter().position(|k| *k == NodeKey::Tenant("c".into()));
+        let at = keys_of(&app, &m)
+            .iter()
+            .position(|k| *k == NodeKey::Tenant("c".into()));
         assert_eq!(Some(app.last_brigade_idx), at);
     }
 
@@ -3648,12 +4880,23 @@ mod tests {
         let m = grouped(vec![], false);
         let mut app = App::default();
         app.sync(&m);
-        on_key(&mut app, &m, KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
+        on_key(
+            &mut app,
+            &m,
+            KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL),
+        );
         assert!(!app.pending_g);
         on_key(&mut app, &m, ch('g'));
         assert!(app.status.contains("1-9"), "{}", app.status);
-        on_key(&mut app, &m, KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT));
-        assert!(app.toggles.hidden_groups.is_empty(), "alt+1 is not a group digit");
+        on_key(
+            &mut app,
+            &m,
+            KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT),
+        );
+        assert!(
+            app.toggles.hidden_groups.is_empty(),
+            "alt+1 is not a group digit"
+        );
         assert!(app.status.is_empty(), "the hint goes with the next key");
     }
 
@@ -3701,7 +4944,11 @@ mod tests {
         app.sync(&m);
         assert_eq!(on_key(&mut app, &m, key(KeyCode::F(1))), None);
         assert!(app.help);
-        assert_eq!(on_key(&mut app, &m, ch('q')), None, "q closes help, does not quit");
+        assert_eq!(
+            on_key(&mut app, &m, ch('q')),
+            None,
+            "q closes help, does not quit"
+        );
         assert!(!app.help);
         let h = hits(vec![Target::Help, Target::Tab(Tab::History)]);
         on_mouse(&mut app, &m, &h, click(1, 0), Instant::now());
@@ -3719,14 +4966,28 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(7));
         on_key(&mut app, &m, key(KeyCode::Left));
-        assert!(app.collapsed.contains(&NodeKey::Agent(7)), "an open node folds first");
+        assert!(
+            app.collapsed.contains(&NodeKey::Agent(7)),
+            "an open node folds first"
+        );
         on_key(&mut app, &m, key(KeyCode::Left));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)), "a folded node goes to its parent");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Agent(5)),
+            "a folded node goes to its parent"
+        );
         select(&mut app, &m, NodeKey::Agent(7));
         on_key(&mut app, &m, key(KeyCode::Right));
-        assert!(!app.collapsed.contains(&NodeKey::Agent(7)), "a folded node unfolds first");
+        assert!(
+            !app.collapsed.contains(&NodeKey::Agent(7)),
+            "a folded node unfolds first"
+        );
         on_key(&mut app, &m, key(KeyCode::Right));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Agent(9)), "an open node goes to its first child");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Agent(9)),
+            "an open node goes to its first child"
+        );
         on_key(&mut app, &m, key(KeyCode::Right));
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(9)), "a leaf stays");
     }
@@ -3752,7 +5013,11 @@ mod tests {
         // All levels: left / right step between the tenant cards.
         select(&mut app, &m, NodeKey::Agent(8));
         on_key(&mut app, &m, key(KeyCode::Right));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Tenant("b".into())), "next card");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Tenant("b".into())),
+            "next card"
+        );
         on_key(&mut app, &m, key(KeyCode::Left));
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)), "previous card");
         // One level: a grid; up / down jump a whole grid row.
@@ -3762,7 +5027,11 @@ mod tests {
         select(&mut app, &m, NodeKey::Agent(7));
         on_key(&mut app, &m, key(KeyCode::Down));
         let below = visible(&app, &m)[2].node.key.clone();
-        assert_eq!(app.sel_brigade, Some(below), "two cards per row: down skips one");
+        assert_eq!(
+            app.sel_brigade,
+            Some(below),
+            "two cards per row: down skips one"
+        );
         on_key(&mut app, &m, key(KeyCode::Left));
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(8)));
     }
@@ -3775,13 +5044,25 @@ mod tests {
         app.grid_cols.set(1);
         select(&mut app, &m, NodeKey::Agent(5));
         on_key(&mut app, &m, key(KeyCode::Down));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Tenant("b".into())), "one press: the card below");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Tenant("b".into())),
+            "one press: the card below"
+        );
         on_key(&mut app, &m, key(KeyCode::Down));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Tenant("b".into())), "no card below: stay");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Tenant("b".into())),
+            "no card below: stay"
+        );
         on_key(&mut app, &m, key(KeyCode::Up));
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)));
         on_key(&mut app, &m, key(KeyCode::Up));
-        assert_eq!(app.sel_brigade, Some(NodeKey::Root), "above the top row: the chef");
+        assert_eq!(
+            app.sel_brigade,
+            Some(NodeKey::Root),
+            "above the top row: the chef"
+        );
         on_key(&mut app, &m, key(KeyCode::Down));
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)));
         // A cook picked inside a card (by a click) moves with its card.
@@ -3805,7 +5086,11 @@ mod tests {
         app.sync(&m);
         on_key(&mut app, &m, key(KeyCode::Esc));
         assert!(app.filter.is_empty());
-        assert_eq!(app.drill, vec![NodeKey::Agent(5)], "the first esc only clears the filter");
+        assert_eq!(
+            app.drill,
+            vec![NodeKey::Agent(5)],
+            "the first esc only clears the filter"
+        );
         on_key(&mut app, &m, key(KeyCode::Esc));
         assert!(app.drill.is_empty());
         assert_eq!(app.sel_brigade, Some(NodeKey::Agent(5)));
@@ -3818,7 +5103,11 @@ mod tests {
         app.sync(&m);
         on_key(&mut app, &m, key(KeyCode::F(12)));
         on_mouse(&mut app, &m, &Hits::default(), click(3, 4), Instant::now());
-        assert!(app.status.contains("Down(Left)") && app.status.contains("3,4"), "{}", app.status);
+        assert!(
+            app.status.contains("Down(Left)") && app.status.contains("3,4"),
+            "{}",
+            app.status
+        );
         on_key(&mut app, &m, key(KeyCode::F(12)));
         on_mouse(&mut app, &m, &Hits::default(), click(3, 4), Instant::now());
         assert!(!app.status.contains("Down(Left)"), "{}", app.status);
@@ -3830,11 +5119,23 @@ mod tests {
         assert!(app.wants_mouse());
         for input in [
             Input::Filter("x".into()),
-            Input::Answer { qid: 1, text: Editor::new(false) },
-            Input::Message { agent: 1, text: Editor::new(true) },
+            Input::Answer {
+                qid: 1,
+                text: Editor::new(false),
+            },
+            Input::Message {
+                agent: 1,
+                text: Editor::new(true),
+            },
             Input::Chef(Editor::new(true)),
-            Input::Assign { tenant: "acme".into(), text: Editor::new(false) },
-            Input::Comment { qid: 1, text: Editor::new(true) },
+            Input::Assign {
+                tenant: "acme".into(),
+                text: Editor::new(false),
+            },
+            Input::Comment {
+                qid: 1,
+                text: Editor::new(true),
+            },
         ] {
             app.input = input;
             assert!(!app.wants_mouse(), "{:?}", app.input);
@@ -3871,7 +5172,11 @@ mod tests {
         on_key(&mut app, &m, ch('t'));
         assert_eq!(app.toggles.thread, ThreadSize::Full);
         on_key(&mut app, &m, key(KeyCode::Esc));
-        assert_eq!(app.toggles.thread, ThreadSize::Half, "esc from full goes back to half");
+        assert_eq!(
+            app.toggles.thread,
+            ThreadSize::Half,
+            "esc from full goes back to half"
+        );
         on_key(&mut app, &m, ch('t'));
         on_key(&mut app, &m, ch('t'));
         assert_eq!(app.toggles.thread, ThreadSize::Hide);
@@ -3886,7 +5191,13 @@ mod tests {
         let mut app = App::default();
         select(&mut app, &m, NodeKey::Agent(8));
         on_key(&mut app, &m, ch('i'));
-        assert_eq!(app.input, Input::Message { agent: 8, text: Editor::new(true) });
+        assert_eq!(
+            app.input,
+            Input::Message {
+                agent: 8,
+                text: Editor::new(true)
+            }
+        );
         app.input = Input::None;
         select(&mut app, &m, NodeKey::Agent(9));
         on_key(&mut app, &m, ch('i'));
@@ -3905,77 +5216,182 @@ mod tests {
 
     #[test]
     fn enter_sends_a_multiline_message_whole() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "one\ntwo") });
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Message { agent: 8, text: "one\ntwo".into() }));
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "one\ntwo"),
+        });
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Message {
+                agent: 8,
+                text: "one\ntwo".into()
+            })
+        );
     }
 
     #[test]
     fn a_long_paste_is_a_token_in_the_box_and_sent_whole() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "look: ") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "look: "),
+        });
         let log = "a\nb\nc\nd";
         on_paste(&mut app, log);
         on_key(&mut app, &m, key(KeyCode::Esc));
         // Kept as a draft with its token; an image path added to the draft keeps it.
         app.put_image(&DraftKey::Message(8), "x.png");
-        assert_eq!(app.draft(&DraftKey::Message(8)).map(Editor::text), Some(format!("look: {log} [image: x.png] ")));
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "look: ") });
+        assert_eq!(
+            app.draft(&DraftKey::Message(8)).map(Editor::text),
+            Some(format!("look: {log} [image: x.png] "))
+        );
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "look: "),
+        });
         on_paste(&mut app, log);
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Message { agent: 8, text: format!("look: {log}") }));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Message {
+                agent: 8,
+                text: format!("look: {log}")
+            })
+        );
     }
 
     #[test]
     fn shift_enter_does_not_send() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "one") });
-        assert_eq!(on_key(&mut app, &m, KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)), None);
-        assert_eq!(app.input, Input::Message { agent: 8, text: Editor::with_text(true, "one\n") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "one"),
+        });
+        assert_eq!(
+            on_key(
+                &mut app,
+                &m,
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)
+            ),
+            None
+        );
+        assert_eq!(
+            app.input,
+            Input::Message {
+                agent: 8,
+                text: Editor::with_text(true, "one\n")
+            }
+        );
     }
 
     #[test]
     fn an_answer_stays_one_line() {
-        let (mut app, m) = typing(Input::Answer { qid: 1, text: Editor::new(false) });
+        let (mut app, m) = typing(Input::Answer {
+            qid: 1,
+            text: Editor::new(false),
+        });
         on_paste(&mut app, "yes\nplease");
         assert_eq!(
             on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Answer { qid: 1, reply: Reply::Text("yes please".into()) })
+            Some(Act::Answer {
+                qid: 1,
+                reply: Reply::Text("yes please".into())
+            })
         );
     }
 
     #[test]
     fn esc_keeps_the_text_as_a_draft_for_its_addressee() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "half a") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "half a"),
+        });
         on_key(&mut app, &m, key(KeyCode::Esc));
-        assert_eq!(app.input, Input::None, "the box closes: the board is free for the pass");
-        assert_eq!(app.draft(&DraftKey::Message(8)).map(Editor::text).as_deref(), Some("half a"));
+        assert_eq!(
+            app.input,
+            Input::None,
+            "the box closes: the board is free for the pass"
+        );
+        assert_eq!(
+            app.draft(&DraftKey::Message(8))
+                .map(Editor::text)
+                .as_deref(),
+            Some("half a")
+        );
         // Another box meanwhile: an answer on the pass, sent; the message's draft stays.
-        app.open(Input::Answer { qid: 1, text: Editor::new(false) });
+        app.open(Input::Answer {
+            qid: 1,
+            text: Editor::new(false),
+        });
         on_paste(&mut app, "yes");
         assert!(on_key(&mut app, &m, key(KeyCode::Enter)).is_some());
-        assert!(app.draft(&DraftKey::Answer(1)).is_none(), "a sent answer leaves no draft");
+        assert!(
+            app.draft(&DraftKey::Answer(1)).is_none(),
+            "a sent answer leaves no draft"
+        );
         // `i` on the agent again: the draft comes back, the cursor at its end.
         on_key(&mut app, &m, ch('i'));
-        assert_eq!(app.input, Input::Message { agent: 8, text: Editor::with_text(true, "half a") });
-        assert!(app.draft(&DraftKey::Message(8)).is_none(), "the open box holds it now");
+        assert_eq!(
+            app.input,
+            Input::Message {
+                agent: 8,
+                text: Editor::with_text(true, "half a")
+            }
+        );
+        assert!(
+            app.draft(&DraftKey::Message(8)).is_none(),
+            "the open box holds it now"
+        );
         on_paste(&mut app, " sentence");
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Message { agent: 8, text: "half a sentence".into() }));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Message {
+                agent: 8,
+                text: "half a sentence".into()
+            })
+        );
         assert!(app.draft(&DraftKey::Message(8)).is_none(), "sent: no draft");
     }
 
     #[test]
     fn a_text_that_failed_to_go_comes_back_as_a_draft() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "one\ntwo") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "one\ntwo"),
+        });
         let sent = on_key(&mut app, &m, key(KeyCode::Enter)).unwrap();
         assert!(app.keep_unsent(&sent));
         on_key(&mut app, &m, ch('i'));
-        assert_eq!(app.input, Input::Message { agent: 8, text: Editor::with_text(true, "one\ntwo") });
+        assert_eq!(
+            app.input,
+            Input::Message {
+                agent: 8,
+                text: Editor::with_text(true, "one\ntwo")
+            }
+        );
         // An open box for it keeps its text: the failed one is stashed; once more, nothing.
         assert!(app.keep_unsent(&sent), "the box is open for it: stashed");
-        assert_eq!(app.stash(&DraftKey::Message(8)).map(Editor::text).as_deref(), Some("one\ntwo"));
+        assert_eq!(
+            app.stash(&DraftKey::Message(8))
+                .map(Editor::text)
+                .as_deref(),
+            Some("one\ntwo")
+        );
         assert!(!app.keep_unsent(&sent), "a stash is there");
         // A newer draft wins; an option has no text.
-        assert!(!app.keep_unsent(&Act::Answer { qid: 1, reply: Reply::Option(2) }));
-        let assign = Act::Assign { tenant: "acme".into(), task: "ACME-1".into(), note: Some("fast".into()) };
+        assert!(!app.keep_unsent(&Act::Answer {
+            qid: 1,
+            reply: Reply::Option(2)
+        }));
+        let assign = Act::Assign {
+            tenant: "acme".into(),
+            task: "ACME-1".into(),
+            note: Some("fast".into()),
+        };
         assert!(app.keep_unsent(&assign));
-        assert_eq!(app.draft(&DraftKey::Assign("acme".into())).map(Editor::text).as_deref(), Some("ACME-1 fast"));
+        assert_eq!(
+            app.draft(&DraftKey::Assign("acme".into()))
+                .map(Editor::text)
+                .as_deref(),
+            Some("ACME-1 fast")
+        );
     }
 
     fn ctrl(c: char) -> KeyEvent {
@@ -3984,15 +5400,39 @@ mod tests {
 
     #[test]
     fn ctrl_s_stashes_the_text_and_a_send_brings_it_back() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "long reply") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "long reply"),
+        });
         on_key(&mut app, &m, ctrl('s'));
-        assert_eq!(app.input, Input::Message { agent: 8, text: Editor::new(true) }, "the box is empty and open");
-        assert_eq!(app.stash(&DraftKey::Message(8)).map(Editor::text).as_deref(), Some("long reply"));
-        on_paste(&mut app, "quick one");
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Message { agent: 8, text: "quick one".into() }));
         assert_eq!(
             app.input,
-            Input::Message { agent: 8, text: Editor::with_text(true, "long reply") },
+            Input::Message {
+                agent: 8,
+                text: Editor::new(true)
+            },
+            "the box is empty and open"
+        );
+        assert_eq!(
+            app.stash(&DraftKey::Message(8))
+                .map(Editor::text)
+                .as_deref(),
+            Some("long reply")
+        );
+        on_paste(&mut app, "quick one");
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Message {
+                agent: 8,
+                text: "quick one".into()
+            })
+        );
+        assert_eq!(
+            app.input,
+            Input::Message {
+                agent: 8,
+                text: Editor::with_text(true, "long reply")
+            },
             "sent: the stashed text is back in the box"
         );
         assert!(app.stash(&DraftKey::Message(8)).is_none());
@@ -4003,42 +5443,80 @@ mod tests {
         let (mut app, m) = typing(Input::Chef(Editor::with_text(true, "a")));
         on_key(&mut app, &m, ctrl('s'));
         on_key(&mut app, &m, ctrl('s'));
-        assert_eq!(app.input, Input::Chef(Editor::with_text(true, "a")), "empty box: the stash comes back");
+        assert_eq!(
+            app.input,
+            Input::Chef(Editor::with_text(true, "a")),
+            "empty box: the stash comes back"
+        );
         assert!(app.stash(&DraftKey::Chef).is_none());
         on_key(&mut app, &m, ctrl('s'));
         on_paste(&mut app, "b");
         on_key(&mut app, &m, ctrl('s'));
-        assert_eq!(app.input, Input::Chef(Editor::with_text(true, "a")), "text and a stash: they swap");
-        assert_eq!(app.stash(&DraftKey::Chef).map(Editor::text).as_deref(), Some("b"));
+        assert_eq!(
+            app.input,
+            Input::Chef(Editor::with_text(true, "a")),
+            "text and a stash: they swap"
+        );
+        assert_eq!(
+            app.stash(&DraftKey::Chef).map(Editor::text).as_deref(),
+            Some("b")
+        );
         // Esc keeps both: the box's text as the draft, the stash as it is.
         on_key(&mut app, &m, key(KeyCode::Esc));
-        assert_eq!(app.draft(&DraftKey::Chef).map(Editor::text).as_deref(), Some("a"));
-        assert_eq!(app.stash(&DraftKey::Chef).map(Editor::text).as_deref(), Some("b"));
+        assert_eq!(
+            app.draft(&DraftKey::Chef).map(Editor::text).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            app.stash(&DraftKey::Chef).map(Editor::text).as_deref(),
+            Some("b")
+        );
     }
 
     #[test]
     fn a_stash_on_an_answer_goes_to_the_draft_on_send() {
-        let (mut app, m) = typing(Input::Answer { qid: 1, text: Editor::with_text(false, "later") });
+        let (mut app, m) = typing(Input::Answer {
+            qid: 1,
+            text: Editor::with_text(false, "later"),
+        });
         on_key(&mut app, &m, ctrl('s'));
         on_paste(&mut app, "now");
         assert!(on_key(&mut app, &m, key(KeyCode::Enter)).is_some());
-        assert_eq!(app.input, Input::None, "the question is answered: no box to reopen");
-        assert_eq!(app.draft(&DraftKey::Answer(1)).map(Editor::text).as_deref(), Some("later"));
+        assert_eq!(
+            app.input,
+            Input::None,
+            "the question is answered: no box to reopen"
+        );
+        assert_eq!(
+            app.draft(&DraftKey::Answer(1)).map(Editor::text).as_deref(),
+            Some("later")
+        );
     }
 
     #[test]
     fn a_failed_send_with_the_stash_back_in_the_box_is_stashed() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "long") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "long"),
+        });
         on_key(&mut app, &m, ctrl('s'));
         on_paste(&mut app, "quick");
         let sent = on_key(&mut app, &m, key(KeyCode::Enter)).unwrap();
         assert!(app.keep_unsent(&sent));
-        assert_eq!(app.stash(&DraftKey::Message(8)).map(Editor::text).as_deref(), Some("quick"));
+        assert_eq!(
+            app.stash(&DraftKey::Message(8))
+                .map(Editor::text)
+                .as_deref(),
+            Some("quick")
+        );
     }
 
     #[test]
     fn an_emptied_box_drops_its_draft() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "x") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "x"),
+        });
         on_key(&mut app, &m, key(KeyCode::Esc));
         on_key(&mut app, &m, ch('i'));
         on_key(&mut app, &m, key(KeyCode::Backspace));
@@ -4050,33 +5528,83 @@ mod tests {
     fn drafts_are_kept_per_addressee() {
         let (mut app, m) = typing(Input::Chef(Editor::with_text(true, "to chef")));
         on_key(&mut app, &m, key(KeyCode::Esc));
-        app.open(Input::Assign { tenant: "acme".into(), text: Editor::with_text(false, "ACME-1") });
+        app.open(Input::Assign {
+            tenant: "acme".into(),
+            text: Editor::with_text(false, "ACME-1"),
+        });
         on_key(&mut app, &m, key(KeyCode::Esc));
-        app.open(Input::Assign { tenant: "nova".into(), text: Editor::new(false) });
-        assert_eq!(app.input, Input::Assign { tenant: "nova".into(), text: Editor::new(false) }, "nova has none");
+        app.open(Input::Assign {
+            tenant: "nova".into(),
+            text: Editor::new(false),
+        });
+        assert_eq!(
+            app.input,
+            Input::Assign {
+                tenant: "nova".into(),
+                text: Editor::new(false)
+            },
+            "nova has none"
+        );
         on_key(&mut app, &m, key(KeyCode::Esc));
-        app.open(Input::Assign { tenant: "acme".into(), text: Editor::new(false) });
-        assert_eq!(app.input, Input::Assign { tenant: "acme".into(), text: Editor::with_text(false, "ACME-1") });
-        assert_eq!(app.draft(&DraftKey::Chef).map(Editor::text).as_deref(), Some("to chef"));
+        app.open(Input::Assign {
+            tenant: "acme".into(),
+            text: Editor::new(false),
+        });
+        assert_eq!(
+            app.input,
+            Input::Assign {
+                tenant: "acme".into(),
+                text: Editor::with_text(false, "ACME-1")
+            }
+        );
+        assert_eq!(
+            app.draft(&DraftKey::Chef).map(Editor::text).as_deref(),
+            Some("to chef")
+        );
     }
 
     #[test]
     fn blank_text_is_not_sent() {
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "\n \n") });
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "\n \n"),
+        });
         assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), None);
-        assert!(matches!(app.input, Input::Message { .. }), "the box stays open");
+        assert!(
+            matches!(app.input, Input::Message { .. }),
+            "the box stays open"
+        );
     }
 
     #[test]
     fn an_image_key_in_any_box_saves_the_image() {
         let ctrl_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL);
         let alt_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT);
-        let (mut app, m) = typing(Input::Message { agent: 8, text: Editor::with_text(true, "hi") });
-        assert_eq!(on_key(&mut app, &m, alt_v), Some(Act::SaveImage(DraftKey::Message(8))));
-        assert_eq!(app.input, Input::Message { agent: 8, text: Editor::with_text(true, "hi") }, "the box stays as it was");
-        assert_eq!(on_key(&mut app, &m, ctrl_v), Some(Act::SaveImage(DraftKey::Message(8))));
+        let (mut app, m) = typing(Input::Message {
+            agent: 8,
+            text: Editor::with_text(true, "hi"),
+        });
+        assert_eq!(
+            on_key(&mut app, &m, alt_v),
+            Some(Act::SaveImage(DraftKey::Message(8)))
+        );
+        assert_eq!(
+            app.input,
+            Input::Message {
+                agent: 8,
+                text: Editor::with_text(true, "hi")
+            },
+            "the box stays as it was"
+        );
+        assert_eq!(
+            on_key(&mut app, &m, ctrl_v),
+            Some(Act::SaveImage(DraftKey::Message(8)))
+        );
         app.input = Input::Chef(Editor::with_text(true, "hi"));
-        assert_eq!(on_key(&mut app, &m, alt_v), Some(Act::SaveImage(DraftKey::Chef)));
+        assert_eq!(
+            on_key(&mut app, &m, alt_v),
+            Some(Act::SaveImage(DraftKey::Chef))
+        );
         let triage = Input::Triage {
             tenant: "t".into(),
             job: "j".into(),
@@ -4085,19 +5613,44 @@ mod tests {
             text: Editor::with_text(true, "x"),
         };
         app.input = triage.clone();
-        assert_eq!(on_key(&mut app, &m, alt_v), Some(Act::SaveImage(DraftKey::Triage("t/j/c".into(), true))));
+        assert_eq!(
+            on_key(&mut app, &m, alt_v),
+            Some(Act::SaveImage(DraftKey::Triage("t/j/c".into(), true)))
+        );
         assert_eq!(app.input, triage);
     }
 
     #[test]
     fn an_empty_paste_is_an_image_paste() {
-        let (mut app, _) = typing(Input::Message { agent: 8, text: Editor::new(true) });
-        assert_eq!(on_paste(&mut app, ""), Some(Act::SaveImage(DraftKey::Message(8))));
-        app.input = Input::Answer { qid: 1, text: Editor::with_text(false, "x") };
-        assert_eq!(on_paste(&mut app, ""), Some(Act::SaveImage(DraftKey::Answer(1))));
-        assert_eq!(app.input, Input::Answer { qid: 1, text: Editor::with_text(false, "x") });
+        let (mut app, _) = typing(Input::Message {
+            agent: 8,
+            text: Editor::new(true),
+        });
+        assert_eq!(
+            on_paste(&mut app, ""),
+            Some(Act::SaveImage(DraftKey::Message(8)))
+        );
+        app.input = Input::Answer {
+            qid: 1,
+            text: Editor::with_text(false, "x"),
+        };
+        assert_eq!(
+            on_paste(&mut app, ""),
+            Some(Act::SaveImage(DraftKey::Answer(1)))
+        );
+        assert_eq!(
+            app.input,
+            Input::Answer {
+                qid: 1,
+                text: Editor::with_text(false, "x")
+            }
+        );
         app.input = Input::None;
-        assert_eq!(on_paste(&mut app, ""), None, "nothing open: nothing to save for");
+        assert_eq!(
+            on_paste(&mut app, ""),
+            None,
+            "nothing open: nothing to save for"
+        );
     }
 
     /// An answer on the pass, an assign, a plan comment: Claude Code's dialog field takes no
@@ -4107,30 +5660,66 @@ mod tests {
     fn ctrl_v_in_an_answer_assign_or_comment_saves_the_image() {
         let ctrl_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL);
         let alt_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT);
-        let (mut app, m) = typing(Input::Answer { qid: 1, text: Editor::with_text(false, "x") });
-        assert_eq!(on_key(&mut app, &m, ctrl_v), Some(Act::SaveImage(DraftKey::Answer(1))));
-        assert_eq!(app.input, Input::Answer { qid: 1, text: Editor::with_text(false, "x") }, "the box stays");
-        app.input = Input::Assign { tenant: "acme".into(), text: Editor::with_text(false, "ACME-1") };
-        assert_eq!(on_key(&mut app, &m, alt_v), Some(Act::SaveImage(DraftKey::Assign("acme".into()))));
-        app.input = Input::Comment { qid: 4, text: Editor::new(true) };
-        assert_eq!(on_key(&mut app, &m, ctrl_v), Some(Act::SaveImage(DraftKey::Comment(4))));
+        let (mut app, m) = typing(Input::Answer {
+            qid: 1,
+            text: Editor::with_text(false, "x"),
+        });
+        assert_eq!(
+            on_key(&mut app, &m, ctrl_v),
+            Some(Act::SaveImage(DraftKey::Answer(1)))
+        );
+        assert_eq!(
+            app.input,
+            Input::Answer {
+                qid: 1,
+                text: Editor::with_text(false, "x")
+            },
+            "the box stays"
+        );
+        app.input = Input::Assign {
+            tenant: "acme".into(),
+            text: Editor::with_text(false, "ACME-1"),
+        };
+        assert_eq!(
+            on_key(&mut app, &m, alt_v),
+            Some(Act::SaveImage(DraftKey::Assign("acme".into())))
+        );
+        app.input = Input::Comment {
+            qid: 4,
+            text: Editor::new(true),
+        };
+        assert_eq!(
+            on_key(&mut app, &m, ctrl_v),
+            Some(Act::SaveImage(DraftKey::Comment(4)))
+        );
     }
 
     #[test]
     fn a_saved_image_goes_into_its_box_or_draft() {
-        let (mut app, _) = typing(Input::Assign { tenant: "acme".into(), text: Editor::with_text(false, "ACME-1 see") });
+        let (mut app, _) = typing(Input::Assign {
+            tenant: "acme".into(),
+            text: Editor::with_text(false, "ACME-1 see"),
+        });
         app.put_image(&DraftKey::Assign("acme".into()), "C:/s/images/a.png");
-        assert_eq!(app.input.editor().map(Editor::text).as_deref(), Some("ACME-1 see [image: C:/s/images/a.png] "));
+        assert_eq!(
+            app.input.editor().map(Editor::text).as_deref(),
+            Some("ACME-1 see [image: C:/s/images/a.png] ")
+        );
         // The box was closed meanwhile: the reference joins its draft.
         app.park();
         app.put_image(&DraftKey::Assign("acme".into()), "C:/s/images/b.png");
         assert_eq!(
-            app.draft(&DraftKey::Assign("acme".into())).map(Editor::text).as_deref(),
+            app.draft(&DraftKey::Assign("acme".into()))
+                .map(Editor::text)
+                .as_deref(),
             Some("ACME-1 see [image: C:/s/images/a.png] [image: C:/s/images/b.png] ")
         );
         // No box and no draft: a new draft holds it.
         app.put_image(&DraftKey::Answer(3), "C:/s/images/c.png");
-        assert_eq!(app.draft(&DraftKey::Answer(3)).map(Editor::text).as_deref(), Some("[image: C:/s/images/c.png] "));
+        assert_eq!(
+            app.draft(&DraftKey::Answer(3)).map(Editor::text).as_deref(),
+            Some("[image: C:/s/images/c.png] ")
+        );
     }
 
     #[test]
@@ -4154,7 +5743,11 @@ mod tests {
         select(&mut app, &m, NodeKey::Agent(8));
         assert_eq!(thread_agent(&app, &m), Some(8));
         select(&mut app, &m, NodeKey::Agent(9));
-        assert_eq!(thread_agent(&app, &m), None, "a commis has no session of its own");
+        assert_eq!(
+            thread_agent(&app, &m),
+            None,
+            "a commis has no session of its own"
+        );
         select(&mut app, &m, NodeKey::Agent(8));
         app.toggles.thread = ThreadSize::Hide;
         assert_eq!(thread_agent(&app, &m), None, "nothing to read while hidden");
@@ -4179,7 +5772,10 @@ mod tests {
         for c in "hi".chars() {
             on_key(&mut app, &m, ch(c));
         }
-        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), Some(Act::Chef("hi".into())));
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Chef("hi".into()))
+        );
     }
 
     #[test]
@@ -4193,7 +5789,10 @@ mod tests {
         on_key(&mut app, &m, key(KeyCode::PageDown));
         assert_eq!(app.thread_scroll, THREAD_PAGE);
         on_key(&mut app, &m, key(KeyCode::Up));
-        assert_eq!(app.thread_scroll, 0, "another agent: back to the newest lines");
+        assert_eq!(
+            app.thread_scroll, 0,
+            "another agent: back to the newest lines"
+        );
         on_key(&mut app, &m, key(KeyCode::PageDown));
         assert_eq!(app.thread_scroll, 0);
     }
@@ -4207,8 +5806,14 @@ mod tests {
             on_key(&mut app, &m, ch(c));
         }
         on_key(&mut app, &m, key(KeyCode::Enter));
-        let keys: Vec<_> = visible(&app, &m).iter().map(|r| r.node.key.clone()).collect();
-        assert_eq!(keys, vec![NodeKey::Root, NodeKey::Agent(5), NodeKey::Agent(8)]);
+        let keys: Vec<_> = visible(&app, &m)
+            .iter()
+            .map(|r| r.node.key.clone())
+            .collect();
+        assert_eq!(
+            keys,
+            vec![NodeKey::Root, NodeKey::Agent(5), NodeKey::Agent(8)]
+        );
         on_key(&mut app, &m, key(KeyCode::Esc));
         assert!(app.filter.is_empty());
     }

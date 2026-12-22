@@ -25,7 +25,14 @@ pub struct Proposal {
 }
 
 pub fn propose(ctx: &Ctx, task: &str, title: &str, why: &str) -> anyhow::Result<String> {
-    let p = Proposal { task: task.into(), title: title.into(), why: why.into(), session: None, short: None, r#ref: None };
+    let p = Proposal {
+        task: task.into(),
+        title: title.into(),
+        why: why.into(),
+        session: None,
+        short: None,
+        r#ref: None,
+    };
     propose_with(ctx, &p)
 }
 
@@ -34,7 +41,10 @@ pub fn propose_with(ctx: &Ctx, p: &Proposal) -> anyhow::Result<String> {
         Some(a) if a.role == Role::Sous => a,
         _ => anyhow::bail!("only the tenant's sous proposes a cook (run it from the sous pane)"),
     };
-    let tenant = sous.tenant.clone().ok_or_else(|| anyhow::anyhow!("the sous has no tenant"))?;
+    let tenant = sous
+        .tenant
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("the sous has no tenant"))?;
     let (task, title, why) = (p.task.trim(), p.title.trim(), p.why.trim());
     if !super::safe_token(task) {
         anyhow::bail!("invalid task id {task:?}: use letters, digits and - . _ :");
@@ -46,7 +56,10 @@ pub fn propose_with(ctx: &Ctx, p: &Proposal) -> anyhow::Result<String> {
     // Isolation: only a session that ran in this sous's tenant.
     let cook = match p.session.as_deref() {
         Some(id) => {
-            let short = p.short.as_deref().ok_or_else(|| anyhow::anyhow!("--session needs --short"))?;
+            let short = p
+                .short
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--session needs --short"))?;
             let short = crate::names::short(short)?;
             if let Some(r) = p.r#ref.as_deref() {
                 crate::names::check_ref(r)?;
@@ -54,19 +67,33 @@ pub fn propose_with(ctx: &Ctx, p: &Proposal) -> anyhow::Result<String> {
             let s = super::adopt::locate(ctx, id)?;
             let owner = super::adopt::tenant_of(ctx.cfg, &s.cwd)?;
             if owner.id != tenant {
-                anyhow::bail!("session {id} belongs to tenant {} (cwd {}), not {tenant}", owner.id, s.cwd.display());
+                anyhow::bail!(
+                    "session {id} belongs to tenant {} (cwd {}), not {tenant}",
+                    owner.id,
+                    s.cwd.display()
+                );
             }
             if let Some((t, other)) = ctx.ledger.pending_session(id)? {
-                anyhow::bail!("session {id} is already assigned to {t}/{other}; one session, one cook");
+                anyhow::bail!(
+                    "session {id} is already assigned to {t}/{other}; one session, one cook"
+                );
             }
-            Some((id.to_string(), crate::names::compose(p.r#ref.as_deref().unwrap_or(task), &short)))
+            Some((
+                id.to_string(),
+                crate::names::compose(p.r#ref.as_deref().unwrap_or(task), &short),
+            ))
         }
         None => None,
     };
     let lang = ctx.cfg.lang(&tenant);
     let options = lang.proposal_options();
     let thread = cook.as_ref().map(|(s, n)| (s.as_str(), n.as_str()));
-    let p = Proposal { task: task.into(), title: title.into(), why: why.into(), ..p.clone() };
+    let p = Proposal {
+        task: task.into(),
+        title: title.into(),
+        why: why.into(),
+        ..p.clone()
+    };
     let (qid, new) = ctx.ledger.open_proposal(
         &NewQuestion {
             tenant: tenant.clone(),
@@ -82,7 +109,10 @@ pub fn propose_with(ctx: &Ctx, p: &Proposal) -> anyhow::Result<String> {
     if !new {
         return Ok(format!("{task} is already proposed: pass #{qid}"));
     }
-    ctx.ledger.log_event("proposed", &serde_json::json!({"tenant": tenant, "task": task, "question": qid}))?;
+    ctx.ledger.log_event(
+        "proposed",
+        &serde_json::json!({"tenant": tenant, "task": task, "question": qid}),
+    )?;
     Ok(format!(
         "proposed {task}: pass #{qid}. Wait for the answer: \"assigned\" means hire; do no more than a few minutes of work on it meanwhile."
     ))
@@ -95,7 +125,11 @@ pub fn answer(ctx: &Ctx, q: &Question, reply: &Reply) -> anyhow::Result<String> 
     let task = &p.task;
     let (desc, text) = match reply {
         Reply::Option(1) => {
-            let note = if p.title.is_empty() { p.why.clone() } else { format!("{} — {}", p.title, p.why) };
+            let note = if p.title.is_empty() {
+                p.why.clone()
+            } else {
+                format!("{} — {}", p.title, p.why)
+            };
             // Assign first: a refused hire (say, the old thread still open) leaves the
             // question on the pass to answer again.
             let out = super::assign::assign_with(
@@ -112,16 +146,34 @@ pub fn answer(ctx: &Ctx, q: &Question, reply: &Reply) -> anyhow::Result<String> 
             ctx.ledger.mark_answered(q.id, "hire")?;
             return Ok(format!("#{}: hire; {out}", q.id));
         }
-        Reply::Option(2) => ("do it yourself".to_string(), format!("The human answered your proposal of {task}: do it yourself, no cook.")),
-        Reply::Option(3) => ("not needed".to_string(), format!("The human answered your proposal of {task}: not needed. Drop it.")),
-        Reply::Text(t) => (format!("to sous: {t}"), format!("The human answered your proposal of {task}: {t}")),
+        Reply::Option(2) => (
+            "do it yourself".to_string(),
+            format!("The human answered your proposal of {task}: do it yourself, no cook."),
+        ),
+        Reply::Option(3) => (
+            "not needed".to_string(),
+            format!("The human answered your proposal of {task}: not needed. Drop it."),
+        ),
+        Reply::Text(t) => (
+            format!("to sous: {t}"),
+            format!("The human answered your proposal of {task}: {t}"),
+        ),
         Reply::Option(n) => anyhow::bail!("option {n} out of range 1..=3"),
-        Reply::Many { .. } => anyhow::bail!("question #{} takes one answer: --option N or --text", q.id),
+        Reply::Many { .. } => {
+            anyhow::bail!("question #{} takes one answer: --option N or --text", q.id)
+        }
     };
     ctx.ledger.mark_answered(q.id, &desc)?;
-    let sous = ctx.ledger.agent(q.agent_id)?.filter(|a| a.closed_at.is_none()).or(ctx.ledger.sous_of(&q.tenant)?);
+    let sous = ctx
+        .ledger
+        .agent(q.agent_id)?
+        .filter(|a| a.closed_at.is_none())
+        .or(ctx.ledger.sous_of(&q.tenant)?);
     let Some(sous) = sous else {
-        return Ok(format!("#{}: {desc}; no live sous in {} to tell", q.id, q.tenant));
+        return Ok(format!(
+            "#{}: {desc}; no live sous in {} to tell",
+            q.id, q.tenant
+        ));
     };
     if let Err(e) = ctx.prompt(&sous, &ctx.sender()?, &text) {
         ctx.ledger.mark_delivery_failed(q.id)?;
@@ -138,20 +190,48 @@ mod tests {
 
     fn proposed(k: &Kit) -> i64 {
         k.agent(Role::Sous, "ps");
-        let out = propose(&k.ctx(Some("ps")), "T-7", "Fix the export", "touches three modules, an hour or more").unwrap();
+        let out = propose(
+            &k.ctx(Some("ps")),
+            "T-7",
+            "Fix the export",
+            "touches three modules, an hour or more",
+        )
+        .unwrap();
         assert!(out.starts_with("proposed T-7: pass #"), "{out}");
-        k.ledger.human_queue().unwrap().into_iter().find(|q| q.kind == QKind::Proposal).expect("on the pass").id
+        k.ledger
+            .human_queue()
+            .unwrap()
+            .into_iter()
+            .find(|q| q.kind == QKind::Proposal)
+            .expect("on the pass")
+            .id
     }
 
     #[test]
     fn only_the_sous_proposes() {
         let k = Kit::new();
-        assert!(propose(&k.ctx(None), "T-7", "x", "y").unwrap_err().to_string().contains("only the tenant's sous"));
+        assert!(
+            propose(&k.ctx(None), "T-7", "x", "y")
+                .unwrap_err()
+                .to_string()
+                .contains("only the tenant's sous")
+        );
         k.agent(Role::Cook, "p1");
-        assert!(propose(&k.ctx(Some("p1")), "T-7", "x", "y").is_err(), "not a cook");
+        assert!(
+            propose(&k.ctx(Some("p1")), "T-7", "x", "y").is_err(),
+            "not a cook"
+        );
         k.agent(Role::Sous, "ps");
-        assert!(propose(&k.ctx(Some("ps")), "T-7", "x", " ").unwrap_err().to_string().contains("--why"));
-        assert!(propose(&k.ctx(Some("ps")), "T 7", "x", "y").is_err(), "a task id is one token");
+        assert!(
+            propose(&k.ctx(Some("ps")), "T-7", "x", " ")
+                .unwrap_err()
+                .to_string()
+                .contains("--why")
+        );
+        assert!(
+            propose(&k.ctx(Some("ps")), "T 7", "x", "y").is_err(),
+            "a task id is one token"
+        );
     }
 
     #[test]
@@ -159,13 +239,22 @@ mod tests {
         let k = Kit::new();
         let qid = proposed(&k);
         let q = k.ledger.question(qid).unwrap().unwrap();
-        assert_eq!(q.text, "sous t proposes a cook: T-7 Fix the export — touches three modules, an hour or more");
-        assert_eq!(q.options, vec!["Hire a cook", "Do it yourself", "Not needed"]);
+        assert_eq!(
+            q.text,
+            "sous t proposes a cook: T-7 Fix the export — touches three modules, an hour or more"
+        );
+        assert_eq!(
+            q.options,
+            vec!["Hire a cook", "Do it yourself", "Not needed"]
+        );
         assert_eq!((q.owner.as_str(), q.type_option), ("human", Some(4)));
         let again = propose(&k.ctx(Some("ps")), "T-7", "Fix the export", "again").unwrap();
         assert_eq!(again, format!("T-7 is already proposed: pass #{qid}"));
         assert_eq!(k.ledger.events_of_kind("proposed").unwrap().len(), 1);
-        assert!(!k.ledger.has_open_question(q.agent_id).unwrap(), "the sous's pane is not blocked by it");
+        assert!(
+            !k.ledger.has_open_question(q.agent_id).unwrap(),
+            "the sous's pane is not blocked by it"
+        );
     }
 
     #[test]
@@ -176,29 +265,62 @@ mod tests {
         assert!(out.starts_with(&format!("#{qid}: hire; ")), "{out}");
         assert!(k.ledger.has_assignment("t", "T-7", "human").unwrap());
         let q = k.ledger.question(qid).unwrap().unwrap();
-        assert_eq!((q.status, q.answer.as_deref()), (QStatus::Answered, Some("hire")));
-        assert_eq!(k.api.count("send_keys"), 0, "nothing is typed into the sous pane");
+        assert_eq!(
+            (q.status, q.answer.as_deref()),
+            (QStatus::Answered, Some("hire"))
+        );
+        assert_eq!(
+            k.api.count("send_keys"),
+            0,
+            "nothing is typed into the sous pane"
+        );
         // The sous then hires it: the gate sees the human's assignment.
         let t = k.cfg.tenant("t").unwrap();
         let sous = k.ledger.sous_of("t").unwrap().unwrap();
-        assert_eq!(crate::gates::check_spawn(&k.cfg, &k.ledger, t, Some(&sous), "T-7", false, false, false), Ok(()));
+        assert_eq!(
+            crate::gates::check_spawn(
+                &k.cfg,
+                &k.ledger,
+                t,
+                Some(&sous),
+                "T-7",
+                false,
+                false,
+                false
+            ),
+            Ok(())
+        );
     }
 
     #[test]
     fn the_other_answers_tell_the_sous() {
         for (reply, desc, says) in [
-            (Reply::Option(2), "do it yourself", "do it yourself, no cook"),
+            (
+                Reply::Option(2),
+                "do it yourself",
+                "do it yourself, no cook",
+            ),
             (Reply::Option(3), "not needed", "not needed. Drop it."),
-            (Reply::Text("ask Nick first".into()), "to sous: ask Nick first", "T-7: ask Nick first"),
+            (
+                Reply::Text("ask Nick first".into()),
+                "to sous: ask Nick first",
+                "T-7: ask Nick first",
+            ),
         ] {
             let k = Kit::new();
             let qid = proposed(&k);
             crate::commands::answer::answer(&k.ctx(None), qid, reply).unwrap();
             let q = k.ledger.question(qid).unwrap().unwrap();
-            assert_eq!((q.status, q.answer.as_deref()), (QStatus::Answered, Some(desc)));
+            assert_eq!(
+                (q.status, q.answer.as_deref()),
+                (QStatus::Answered, Some(desc))
+            );
             assert!(!k.ledger.has_assignment("t", "T-7", "human").unwrap());
             assert!(
-                k.api.calls().iter().any(|c| c.starts_with("agent_prompt ps") && c.contains(says)),
+                k.api
+                    .calls()
+                    .iter()
+                    .any(|c| c.starts_with("agent_prompt ps") && c.contains(says)),
                 "{:#?}",
                 k.api.calls()
             );
@@ -231,14 +353,35 @@ mod tests {
         session(&k, "s-1");
         let out = propose_with(&k.ctx(Some("ps")), &thread("s-1", "stock flip")).unwrap();
         assert!(out.starts_with("proposed dia-reviews: pass #"), "{out}");
-        let q = k.ledger.human_queue().unwrap().into_iter().find(|q| q.kind == QKind::Proposal).unwrap();
-        assert!(q.text.contains("existing thread s-1, cook ACME-3651 stock-flip"), "{}", q.text);
+        let q = k
+            .ledger
+            .human_queue()
+            .unwrap()
+            .into_iter()
+            .find(|q| q.kind == QKind::Proposal)
+            .unwrap();
+        assert!(
+            q.text
+                .contains("existing thread s-1, cook ACME-3651 stock-flip"),
+            "{}",
+            q.text
+        );
         let out = crate::commands::answer::answer(&k.ctx(None), q.id, Reply::Option(1)).unwrap();
         assert!(out.contains("session s-1"), "{out}");
-        let a = k.ledger.session_assignment("t", "dia-reviews").unwrap().expect("a session assignment");
-        assert_eq!((a.session_id.as_str(), a.cook_name.as_str()), ("s-1", "ACME-3651 stock-flip"));
+        let a = k
+            .ledger
+            .session_assignment("t", "dia-reviews")
+            .unwrap()
+            .expect("a session assignment");
+        assert_eq!(
+            (a.session_id.as_str(), a.cook_name.as_str()),
+            ("s-1", "ACME-3651 stock-flip")
+        );
         assert!(
-            k.api.calls().iter().any(|c| c.starts_with("agent_prompt ps") && c.contains("--resume")),
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("agent_prompt ps") && c.contains("--resume")),
             "{:#?}",
             k.api.calls()
         );
@@ -253,9 +396,20 @@ mod tests {
         k.cfg.tenants.push(u);
         k.agent(Role::Sous, "ps");
         session(&k, "s-1");
-        let no_short = Proposal { short: None, ..thread("s-1", "x") };
-        assert!(propose_with(&k.ctx(Some("ps")), &no_short).unwrap_err().to_string().contains("--short"));
-        assert!(propose_with(&k.ctx(Some("ps")), &thread("nope", "x")).is_err(), "an unknown session");
+        let no_short = Proposal {
+            short: None,
+            ..thread("s-1", "x")
+        };
+        assert!(
+            propose_with(&k.ctx(Some("ps")), &no_short)
+                .unwrap_err()
+                .to_string()
+                .contains("--short")
+        );
+        assert!(
+            propose_with(&k.ctx(Some("ps")), &thread("nope", "x")).is_err(),
+            "an unknown session"
+        );
         // Another tenant's sous may not take this tenant's thread.
         k.api.add_pane("pu", "w2", crate::herdr::AgentStatus::Idle);
         k.ledger
@@ -267,7 +421,9 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let e = propose_with(&k.ctx(Some("pu")), &thread("s-1", "x")).unwrap_err().to_string();
+        let e = propose_with(&k.ctx(Some("pu")), &thread("s-1", "x"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("belongs to tenant t"), "{e}");
         assert!(k.ledger.human_queue().unwrap().is_empty());
     }
@@ -278,19 +434,36 @@ mod tests {
         k.agent(Role::Sous, "ps");
         session(&k, "s-1");
         propose_with(&k.ctx(Some("ps")), &thread("s-1", "flip")).unwrap();
-        let q = k.ledger.human_queue().unwrap().into_iter().find(|q| q.kind == QKind::Proposal).unwrap();
+        let q = k
+            .ledger
+            .human_queue()
+            .unwrap()
+            .into_iter()
+            .find(|q| q.kind == QKind::Proposal)
+            .unwrap();
         // The old thread is still open: the hire is refused and the question stays.
         k.api.add_pane("px", "w1", crate::herdr::AgentStatus::Idle);
         k.api.set_session("px", "id", "s-1");
         assert!(crate::commands::answer::answer(&k.ctx(None), q.id, Reply::Option(1)).is_err());
-        assert_eq!(k.ledger.question(q.id).unwrap().unwrap().status, QStatus::Open);
+        assert_eq!(
+            k.ledger.question(q.id).unwrap().unwrap().status,
+            QStatus::Open
+        );
     }
 
     #[test]
     fn insert_question_refuses_a_proposal() {
         let k = Kit::new();
         let sous = k.agent(Role::Sous, "ps");
-        let q = NewQuestion { tenant: "t".into(), agent_id: sous, kind: QKind::Proposal, text: "x".into(), options: vec![], type_option: None, raw: None };
+        let q = NewQuestion {
+            tenant: "t".into(),
+            agent_id: sous,
+            kind: QKind::Proposal,
+            text: "x".into(),
+            options: vec![],
+            type_option: None,
+            raw: None,
+        };
         assert!(k.ledger.open_question(q).is_err());
     }
 }

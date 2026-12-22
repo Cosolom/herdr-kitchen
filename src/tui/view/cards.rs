@@ -14,7 +14,9 @@ use chrono::{DateTime, Local, Utc};
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui::model::{Checks, Disp, Model, Node, NodeKey, NodeRole};
-use crate::tui::theme::{self, DIM, GREEN, QUESTION_BG, RED, SELECTED_BG, SOUS, TEXT, fit, pair, wrap};
+use crate::tui::theme::{
+    self, DIM, GREEN, QUESTION_BG, RED, SELECTED_BG, SOUS, TEXT, fit, pair, wrap,
+};
 
 /// Minimum card width; the grid fits as many as the terminal allows.
 pub const CARD_W: u16 = 36;
@@ -51,8 +53,20 @@ fn has_kids(n: &Node) -> bool {
 /// Style A: `$own / $tree   tok own / tree` on one line.
 fn money_line(n: &Node, w: usize) -> Line<'static> {
     Line::from(vec![
-        Span::styled(fit(&pair(&theme::money(n.cost_own), &theme::money(n.cost_tree)), w / 2 + 2), fg(TEXT)),
-        Span::styled(format!("tok {}", pair(&theme::tokens(n.tok_own), &theme::tokens(n.tok_tree))), fg(DIM)),
+        Span::styled(
+            fit(
+                &pair(&theme::money(n.cost_own), &theme::money(n.cost_tree)),
+                w / 2 + 2,
+            ),
+            fg(TEXT),
+        ),
+        Span::styled(
+            format!(
+                "tok {}",
+                pair(&theme::tokens(n.tok_own), &theme::tokens(n.tok_tree))
+            ),
+            fg(DIM),
+        ),
     ])
 }
 
@@ -97,7 +111,10 @@ fn money_grid(n: &Node, w: usize) -> Vec<Line<'static>> {
     let half = w / 2;
     let cell = |label: &str, v: String, c: Color| -> Vec<Span<'static>> {
         let c = if v == "—" { DIM } else { c };
-        vec![Span::styled(format!("{label} "), fg(DIM)), Span::styled(v, fg(c))]
+        vec![
+            Span::styled(format!("{label} "), fg(DIM)),
+            Span::styled(v, fg(c)),
+        ]
     };
     let row = |a: Vec<Span<'static>>, b: Vec<Span<'static>>| {
         let used: usize = a.iter().map(|s| s.content.width()).sum();
@@ -107,15 +124,24 @@ fn money_grid(n: &Node, w: usize) -> Vec<Line<'static>> {
         Line::from(spans)
     };
     vec![
-        row(cell("$ own", theme::money(n.cost_own), GREEN), cell("$ tree", tree(theme::money(n.cost_tree)), GREEN)),
-        row(cell("tok own", theme::tokens(n.tok_own), TEXT), cell("tok tree", tree(theme::tokens(n.tok_tree)), TEXT)),
+        row(
+            cell("$ own", theme::money(n.cost_own), GREEN),
+            cell("$ tree", tree(theme::money(n.cost_tree)), GREEN),
+        ),
+        row(
+            cell("tok own", theme::tokens(n.tok_own), TEXT),
+            cell("tok tree", tree(theme::tokens(n.tok_tree)), TEXT),
+        ),
     ]
 }
 
 /// Style C: `$3.10 / $30.75 · — / 4.3M · ◆2 ▲0 ✕2 · 1h 12m · retro …` on one line.
 fn inline(n: &Node, w: usize) -> Line<'static> {
     let cost = pair(&theme::money(n.cost_own), &theme::money(n.cost_tree));
-    let mut rest = format!(" · {}", pair(&theme::tokens(n.tok_own), &theme::tokens(n.tok_tree)));
+    let mut rest = format!(
+        " · {}",
+        pair(&theme::tokens(n.tok_own), &theme::tokens(n.tok_tree))
+    );
     if let Some(c) = &n.checks {
         let [p, wn, f, _] = c.counts;
         rest.push_str(&format!(" · ◆{p} ▲{wn} ✕{f}"));
@@ -127,7 +153,10 @@ fn inline(n: &Node, w: usize) -> Line<'static> {
         }
     }
     let cw = cost.width();
-    Line::from(vec![Span::styled(fit(&cost, cw.min(w)), fg(GREEN)), Span::styled(fit(&rest, w.saturating_sub(cw)), fg(DIM))])
+    Line::from(vec![
+        Span::styled(fit(&cost, cw.min(w)), fg(GREEN)),
+        Span::styled(fit(&rest, w.saturating_sub(cw)), fg(DIM)),
+    ])
 }
 
 /// The budget (sous, tenant) or context (cook) bar across the card: `budget ▓▓░░ 49% of $120`.
@@ -136,13 +165,25 @@ fn bar_line(n: &Node, w: usize) -> Option<Line<'static>> {
         NodeRole::Cook => {
             let ctx = n.ctx_k?;
             let w = n.ctx_window_k;
-            ("ctx", theme::ctx_ratio(ctx, w), theme::ctx_color(ctx, w), format!("{ctx}k / {}k", theme::ctx_scale_k(w)))
+            (
+                "ctx",
+                theme::ctx_ratio(ctx, w),
+                theme::ctx_color(ctx, w),
+                format!("{ctx}k / {}k", theme::ctx_scale_k(w)),
+            )
         }
         NodeRole::Sous | NodeRole::Tenant | NodeRole::Chef | NodeRole::Kitchen => {
             let (spent, cap) = n.budget?;
-            let Some(s) = spent else { return Some(Line::styled(format!("budget — of ${cap:.0}"), fg(DIM))) };
+            let Some(s) = spent else {
+                return Some(Line::styled(format!("budget — of ${cap:.0}"), fg(DIM)));
+            };
             let r = if cap > 0.0 { s / cap } else { 0.0 };
-            ("budget", r, theme::budget_color(r), format!("{:.0}% of ${cap:.0}", r * 100.0))
+            (
+                "budget",
+                r,
+                theme::budget_color(r),
+                format!("{:.0}% of ${cap:.0}", r * 100.0),
+            )
         }
         _ => return None,
     };
@@ -157,7 +198,11 @@ fn bar_line(n: &Node, w: usize) -> Option<Line<'static>> {
 /// `14:00` today, else `11-24`.
 fn clock(t: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let (t, n) = (t.with_timezone(&Local), now.with_timezone(&Local));
-    if t.date_naive() == n.date_naive() { t.format("%H:%M").to_string() } else { t.format("%m-%d").to_string() }
+    if t.date_naive() == n.date_naive() {
+        t.format("%H:%M").to_string()
+    } else {
+        t.format("%m-%d").to_string()
+    }
 }
 
 /// Style B: `◆ 14  ▲ 1  ✕ 0  next 14:00`; a count is colored only when it is not zero.
@@ -172,7 +217,10 @@ fn check_chips(c: &Checks, now: DateTime<Utc>) -> Line<'static> {
         Span::styled(format!("✕ {f}"), lit(f, RED)),
     ];
     if u > 0 {
-        spans.extend([Span::raw("  "), Span::styled(format!("? {u}"), fg(theme::AMBER))]);
+        spans.extend([
+            Span::raw("  "),
+            Span::styled(format!("? {u}"), fg(theme::AMBER)),
+        ]);
     }
     if let Some(t) = c.next {
         spans.push(Span::styled(format!("  next {}", clock(t, now)), fg(DIM)));
@@ -195,7 +243,10 @@ fn question_box(q: &str, w: usize) -> Vec<Line<'static>> {
             let r = fit(&r, inner);
             let mut spans = vec![Span::styled(" ", bg)];
             match r.strip_prefix("? ").filter(|_| i == 0) {
-                Some(rest) => spans.extend([Span::styled("? ", bg.fg(RED)), Span::styled(rest.to_string(), bg.fg(TEXT))]),
+                Some(rest) => spans.extend([
+                    Span::styled("? ", bg.fg(RED)),
+                    Span::styled(rest.to_string(), bg.fg(TEXT)),
+                ]),
                 None => spans.push(Span::styled(r, bg.fg(TEXT))),
             }
             spans.push(Span::styled(" ", bg));
@@ -207,7 +258,11 @@ fn question_box(q: &str, w: usize) -> Vec<Line<'static>> {
 /// A cook card's `subtasks ▰▰▰▰▱▱ 7/12` line (canvas `Cards`), or `steps …` when its
 /// progress comes from its steps.
 fn subtasks_line(n: &Node, m: &Model) -> Option<Line<'static>> {
-    let label = if m.subtasks_of(n).is_some_and(|l| !l.items.is_empty()) { "subtasks " } else { "steps " };
+    let label = if m.subtasks_of(n).is_some_and(|l| !l.items.is_empty()) {
+        "subtasks "
+    } else {
+        "steps "
+    };
     let mut spans = vec![Span::styled(label, fg(DIM))];
     spans.extend(super::table::progress_spans(n, m)?);
     Some(Line::from(spans))
@@ -245,23 +300,44 @@ fn body(n: &Node, style: Style, w: usize, m: &Model) -> Vec<Line<'static>> {
         out.extend(question_box(q, w));
     }
     if style == Style::B && n.role == NodeRole::Cook {
-        let foot = [Some(n.age.clone()), n.retro.as_ref().map(|r| format!("retro {r}"))];
-        out.push(Line::styled(foot.into_iter().flatten().collect::<Vec<_>>().join(" · "), fg(DIM)));
+        let foot = [
+            Some(n.age.clone()),
+            n.retro.as_ref().map(|r| format!("retro {r}")),
+        ];
+        out.push(Line::styled(
+            foot.into_iter().flatten().collect::<Vec<_>>().join(" · "),
+            fg(DIM),
+        ));
     }
     out
 }
 
 /// `s` as is when it fits in `w` columns, else cut with `…`.
 fn cut(s: &str, w: usize) -> String {
-    if s.width() <= w { s.to_string() } else { fit(s, w) }
+    if s.width() <= w {
+        s.to_string()
+    } else {
+        fit(s, w)
+    }
 }
 
 /// Children nested in a card: cooks and their commis, one line each, with guides (canvas
 /// `Cards`): `├ ● seo HRB-705 ▰▰▰▰▱▱ 7/12 $18.40`, each with the key of the node it shows.
 /// The name and task give way first; the bar goes when even they do not fit.
 fn nested(n: &Node, sel: Option<&NodeKey>, w: usize, m: &Model) -> Vec<(Line<'static>, NodeKey)> {
-    fn walk(n: &Node, prefix: &str, sel: Option<&NodeKey>, w: usize, m: &Model, out: &mut Vec<(Line<'static>, NodeKey)>) {
-        let kids: Vec<&Node> = n.children.iter().filter(|c| c.role != NodeRole::Inspector).collect();
+    fn walk(
+        n: &Node,
+        prefix: &str,
+        sel: Option<&NodeKey>,
+        w: usize,
+        m: &Model,
+        out: &mut Vec<(Line<'static>, NodeKey)>,
+    ) {
+        let kids: Vec<&Node> = n
+            .children
+            .iter()
+            .filter(|c| c.role != NodeRole::Inspector)
+            .collect();
         for (i, c) in kids.iter().enumerate() {
             let last = i + 1 == kids.len();
             let (g, gc) = glyph(c);
@@ -269,16 +345,27 @@ fn nested(n: &Node, sel: Option<&NodeKey>, w: usize, m: &Model) -> Vec<(Line<'st
             let rc = fg(theme::role_color(c.role));
             // A name that leads with the task number says it already; an older one gets the id.
             let id = c.task_id.as_deref().filter(|_| !c.name.contains(' '));
-            let text = [Some(c.name.as_str()), id].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+            let text = [Some(c.name.as_str()), id]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
             let money = format!(" {}", theme::money(c.cost_tree));
             let room = w.saturating_sub(head.width() + 2);
             let mut bar = super::table::progress_spans(c, m).unwrap_or_default();
-            let bar_w = |b: &[Span]| -> usize { b.iter().map(|s| s.content.width()).sum::<usize>() + usize::from(!b.is_empty()) };
+            let bar_w = |b: &[Span]| -> usize {
+                b.iter().map(|s| s.content.width()).sum::<usize>() + usize::from(!b.is_empty())
+            };
             if room < bar_w(&bar) + money.width() + 8 {
                 bar.clear();
             }
             let text_w = room.saturating_sub(bar_w(&bar) + money.width());
-            let mut spans = vec![Span::styled(head, fg(theme::GUIDE)), Span::styled(format!("{g} "), fg(gc)), Span::styled(cut(&text, text_w), rc)];
+            let mut spans = vec![
+                Span::styled(head, fg(theme::GUIDE)),
+                Span::styled(format!("{g} "), fg(gc)),
+                Span::styled(cut(&text, text_w), rc),
+            ];
             if !bar.is_empty() {
                 spans.push(Span::raw(" "));
                 spans.extend(bar);
@@ -309,7 +396,9 @@ fn card(f: &mut Frame, area: Rect, n: &Node, app: &App, m: &Model, nest: bool, h
     let selected = app.sel_brigade.as_ref() == Some(&n.key);
     let mut title = vec![Span::raw(" "), Span::styled(format!("{g} "), fg(gc))];
     let chip = match n.role {
-        NodeRole::Sous | NodeRole::Tenant => theme::chip(n.tenant.as_ref().and_then(|t| m.badges.get(t))),
+        NodeRole::Sous | NodeRole::Tenant => {
+            theme::chip(n.tenant.as_ref().and_then(|t| m.badges.get(t)))
+        }
         _ => vec![],
     };
     let rc = theme::role_color(n.role);
@@ -323,10 +412,20 @@ fn card(f: &mut Frame, area: Rect, n: &Node, app: &App, m: &Model, nest: bool, h
         ]),
         // As in the canvas: the name cream for a sous, the role a tag (filled in B).
         Style::B | Style::C => {
-            let name = if matches!(n.role, NodeRole::Sous | NodeRole::Tenant | NodeRole::Chef) { SOUS } else { TEXT };
-            title.push(Span::styled(format!("{} ", n.name), fg(name).add_modifier(Modifier::BOLD)));
+            let name = if matches!(n.role, NodeRole::Sous | NodeRole::Tenant | NodeRole::Chef) {
+                SOUS
+            } else {
+                TEXT
+            };
+            title.push(Span::styled(
+                format!("{} ", n.name),
+                fg(name).add_modifier(Modifier::BOLD),
+            ));
             title.push(if style == Style::B {
-                Span::styled(format!(" {tag} "), fg(theme::BG).bg(rc).add_modifier(Modifier::BOLD))
+                Span::styled(
+                    format!(" {tag} "),
+                    fg(theme::BG).bg(rc).add_modifier(Modifier::BOLD),
+                )
             } else {
                 Span::styled(format!("{tag} "), fg(rc))
             });
@@ -335,8 +434,16 @@ fn card(f: &mut Frame, area: Rect, n: &Node, app: &App, m: &Model, nest: bool, h
     // The selected card gets a thick cream frame: easy to find at a glance in any style.
     let mut block = Block::default()
         .borders(Borders::ALL)
-        .border_type(if selected { BorderType::Thick } else { BorderType::Plain })
-        .border_style(if selected { fg(theme::SOUS).add_modifier(Modifier::BOLD) } else { fg(border) })
+        .border_type(if selected {
+            BorderType::Thick
+        } else {
+            BorderType::Plain
+        })
+        .border_style(if selected {
+            fg(theme::SOUS).add_modifier(Modifier::BOLD)
+        } else {
+            fg(border)
+        })
         .title(Line::from(title));
     if style != Style::A {
         let (txt, c) = status_text(n);
@@ -358,12 +465,24 @@ fn card(f: &mut Frame, area: Rect, n: &Node, app: &App, m: &Model, nest: bool, h
         for (line, key) in nested(n, app.sel_brigade.as_ref(), w, m) {
             let y = inner.y + lines.len() as u16;
             if y < inner.bottom() {
-                hits.add(Rect { x: inner.x, y, width: inner.width, height: 1 }, Target::Row(key));
+                hits.add(
+                    Rect {
+                        x: inner.x,
+                        y,
+                        width: inner.width,
+                        height: 1,
+                    },
+                    Target::Row(key),
+                );
             }
             lines.push(line);
         }
     } else {
-        let kids = n.children.iter().filter(|c| c.role != NodeRole::Inspector).count();
+        let kids = n
+            .children
+            .iter()
+            .filter(|c| c.role != NodeRole::Inspector)
+            .count();
         if kids > 0 {
             lines.push(Line::styled(format!("{kids} below · ⏎ open"), fg(DIM)));
         }
@@ -391,7 +510,10 @@ fn find<'a>(n: &'a Node, key: &NodeKey) -> Option<&'a Node> {
 
 pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let Some(tree) = shown_tree(app, m) else {
-        f.render_widget(Paragraph::new(Line::styled(" nothing matches the filter", fg(DIM))), area);
+        f.render_widget(
+            Paragraph::new(Line::styled(" nothing matches the filter", fg(DIM))),
+            area,
+        );
         return;
     };
     let [top, grid] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
@@ -404,7 +526,10 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
             let mut spans = vec![
                 Span::styled(if on { "▌" } else { " " }, fg(theme::SOUS)),
                 Span::styled(format!("{g} "), fg(gc)),
-                Span::styled(format!("{} · {}  ", tree.name, theme::role_tag(tree.role)), fg(theme::CHEF).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    format!("{} · {}  ", tree.name, theme::role_tag(tree.role)),
+                    fg(theme::CHEF).add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(format!("{}  ", theme::money(tree.cost_tree)), fg(TEXT)),
                 Span::styled(format!("tok {}  ", theme::tokens(tree.tok_tree)), fg(DIM)),
                 status_span(&tree, 14),
@@ -420,14 +545,33 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         }
         Levels::One => {
             let mut crumbs = vec![tree.name.clone()];
-            crumbs.extend(app.drill.iter().filter_map(|k| find(&tree, k)).map(|n| n.name.clone()));
+            crumbs.extend(
+                app.drill
+                    .iter()
+                    .filter_map(|k| find(&tree, k))
+                    .map(|n| n.name.clone()),
+            );
             let line = Line::from(vec![
-                Span::styled(format!(" {}", crumbs.join(" › ")), fg(theme::SOUS).add_modifier(Modifier::BOLD)),
-                Span::styled(if app.drill.is_empty() { "" } else { "   esc up" }, fg(DIM)),
+                Span::styled(
+                    format!(" {}", crumbs.join(" › ")),
+                    fg(theme::SOUS).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    if app.drill.is_empty() {
+                        ""
+                    } else {
+                        "   esc up"
+                    },
+                    fg(DIM),
+                ),
             ]);
             f.render_widget(Paragraph::new(line), top);
             let rows = visible(app, m);
-            let kids = rows.iter().filter_map(|r| find(&tree, &r.node.key)).cloned().collect();
+            let kids = rows
+                .iter()
+                .filter_map(|r| find(&tree, &r.node.key))
+                .cloned()
+                .collect();
             (kids, false)
         }
     };
@@ -436,18 +580,34 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let card_w = grid.width / cols as u16;
     let sel_idx = cards
         .iter()
-        .position(|c| app.sel_brigade.as_ref().is_some_and(|k| find(c, k).is_some()))
+        .position(|c| {
+            app.sel_brigade
+                .as_ref()
+                .is_some_and(|k| find(c, k).is_some())
+        })
         .unwrap_or(0);
     let rows: Vec<&[Node]> = cards.chunks(cols).collect();
     let heights: Vec<u16> = rows
         .iter()
-        .map(|chunk| chunk.iter().map(|c| card_height(c, app, m, nest, card_w.saturating_sub(2) as usize)).max().unwrap_or(3))
+        .map(|chunk| {
+            chunk
+                .iter()
+                .map(|c| card_height(c, app, m, nest, card_w.saturating_sub(2) as usize))
+                .max()
+                .unwrap_or(3)
+        })
         .collect();
     // Skip only as many rows from the top as it takes to bring the selected row's bottom on
     // screen: when everything fits, nothing is hidden.
     let sel_row = sel_idx / cols;
     let mut skip = 0;
-    while skip < sel_row && heights[skip..=sel_row].iter().map(|&h| h as u32).sum::<u32>() > grid.height as u32 {
+    while skip < sel_row
+        && heights[skip..=sel_row]
+            .iter()
+            .map(|&h| h as u32)
+            .sum::<u32>()
+            > grid.height as u32
+    {
         skip += 1;
     }
     let mut y = grid.y;
@@ -457,7 +617,12 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         }
         let h = h.min(grid.bottom() - y);
         for (i, c) in chunk.iter().enumerate() {
-            let r = Rect { x: grid.x + i as u16 * card_w, y, width: card_w, height: h };
+            let r = Rect {
+                x: grid.x + i as u16 * card_w,
+                y,
+                width: card_w,
+                height: h,
+            };
             card(f, r, c, app, m, nest, hits);
         }
         y += h;

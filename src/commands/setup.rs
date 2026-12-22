@@ -13,16 +13,32 @@ pub const BUS_TITLE: &str = "kitchen bus";
 pub const MANAGED: &str = "<!-- managed by kitchen -->";
 
 pub const SKILLS: [(&str, &str); 4] = [
-    ("kitchen-sous", include_str!("../../skills/kitchen-sous/SKILL.md")),
-    ("kitchen-cook", include_str!("../../skills/kitchen-cook/SKILL.md")),
-    ("kitchen-chef", include_str!("../../skills/kitchen-chef/SKILL.md")),
-    ("kitchen-retro", include_str!("../../skills/kitchen-retro/SKILL.md")),
+    (
+        "kitchen-sous",
+        include_str!("../../skills/kitchen-sous/SKILL.md"),
+    ),
+    (
+        "kitchen-cook",
+        include_str!("../../skills/kitchen-cook/SKILL.md"),
+    ),
+    (
+        "kitchen-chef",
+        include_str!("../../skills/kitchen-chef/SKILL.md"),
+    ),
+    (
+        "kitchen-retro",
+        include_str!("../../skills/kitchen-retro/SKILL.md"),
+    ),
 ];
 
 /// The command line that runs `exe` with `args` in the pane's shell.
 pub fn shell_line(exe: &Path, args: &str) -> String {
     let exe = super::shell_quote(&exe.display().to_string());
-    if cfg!(windows) { format!("& {exe} {args}") } else { format!("{exe} {args}") }
+    if cfg!(windows) {
+        format!("& {exe} {args}")
+    } else {
+        format!("{exe} {args}")
+    }
 }
 
 /// How long `ensure`, `open-board` and `start-sous` wait for each other.
@@ -34,7 +50,11 @@ const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 fn ensure_lock(state_dir: &Path, wait: std::time::Duration) -> anyhow::Result<std::fs::File> {
     use fs4::fs_std::FileExt;
     std::fs::create_dir_all(state_dir)?;
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state_dir.join("ensure.lock"))?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(state_dir.join("ensure.lock"))?;
     let deadline = std::time::Instant::now() + wait;
     while f.try_lock_exclusive().is_err() {
         if std::time::Instant::now() > deadline {
@@ -52,7 +72,11 @@ pub fn board_pane(state_dir: &Path) -> Option<String> {
     v.get("pane_id")?.as_str().map(String::from)
 }
 
-fn orcha(ctx: &Ctx, snap: &crate::herdr::Snapshot, out: &mut Vec<String>) -> anyhow::Result<String> {
+fn orcha(
+    ctx: &Ctx,
+    snap: &crate::herdr::Snapshot,
+    out: &mut Vec<String>,
+) -> anyhow::Result<String> {
     Ok(match snap.workspace_by_label(ORCHA) {
         Some(w) => w.workspace_id.clone(),
         None => {
@@ -67,11 +91,17 @@ fn board_opened_at(state_dir: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
     let text = std::fs::read_to_string(state_dir.join("board.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let at = v.get("opened_at")?.as_str()?;
-    chrono::DateTime::parse_from_rfc3339(at).ok().map(|t| t.with_timezone(&chrono::Utc))
+    chrono::DateTime::parse_from_rfc3339(at)
+        .ok()
+        .map(|t| t.with_timezone(&chrono::Utc))
 }
 
 /// Record the board `ensure` / `open-board` just opened.
-pub fn record_board(state_dir: &Path, pane: &str, at: chrono::DateTime<chrono::Utc>) -> anyhow::Result<()> {
+pub fn record_board(
+    state_dir: &Path,
+    pane: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<()> {
     let rec = serde_json::json!({"pane_id": pane, "opened_at": at.to_rfc3339()});
     std::fs::write(state_dir.join("board.json"), rec.to_string())?;
     Ok(())
@@ -87,7 +117,12 @@ fn board_lock_path(state_dir: &Path) -> std::path::PathBuf {
 pub fn hold_board_lock(state_dir: &Path) -> Option<std::fs::File> {
     use fs4::fs_std::FileExt;
     std::fs::create_dir_all(state_dir).ok()?;
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(board_lock_path(state_dir)).ok()?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(board_lock_path(state_dir))
+        .ok()?;
     f.try_lock_exclusive().ok().map(|()| f)
 }
 
@@ -98,11 +133,17 @@ const BOARD_GRACE: chrono::TimeDelta = chrono::TimeDelta::seconds(60);
 /// exists and a board holds the board lock (or it was opened moments ago). A recorded pane
 /// with no board in it is closed first, if it is kitchen's (see `close_kitchen_panes`).
 /// Returns the board pane and whether it was opened now.
-fn board(ctx: &Ctx, exe: &Path, snap: &crate::herdr::Snapshot, ws: &str) -> anyhow::Result<(String, bool)> {
+fn board(
+    ctx: &Ctx,
+    exe: &Path,
+    snap: &crate::herdr::Snapshot,
+    ws: &str,
+) -> anyhow::Result<(String, bool)> {
     if let Some(p) = board_pane(&ctx.state_dir)
         && let Some(pane) = snap.pane(&p)
     {
-        let starting = board_opened_at(&ctx.state_dir).is_some_and(|at| chrono::Utc::now() - at < BOARD_GRACE);
+        let starting =
+            board_opened_at(&ctx.state_dir).is_some_and(|at| chrono::Utc::now() - at < BOARD_GRACE);
         if starting || crate::bus::lock_held(&board_lock_path(&ctx.state_dir))? {
             return Ok((p, false));
         }
@@ -110,10 +151,13 @@ fn board(ctx: &Ctx, exe: &Path, snap: &crate::herdr::Snapshot, ws: &str) -> anyh
             ctx.api.close_pane(&p)?;
         }
     }
-    let pane = ctx.api.tab_create(ws, "kitchen", &ctx.cfg.home, &pane_env(ctx, None))?;
+    let pane = ctx
+        .api
+        .tab_create(ws, "kitchen", &ctx.cfg.home, &pane_env(ctx, None))?;
     // The tab closes when the board quits, so a dead board is never "open" (and does not
     // keep kitchen.exe busy for a rebuild).
-    ctx.api.send_text(&pane, &format!("{}; exit", shell_line(exe, "tui")))?;
+    ctx.api
+        .send_text(&pane, &format!("{}; exit", shell_line(exe, "tui")))?;
     ctx.api.send_keys(&pane, &["enter"])?;
     record_board(&ctx.state_dir, &pane, chrono::Utc::now())?;
     Ok((pane, true))
@@ -137,19 +181,28 @@ pub struct EnsureOpts {
 /// Refuse while a reload is swapping the exe.
 fn maintenance_gate(ctx: &Ctx) -> anyhow::Result<()> {
     if let Some(at) = crate::maintenance::since(&ctx.state_dir) {
-        anyhow::bail!("kitchen is being reloaded (maintenance since {}); try again shortly", at.to_rfc3339());
+        anyhow::bail!(
+            "kitchen is being reloaded (maintenance since {}); try again shortly",
+            at.to_rfc3339()
+        );
     }
     Ok(())
 }
 
 fn read_beat(state_dir: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
     let text = std::fs::read_to_string(state_dir.join("bus.heartbeat")).ok()?;
-    chrono::DateTime::parse_from_rfc3339(text.trim()).ok().map(|t| t.with_timezone(&chrono::Utc))
+    chrono::DateTime::parse_from_rfc3339(text.trim())
+        .ok()
+        .map(|t| t.with_timezone(&chrono::Utc))
 }
 
 /// Wait until the bus beats after `t0` (it beats on every subscribe and every tick) and holds
 /// its lock: a beat alone may come from a bus that exited since.
-fn wait_for_beat(state_dir: &Path, t0: chrono::DateTime<chrono::Utc>, wait: std::time::Duration) -> anyhow::Result<()> {
+fn wait_for_beat(
+    state_dir: &Path,
+    t0: chrono::DateTime<chrono::Utc>,
+    wait: std::time::Duration,
+) -> anyhow::Result<()> {
     let deadline = std::time::Instant::now() + wait;
     let lock = state_dir.join("bus.lock");
     loop {
@@ -157,7 +210,10 @@ fn wait_for_beat(state_dir: &Path, t0: chrono::DateTime<chrono::Utc>, wait: std:
             return Ok(());
         }
         if std::time::Instant::now() > deadline {
-            anyhow::bail!("bus did not come up in {} s; see its tab", wait.as_secs_f32().ceil());
+            anyhow::bail!(
+                "bus did not come up in {} s; see its tab",
+                wait.as_secs_f32().ceil()
+            );
         }
         std::thread::sleep(std::time::Duration::from_millis(100).min(wait));
     }
@@ -183,13 +239,17 @@ pub fn ensure_with(ctx: &Ctx, exe: &Path, o: &EnsureOpts) -> anyhow::Result<Stri
         // started yet stays.
         if let Some(r) = crate::bus::recorded(&ctx.state_dir)
             && r.started
-            && snap.pane(&r.pane_id).is_some_and(|p| p.agent_session.is_none())
+            && snap
+                .pane(&r.pane_id)
+                .is_some_and(|p| p.agent_session.is_none())
             && ctx.ledger.agent_by_pane(&r.pane_id)?.is_none()
         {
             ctx.api.close_pane(&r.pane_id)?;
             out.push(format!("closed dead bus tab {}", r.pane_id));
         }
-        let pane = ctx.api.tab_create(&ws, "bus", &ctx.cfg.home, &pane_env(ctx, None))?;
+        let pane = ctx
+            .api
+            .tab_create(&ws, "bus", &ctx.cfg.home, &pane_env(ctx, None))?;
         // Recorded before launch: a `shutdown` before the bus takes its lock still finds it.
         crate::bus::record_launch(&ctx.state_dir, &pane)?;
         ctx.api.send_text(&pane, &shell_line(exe, "bus"))?;
@@ -197,7 +257,11 @@ pub fn ensure_with(ctx: &Ctx, exe: &Path, o: &EnsureOpts) -> anyhow::Result<Stri
         out.push(format!("started bus in {pane}"));
     }
     let (pane, opened) = board(ctx, exe, &snap, &ws)?;
-    out.push(if opened { format!("opened board in {pane}") } else { "board already open".into() });
+    out.push(if opened {
+        format!("opened board in {pane}")
+    } else {
+        "board already open".into()
+    });
     out.extend(rename_agent_tabs(ctx, &snap)?);
     drop(_guard);
     if let Some(wait) = o.wait {
@@ -215,12 +279,25 @@ pub fn ensure_with(ctx: &Ctx, exe: &Path, o: &EnsureOpts) -> anyhow::Result<Stri
 fn rename_agent_tabs(ctx: &Ctx, snap: &crate::herdr::Snapshot) -> anyhow::Result<Vec<String>> {
     let mut out = Vec::new();
     for a in ctx.ledger.pane_agents()? {
-        let (Some(tenant), true) = (&a.tenant, matches!(a.role, Role::Sous | Role::Cook)) else { continue };
-        let Some(p) = snap.panes.iter().find(|p| p.pane_id == a.pane_id) else { continue };
+        let (Some(tenant), true) = (&a.tenant, matches!(a.role, Role::Sous | Role::Cook)) else {
+            continue;
+        };
+        let Some(p) = snap.panes.iter().find(|p| p.pane_id == a.pane_id) else {
+            continue;
+        };
         // A sous is `sous-<tenant>` in the ledger; its tab is `sous@<tenant>` as `start_sous` opens it.
-        let name = if a.role == Role::Sous { "sous" } else { a.name.as_str() };
+        let name = if a.role == Role::Sous {
+            "sous"
+        } else {
+            a.name.as_str()
+        };
         let want = super::agent_tab(name, tenant);
-        let old = snap.tabs.iter().find(|t| t.tab_id == p.tab_id).map(|t| t.label.clone()).unwrap_or_default();
+        let old = snap
+            .tabs
+            .iter()
+            .find(|t| t.tab_id == p.tab_id)
+            .map(|t| t.label.clone())
+            .unwrap_or_default();
         if old == want {
             continue;
         }
@@ -243,7 +320,11 @@ pub fn shutdown(ctx: &Ctx, maintenance: bool) -> anyhow::Result<String> {
     shutdown_within(ctx, maintenance, SHUTDOWN_WAIT)
 }
 
-pub fn shutdown_within(ctx: &Ctx, maintenance: bool, wait: std::time::Duration) -> anyhow::Result<String> {
+pub fn shutdown_within(
+    ctx: &Ctx,
+    maintenance: bool,
+    wait: std::time::Duration,
+) -> anyhow::Result<String> {
     ctx.require_human_or_chef()?;
     if maintenance {
         crate::maintenance::set(&ctx.state_dir)?;
@@ -254,17 +335,26 @@ pub fn shutdown_within(ctx: &Ctx, maintenance: bool, wait: std::time::Duration) 
         let _ = crate::maintenance::clear(&ctx.state_dir);
     }
     res?;
-    Ok(if closed.is_empty() { "nothing running".into() } else { closed.join("; ") })
+    Ok(if closed.is_empty() {
+        "nothing running".into()
+    } else {
+        closed.join("; ")
+    })
 }
 
-fn close_kitchen_panes(ctx: &Ctx, wait: std::time::Duration, closed: &mut Vec<String>) -> anyhow::Result<()> {
+fn close_kitchen_panes(
+    ctx: &Ctx,
+    wait: std::time::Duration,
+    closed: &mut Vec<String>,
+) -> anyhow::Result<()> {
     // An `ensure` already under way finishes first; later ones see the marker.
     let _guard = ensure_lock(&ctx.state_dir, LOCK_WAIT)?;
     let snap = ctx.api.snapshot()?;
     // A recorded pane is kitchen's only if it still exists, no kitchen agent owns it, and no
     // agent session runs in it (a stale id may now belong to someone's Claude).
     let ours = |p: &str| -> anyhow::Result<bool> {
-        Ok(snap.pane(p).is_some_and(|x| x.agent_session.is_none()) && ctx.ledger.agent_by_pane(p)?.is_none())
+        Ok(snap.pane(p).is_some_and(|x| x.agent_session.is_none())
+            && ctx.ledger.agent_by_pane(p)?.is_none())
     };
     let lock = ctx.state_dir.join("bus.lock");
     let bus_running = crate::bus::lock_held(&lock)?;
@@ -307,7 +397,11 @@ pub fn open_board(ctx: &Ctx, exe: &Path) -> anyhow::Result<String> {
     let ws = orcha(ctx, &snap, &mut out)?;
     let (pane, opened) = board(ctx, exe, &snap, &ws)?;
     ctx.api.focus_pane(&pane)?;
-    Ok(if opened { format!("opened the board in {pane}") } else { format!("focused the board ({pane})") })
+    Ok(if opened {
+        format!("opened the board in {pane}")
+    } else {
+        format!("focused the board ({pane})")
+    })
 }
 
 /// Tenant whose workspace label matches Herdr workspace `workspace_id`
@@ -368,7 +462,9 @@ fn start_sous_within(ctx: &Ctx, tenant: &str, wait: std::time::Duration) -> anyh
         },
     )?;
     let ws = ensure_workspace(ctx, t)?;
-    let pane = ctx.api.tab_create(&ws, &tab, &t.root, &pane_env(ctx, Some(&t.id)))?;
+    let pane = ctx
+        .api
+        .tab_create(&ws, &tab, &t.root, &pane_env(ctx, Some(&t.id)))?;
     ctx.api.send_text(&pane, &cmd)?;
     ctx.api.send_keys(&pane, &["enter"])?;
     let id = ctx.ledger.register_agent(NewAgent {
@@ -422,7 +518,10 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
     let snap = ctx.api.snapshot()?;
     let mut session = None;
     if let Some(c) = ctx.ledger.chef()? {
-        match (snap.pane(&c.pane_id).map(|p| p.agent.is_some()), c.session_id.clone()) {
+        match (
+            snap.pane(&c.pane_id).map(|p| p.agent.is_some()),
+            c.session_id.clone(),
+        ) {
             (Some(true), _) => {
                 if let Some(t) = first {
                     ctx.prompt(&c, sender, t)?;
@@ -430,14 +529,25 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
                 return Ok(format!("chef #{} already running in {}", c.id, c.pane_id));
             }
             (Some(false), Some(s)) => {
-                super::agent::run_in(ctx, &c.pane_id, &super::agent::launch_line(ctx, &c, Some(&s), None)?)?;
+                super::agent::run_in(
+                    ctx,
+                    &c.pane_id,
+                    &super::agent::launch_line(ctx, &c, Some(&s), None)?,
+                )?;
                 ctx.ledger.set_state(c.id, "unknown")?;
                 say_after_resume(ctx, &c, first, sender)?;
-                return Ok(format!("chef #{} resumed in {} (session {s})", c.id, c.pane_id));
+                return Ok(format!(
+                    "chef #{} resumed in {} (session {s})",
+                    c.id, c.pane_id
+                ));
             }
             (Some(false), None) => {
                 let opening = chef_opening(ctx, crate::agent::of(&c), first)?;
-                super::agent::run_in(ctx, &c.pane_id, &super::agent::launch_line(ctx, &c, None, opening.as_deref())?)?;
+                super::agent::run_in(
+                    ctx,
+                    &c.pane_id,
+                    &super::agent::launch_line(ctx, &c, None, opening.as_deref())?,
+                )?;
                 if let Some(t) = first {
                     super::log_prompt(ctx.ledger, c.id, sender, t)?;
                 }
@@ -460,7 +570,11 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
         install_skills_into(&ctx.cfg.home)?;
     }
     let adapter = crate::agent::kind(&r.kind);
-    let opening = if session.is_none() { chef_opening(ctx, adapter, first)? } else { None };
+    let opening = if session.is_none() {
+        chef_opening(ctx, adapter, first)?
+    } else {
+        None
+    };
     let line = adapter.line(
         ctx,
         &crate::agent::Launch {
@@ -479,7 +593,9 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
         Some(w) => w.workspace_id.clone(),
         None => ctx.api.workspace_create(ORCHA, &ctx.cfg.home)?,
     };
-    let pane = ctx.api.tab_create(&ws, "chef", &ctx.cfg.home, &pane_env(ctx, None))?;
+    let pane = ctx
+        .api
+        .tab_create(&ws, "chef", &ctx.cfg.home, &pane_env(ctx, None))?;
     super::agent::run_in(ctx, &pane, &line)?;
     let id = ctx.ledger.register_agent(NewAgent {
         role: Some(Role::Chef),
@@ -507,7 +623,11 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
 
 /// A fresh chef's first prompt: its role prompt, with the human's first request if there is
 /// one (then the skill acts on it instead of greeting).
-fn chef_opening(ctx: &Ctx, adapter: &dyn crate::agent::AgentKind, first: Option<&str>) -> anyhow::Result<Option<String>> {
+fn chef_opening(
+    ctx: &Ctx,
+    adapter: &dyn crate::agent::AgentKind,
+    first: Option<&str>,
+) -> anyhow::Result<Option<String>> {
     Ok(Some(match (adapter.role_prompt(Role::Chef), first) {
         (Some(skill), Some(t)) => format!("{skill} {t}"),
         (Some(skill), None) => skill.to_string(),
@@ -520,7 +640,12 @@ fn chef_opening(ctx: &Ctx, adapter: &dyn crate::agent::AgentKind, first: Option<
 }
 
 /// Once a resumed chef is up, give it the first message.
-fn say_after_resume(ctx: &Ctx, chef: &crate::ledger::Agent, first: Option<&str>, sender: &str) -> anyhow::Result<()> {
+fn say_after_resume(
+    ctx: &Ctx,
+    chef: &crate::ledger::Agent,
+    first: Option<&str>,
+    sender: &str,
+) -> anyhow::Result<()> {
     if let Some(t) = first {
         crate::herdr::wait_agent_ready(
             ctx.api,
@@ -540,8 +665,16 @@ pub fn install_skills(ctx: &Ctx, tenant: &str) -> anyhow::Result<String> {
     let t = ctx.cfg.tenant(tenant)?;
     // Skills and hooks are Claude Code's: only where a role of the tenant runs Claude (by the
     // config, or a live agent started before a change of it).
-    let by_config = [Role::Sous, Role::Cook].into_iter().any(|r| ctx.cfg.resolve(r, Some(t)).is_ok_and(|r| r.kind == "claude"));
-    let live = ctx.ledger.live_agents()?.into_iter().any(|a| a.tenant.as_deref() == Some(&t.id) && a.kind == "claude");
+    let by_config = [Role::Sous, Role::Cook].into_iter().any(|r| {
+        ctx.cfg
+            .resolve(r, Some(t))
+            .is_ok_and(|r| r.kind == "claude")
+    });
+    let live = ctx
+        .ledger
+        .live_agents()?
+        .into_iter()
+        .any(|a| a.tenant.as_deref() == Some(&t.id) && a.kind == "claude");
     if !by_config && !live {
         return Ok("skipped: no Claude role".into());
     }
@@ -579,19 +712,28 @@ pub fn install_skills_all(ctx: &Ctx) -> anyhow::Result<String> {
 /// `kitchen install-hooks --tenant <id>`.
 pub fn install_hooks(ctx: &Ctx, tenant: &str) -> anyhow::Result<String> {
     let t = ctx.cfg.tenant(tenant)?;
-    let exe = kitchen_exe(ctx).ok_or_else(|| anyhow::anyhow!("cannot locate the kitchen binary"))?;
+    let exe =
+        kitchen_exe(ctx).ok_or_else(|| anyhow::anyhow!("cannot locate the kitchen binary"))?;
     super::hooks::install(&t.root, &exe)
 }
 
 fn kitchen_exe(ctx: &Ctx) -> Option<std::path::PathBuf> {
     let dir = ctx.exe_dir.as_ref()?;
-    Some(dir.join(if cfg!(windows) { "kitchen.exe" } else { "kitchen" }))
+    Some(dir.join(if cfg!(windows) {
+        "kitchen.exe"
+    } else {
+        "kitchen"
+    }))
 }
 
 fn install_skills_into(root: &Path) -> anyhow::Result<String> {
     let mut out = vec![];
     for (name, body) in SKILLS {
-        let path = root.join(".claude").join("skills").join(name).join("SKILL.md");
+        let path = root
+            .join(".claude")
+            .join("skills")
+            .join(name)
+            .join("SKILL.md");
         if let Ok(existing) = std::fs::read_to_string(&path)
             && !existing.contains(MANAGED)
         {
@@ -619,15 +761,29 @@ mod tests {
         // The bus started by the first run now holds its lock.
         let _lock = crate::bus::acquire_lock(&k.ctx(None).state_dir.join("bus.lock")).unwrap();
         ensure(&k.ctx(None), exe).unwrap();
-        assert_eq!(k.api.count("workspace_create orcha"), 1, "{:#?}", k.api.calls());
+        assert_eq!(
+            k.api.count("workspace_create orcha"),
+            1,
+            "{:#?}",
+            k.api.calls()
+        );
         assert_eq!(bus_tabs(&k), 1);
         assert_eq!(board_tabs(&k), 1);
-        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text"))
+            .unwrap();
         assert!(launch.contains("kitchen.exe' bus"), "{launch}");
     }
 
     fn tabs(k: &Kit, label: &str) -> usize {
-        k.api.calls().iter().filter(|c| c.starts_with("tab_create") && c.split(' ').nth(2) == Some(label)).count()
+        k.api
+            .calls()
+            .iter()
+            .filter(|c| c.starts_with("tab_create") && c.split(' ').nth(2) == Some(label))
+            .count()
     }
 
     fn bus_tabs(k: &Kit) -> usize {
@@ -648,8 +804,20 @@ mod tests {
     fn kitchen_up(k: &Kit) -> (String, String) {
         ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
         let snap = k.api.snapshot.borrow().clone();
-        let bus_tab = snap.tabs.iter().find(|t| t.label == "bus").unwrap().tab_id.clone();
-        let bus = snap.panes.iter().find(|p| p.tab_id == bus_tab).unwrap().pane_id.clone();
+        let bus_tab = snap
+            .tabs
+            .iter()
+            .find(|t| t.label == "bus")
+            .unwrap()
+            .tab_id
+            .clone();
+        let bus = snap
+            .panes
+            .iter()
+            .find(|p| p.tab_id == bus_tab)
+            .unwrap()
+            .pane_id
+            .clone();
         (bus, board_pane(&k.ctx(None).state_dir).unwrap())
     }
 
@@ -670,17 +838,28 @@ mod tests {
         let state = k.ctx(None).state_dir;
         crate::bus::record_pane(&state, Some(&bus)).unwrap();
         // The author split the bus tab with a shell of their own.
-        k.api.add_pane("neighbour", "w1", crate::herdr::AgentStatus::Unknown);
+        k.api
+            .add_pane("neighbour", "w1", crate::herdr::AgentStatus::Unknown);
         let tab = k.api.snapshot().unwrap().pane(&bus).unwrap().tab_id.clone();
         k.api.snapshot.borrow_mut().panes.last_mut().unwrap().tab_id = tab;
         lock_for(&k, 100);
         let out = shutdown_within(&k.ctx(None), false, QUICK).unwrap();
-        assert!(out.contains(&format!("closed board {board}")) && out.contains(&format!("closed bus {bus}")), "{out}");
+        assert!(
+            out.contains(&format!("closed board {board}"))
+                && out.contains(&format!("closed bus {bus}")),
+            "{out}"
+        );
         let snap = k.api.snapshot().unwrap();
         assert!(snap.pane(&bus).is_none() && snap.pane(&board).is_none());
-        assert!(snap.pane("neighbour").is_some(), "the split neighbour survives");
+        assert!(
+            snap.pane("neighbour").is_some(),
+            "the split neighbour survives"
+        );
         assert_eq!(k.api.count("close_tab"), 0);
-        assert!(!crate::bus::lock_held(&state.join("bus.lock")).unwrap(), "waited for the bus to exit");
+        assert!(
+            !crate::bus::lock_held(&state.join("bus.lock")).unwrap(),
+            "waited for the bus to exit"
+        );
     }
 
     #[test]
@@ -736,7 +915,10 @@ mod tests {
         let state = k.ctx(None).state_dir;
         let _lock = crate::bus::acquire_lock(&state.join("bus.lock")).unwrap();
         assert!(shutdown_within(&k.ctx(None), true, QUICK).is_err());
-        assert!(!crate::maintenance::active(&state), "nothing was closed: no maintenance");
+        assert!(
+            !crate::maintenance::active(&state),
+            "nothing was closed: no maintenance"
+        );
     }
 
     #[test]
@@ -764,7 +946,10 @@ mod tests {
         let _lock = crate::bus::acquire_lock(&state.join("bus.lock")).unwrap();
         crate::bus::beat(&state.join("bus.lock"));
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let o = EnsureOpts { after_maintenance: true, wait: Some(std::time::Duration::from_millis(300)) };
+        let o = EnsureOpts {
+            after_maintenance: true,
+            wait: Some(std::time::Duration::from_millis(300)),
+        };
         let err = ensure_with(&k.ctx(None), Path::new("kitchen"), &o).unwrap_err();
         assert!(err.to_string().contains("did not come up"), "{err}");
     }
@@ -779,7 +964,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
             crate::bus::beat(&lock);
         });
-        let o = EnsureOpts { after_maintenance: true, wait: Some(std::time::Duration::from_millis(400)) };
+        let o = EnsureOpts {
+            after_maintenance: true,
+            wait: Some(std::time::Duration::from_millis(400)),
+        };
         let err = ensure_with(&k.ctx(None), Path::new("kitchen"), &o).unwrap_err();
         assert!(err.to_string().contains("did not come up"), "{err}");
     }
@@ -801,8 +989,15 @@ mod tests {
         std::fs::remove_file(k.ctx(None).state_dir.join("bus.json")).unwrap();
         let _lock = crate::bus::acquire_lock(&k.ctx(None).state_dir.join("bus.lock")).unwrap();
         let err = shutdown_within(&k.ctx(None), false, QUICK).unwrap_err();
-        assert!(err.to_string().contains("close the bus tab by hand"), "{err}");
-        assert_eq!(k.api.count("close_pane"), 0, "nothing closed, not even the board");
+        assert!(
+            err.to_string().contains("close the bus tab by hand"),
+            "{err}"
+        );
+        assert_eq!(
+            k.api.count("close_pane"),
+            0,
+            "nothing closed, not even the board"
+        );
         assert!(k.api.snapshot().unwrap().pane(&board).is_some());
     }
 
@@ -822,7 +1017,8 @@ mod tests {
         let state = k.ctx(None).state_dir;
         crate::bus::record_pane(&state, Some(&bus)).unwrap();
         let _lock = crate::bus::acquire_lock(&state.join("bus.lock")).unwrap();
-        let err = shutdown_within(&k.ctx(None), false, std::time::Duration::from_millis(200)).unwrap_err();
+        let err = shutdown_within(&k.ctx(None), false, std::time::Duration::from_millis(200))
+            .unwrap_err();
         assert!(err.to_string().contains("still holds"), "{err}");
     }
 
@@ -857,7 +1053,10 @@ mod tests {
             crate::bus::beat(&lock);
             std::thread::sleep(std::time::Duration::from_secs(3));
         });
-        let o = EnsureOpts { after_maintenance: true, wait: Some(std::time::Duration::from_secs(2)) };
+        let o = EnsureOpts {
+            after_maintenance: true,
+            wait: Some(std::time::Duration::from_secs(2)),
+        };
         let out = ensure_with(&k.ctx(None), Path::new("kitchen"), &o).unwrap();
         assert!(out.contains("started bus"), "{out}");
         assert!(!crate::maintenance::active(&state));
@@ -870,7 +1069,10 @@ mod tests {
         crate::maintenance::set(&state).unwrap();
         crate::bus::beat(&state.join("bus.lock"));
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let o = EnsureOpts { after_maintenance: true, wait: Some(std::time::Duration::from_millis(300)) };
+        let o = EnsureOpts {
+            after_maintenance: true,
+            wait: Some(std::time::Duration::from_millis(300)),
+        };
         let err = ensure_with(&k.ctx(None), Path::new("kitchen"), &o).unwrap_err();
         assert!(err.to_string().contains("did not come up"), "{err}");
         assert!(crate::maintenance::active(&state), "the marker stays");
@@ -881,7 +1083,8 @@ mod tests {
         let k = Kit::new();
         let state = k.ctx(None).state_dir;
         let _held = ensure_lock(&state, std::time::Duration::from_secs(1)).unwrap();
-        let err = start_sous_within(&k.ctx(None), "t", std::time::Duration::from_millis(100)).unwrap_err();
+        let err = start_sous_within(&k.ctx(None), "t", std::time::Duration::from_millis(100))
+            .unwrap_err();
         assert!(err.to_string().contains("still running"), "{err}");
         assert_eq!(k.api.count("tab_create"), 0);
     }
@@ -901,16 +1104,24 @@ mod tests {
             })
             .unwrap();
         for (pane, label) in [("ps", labels[0]), ("p1", labels[1])] {
-            k.api.snapshot.borrow_mut().tabs.push(crate::herdr::TabInfo {
-                tab_id: format!("tab-{pane}"),
-                workspace_id: "w1".into(),
-                label: label.into(),
-            });
+            k.api
+                .snapshot
+                .borrow_mut()
+                .tabs
+                .push(crate::herdr::TabInfo {
+                    tab_id: format!("tab-{pane}"),
+                    workspace_id: "w1".into(),
+                    label: label.into(),
+                });
         }
     }
 
     fn renames(k: &Kit) -> Vec<String> {
-        k.api.calls().into_iter().filter(|c| c.starts_with("tab_rename")).collect()
+        k.api
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("tab_rename"))
+            .collect()
     }
 
     #[test]
@@ -918,7 +1129,10 @@ mod tests {
         let k = Kit::new();
         agents_with_tabs(&k, ["sous", "security"]);
         let out = ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
-        assert_eq!(renames(&k), ["tab_rename tab-ps sous@t", "tab_rename tab-p1 security@t"]);
+        assert_eq!(
+            renames(&k),
+            ["tab_rename tab-ps sous@t", "tab_rename tab-p1 security@t"]
+        );
         assert!(out.contains("renamed sous → sous@t"), "{out}");
     }
 
@@ -946,7 +1160,10 @@ mod tests {
         agents_with_tabs(&k, ["sous", "security"]);
         k.api.fail.borrow_mut().insert("tab_rename");
         let out = ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
-        assert!(out.contains("could not rename") && out.contains("started bus"), "{out}");
+        assert!(
+            out.contains("could not rename") && out.contains("started bus"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -957,7 +1174,12 @@ mod tests {
         ensure(&k.ctx(None), exe).unwrap();
         assert_eq!(board_tabs(&k), 1, "{:#?}", k.api.calls());
         // `; exit`: quitting the board closes its tab, so open-board never focuses a bare shell.
-        let launch = k.api.calls().into_iter().filter(|c| c.starts_with("send_text")).find(|c| c.ends_with(" tui; exit"));
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("send_text"))
+            .find(|c| c.ends_with(" tui; exit"));
         assert!(launch.is_some(), "{:#?}", k.api.calls());
         let rec = std::fs::read_to_string(k.ctx(None).state_dir.join("board.json")).unwrap();
         assert!(rec.contains("\"pane_id\""), "{rec}");
@@ -979,7 +1201,12 @@ mod tests {
     fn age_board(k: &Kit) -> String {
         let state = k.ctx(None).state_dir;
         let pane = board_pane(&state).unwrap();
-        record_board(&state, &pane, chrono::Utc::now() - chrono::Duration::minutes(10)).unwrap();
+        record_board(
+            &state,
+            &pane,
+            chrono::Utc::now() - chrono::Duration::minutes(10),
+        )
+        .unwrap();
         pane
     }
 
@@ -994,7 +1221,11 @@ mod tests {
         let out = ensure(&k.ctx(None), exe).unwrap();
         assert!(out.contains("opened board"), "{out}");
         assert_eq!(board_tabs(&k), 2);
-        assert!(k.api.calls().contains(&format!("close_pane {old}")), "{:#?}", k.api.calls());
+        assert!(
+            k.api.calls().contains(&format!("close_pane {old}")),
+            "{:#?}",
+            k.api.calls()
+        );
         assert_ne!(board_pane(&k.ctx(None).state_dir).unwrap(), old);
     }
 
@@ -1032,14 +1263,19 @@ mod tests {
         k.agent(Role::Cook, &pane);
         ensure(&k.ctx(None), exe).unwrap();
         assert_eq!(board_tabs(&k), 2);
-        assert!(!k.api.calls().contains(&format!("close_pane {pane}")), "{:#?}", k.api.calls());
+        assert!(
+            !k.api.calls().contains(&format!("close_pane {pane}")),
+            "{:#?}",
+            k.api.calls()
+        );
     }
 
     #[test]
     fn manual_tui_does_not_block_board() {
         let k = Kit::new();
         // A TUI someone started by hand in another pane leaves no board record.
-        k.api.add_pane("manual", "w1", crate::herdr::AgentStatus::Unknown);
+        k.api
+            .add_pane("manual", "w1", crate::herdr::AgentStatus::Unknown);
         ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
         assert_eq!(board_tabs(&k), 1);
     }
@@ -1061,7 +1297,8 @@ mod tests {
     fn ensure_trusts_the_bus_lock_not_a_pane_title() {
         let k = Kit::new();
         k.api.add_workspace("wo", ORCHA);
-        k.api.add_pane("pb", "wo", crate::herdr::AgentStatus::Unknown);
+        k.api
+            .add_pane("pb", "wo", crate::herdr::AgentStatus::Unknown);
         k.api.snapshot.borrow_mut().panes.last_mut().unwrap().title = Some(BUS_TITLE.into());
         // A pane titled "kitchen bus" but no lock held: the bus is dead → restart it.
         ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
@@ -1079,10 +1316,15 @@ mod tests {
         // bus.json), no bus holds the lock.
         let k = Kit::new();
         k.api.add_workspace("wo", ORCHA);
-        k.api.add_pane("pb", "wo", crate::herdr::AgentStatus::Unknown);
+        k.api
+            .add_pane("pb", "wo", crate::herdr::AgentStatus::Unknown);
         crate::bus::record_pane(&k.ctx(None).state_dir, Some("pb")).unwrap();
         ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
-        assert!(k.api.calls().contains(&"close_pane pb".to_string()), "{:#?}", k.api.calls());
+        assert!(
+            k.api.calls().contains(&"close_pane pb".to_string()),
+            "{:#?}",
+            k.api.calls()
+        );
         assert_eq!(bus_tabs(&k), 1);
     }
 
@@ -1091,10 +1333,15 @@ mod tests {
         // Launched by an earlier ensure, its bus has not taken the lock yet.
         let k = Kit::new();
         k.api.add_workspace("wo", ORCHA);
-        k.api.add_pane("pb", "wo", crate::herdr::AgentStatus::Unknown);
+        k.api
+            .add_pane("pb", "wo", crate::herdr::AgentStatus::Unknown);
         crate::bus::record_launch(&k.ctx(None).state_dir, "pb").unwrap();
         ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
-        assert!(!k.api.calls().contains(&"close_pane pb".to_string()), "{:#?}", k.api.calls());
+        assert!(
+            !k.api.calls().contains(&"close_pane pb".to_string()),
+            "{:#?}",
+            k.api.calls()
+        );
     }
 
     #[test]
@@ -1103,7 +1350,11 @@ mod tests {
         k.agent(Role::Cook, "pa");
         crate::bus::record_pane(&k.ctx(None).state_dir, Some("pa")).unwrap();
         ensure(&k.ctx(None), Path::new("kitchen")).unwrap();
-        assert!(!k.api.calls().contains(&"close_pane pa".to_string()), "{:#?}", k.api.calls());
+        assert!(
+            !k.api.calls().contains(&"close_pane pa".to_string()),
+            "{:#?}",
+            k.api.calls()
+        );
     }
 
     #[test]
@@ -1111,10 +1362,26 @@ mod tests {
         let k = Kit::new();
         let out = start_sous(&k.ctx(None), "t").unwrap();
         assert!(out.contains("sous"), "{out}");
-        assert!(k.api.calls().iter().any(|c| c.starts_with("tab_create w1 sous@t ")), "{:#?}", k.api.calls());
+        assert!(
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("tab_create w1 sous@t ")),
+            "{:#?}",
+            k.api.calls()
+        );
         assert_eq!(crate::commands::agent_tab("sous", "acme"), "sous@acme");
-        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
-        assert!(launch.contains("claude --settings '") && launch.ends_with(".json' --name 'sous@t' \"/kitchen-sous\""), "{launch}");
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            launch.contains("claude --settings '")
+                && launch.ends_with(".json' --name 'sous@t' \"/kitchen-sous\""),
+            "{launch}"
+        );
         let sous = k.ledger.sous_of("t").unwrap().unwrap();
         // A second start is refused while the sous lives.
         let again = start_sous(&k.ctx(None), "t").unwrap();
@@ -1128,11 +1395,35 @@ mod tests {
         let k = Kit::new();
         let out = start_chef(&k.ctx(None)).unwrap();
         assert!(out.contains("chef"), "{out}");
-        assert_eq!(k.api.count("workspace_create orcha"), 1, "{:#?}", k.api.calls());
-        assert!(k.api.calls().iter().any(|c| c.starts_with("tab_create") && c.contains(" chef ")));
-        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
-        assert!(launch.contains("claude --settings '") && launch.ends_with(".json' --name 'chef' \"/kitchen-chef\""), "{launch}");
-        assert!(k.cfg.home.join(".claude/skills/kitchen-chef/SKILL.md").exists());
+        assert_eq!(
+            k.api.count("workspace_create orcha"),
+            1,
+            "{:#?}",
+            k.api.calls()
+        );
+        assert!(
+            k.api
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("tab_create") && c.contains(" chef "))
+        );
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            launch.contains("claude --settings '")
+                && launch.ends_with(".json' --name 'chef' \"/kitchen-chef\""),
+            "{launch}"
+        );
+        assert!(
+            k.cfg
+                .home
+                .join(".claude/skills/kitchen-chef/SKILL.md")
+                .exists()
+        );
         let chef = k.ledger.chef().unwrap().unwrap();
         let again = start_chef(&k.ctx(None)).unwrap();
         assert!(again.contains("already running"), "{again}");
@@ -1150,8 +1441,16 @@ mod tests {
         let out = start_chef(&k.ctx(None)).unwrap();
         assert!(out.contains("resumed"), "{out}");
         assert_eq!(k.api.count("tab_create"), 1, "same pane, no new tab");
-        let last = k.api.calls().into_iter().rfind(|c| c.starts_with("send_text")).unwrap();
-        assert!(last.contains("--resume 's-chef'") && !last.contains("/kitchen-chef"), "{last}");
+        let last = k
+            .api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            last.contains("--resume 's-chef'") && !last.contains("/kitchen-chef"),
+            "{last}"
+        );
         assert!(last.contains("claude --settings '"), "{last}");
     }
 
@@ -1165,10 +1464,22 @@ mod tests {
         start_chef(&k.ctx(None)).unwrap();
         let new = k.ledger.chef().unwrap().unwrap();
         assert_ne!(new.id, old.id);
-        assert_eq!(new.session_id.as_deref(), Some("s-chef"), "the same conversation goes on");
+        assert_eq!(
+            new.session_id.as_deref(),
+            Some("s-chef"),
+            "the same conversation goes on"
+        );
         assert!(k.ledger.agent(old.id).unwrap().unwrap().closed_at.is_some());
-        let last = k.api.calls().into_iter().rfind(|c| c.starts_with("send_text")).unwrap();
-        assert!(last.contains("--resume 's-chef'") && last.contains("claude --settings '"), "{last}");
+        let last = k
+            .api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            last.contains("--resume 's-chef'") && last.contains("claude --settings '"),
+            "{last}"
+        );
     }
 
     #[test]
@@ -1186,15 +1497,25 @@ mod tests {
     fn writing_to_the_chef_starts_it_with_the_message_when_there_is_none() {
         let k = Kit::new();
         chef_say(&k.ctx(None), "raise the sous for t").unwrap();
-        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text"))
+            .unwrap();
         assert!(
-            launch.contains("claude --settings '") && launch.ends_with(".json' --name 'chef' '/kitchen-chef raise the sous for t'"),
+            launch.contains("claude --settings '")
+                && launch.ends_with(".json' --name 'chef' '/kitchen-chef raise the sous for t'"),
             "{launch}"
         );
         // A running chef just gets the message.
         let chef = k.ledger.chef().unwrap().unwrap();
         chef_say(&k.ctx(None), "status?").unwrap();
-        assert!(k.api.calls().contains(&format!("agent_prompt {} status?", chef.pane_id)));
+        assert!(
+            k.api
+                .calls()
+                .contains(&format!("agent_prompt {} status?", chef.pane_id))
+        );
         assert_eq!(k.api.count("tab_create"), 1);
     }
 
@@ -1218,11 +1539,29 @@ mod tests {
         let mut k = Kit::new();
         k.cfg.tenants[0].agent = Some("codex".into());
         start_sous(&k.ctx(None), "t").unwrap();
-        let file = k.ctx(None).state_dir.join("roles").join("t").join("sous.md");
+        let file = k
+            .ctx(None)
+            .state_dir
+            .join("roles")
+            .join("t")
+            .join("sous.md");
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("kitchen ask") && !text.contains("AskUserQuestion") && !text.starts_with("---"), "{text}");
-        let launch = k.api.calls().into_iter().find(|c| c.starts_with("send_text")).unwrap();
-        assert!(launch.contains(" codex ") && launch.contains("Read ") && launch.contains("sous.md"), "{launch}");
+        assert!(
+            text.contains("kitchen ask")
+                && !text.contains("AskUserQuestion")
+                && !text.starts_with("---"),
+            "{text}"
+        );
+        let launch = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            launch.contains(" codex ") && launch.contains("Read ") && launch.contains("sous.md"),
+            "{launch}"
+        );
         assert!(!launch.contains("/kitchen-sous"), "{launch}");
     }
 
@@ -1234,7 +1573,10 @@ mod tests {
         assert_eq!(out, "skipped: no Claude role");
         assert!(!k.cfg.tenants[0].root.join(".claude").exists());
         // A Claude cook under a Codex sous needs them.
-        k.cfg.tenants[0].cook = Some(crate::config::RoleCfg { agent: Some("claude".into()), ..Default::default() });
+        k.cfg.tenants[0].cook = Some(crate::config::RoleCfg {
+            agent: Some("claude".into()),
+            ..Default::default()
+        });
         let out = install_skills(&k.ctx(None), "t").unwrap();
         assert!(out.contains("installed kitchen-cook"), "{out}");
     }
@@ -1247,14 +1589,23 @@ mod tests {
         std::fs::create_dir_all(custom.parent().unwrap()).unwrap();
         std::fs::write(&custom, "my own cook skill").unwrap();
         let out = install_skills(&k.ctx(None), "t").unwrap();
-        assert_eq!(std::fs::read_to_string(&custom).unwrap(), "my own cook skill");
+        assert_eq!(
+            std::fs::read_to_string(&custom).unwrap(),
+            "my own cook skill"
+        );
         assert!(out.contains("skipped kitchen-cook"), "{out}");
-        let sous = std::fs::read_to_string(root.join(".claude/skills/kitchen-sous/SKILL.md")).unwrap();
+        let sous =
+            std::fs::read_to_string(root.join(".claude/skills/kitchen-sous/SKILL.md")).unwrap();
         assert!(sous.contains(MANAGED));
         // Managed files are refreshed on the next run.
-        std::fs::write(root.join(".claude/skills/kitchen-sous/SKILL.md"), format!("{MANAGED}\nold")).unwrap();
+        std::fs::write(
+            root.join(".claude/skills/kitchen-sous/SKILL.md"),
+            format!("{MANAGED}\nold"),
+        )
+        .unwrap();
         install_skills(&k.ctx(None), "t").unwrap();
-        let sous = std::fs::read_to_string(root.join(".claude/skills/kitchen-sous/SKILL.md")).unwrap();
+        let sous =
+            std::fs::read_to_string(root.join(".claude/skills/kitchen-sous/SKILL.md")).unwrap();
         assert!(sous.contains("# Kitchen sous"));
     }
 
@@ -1268,8 +1619,16 @@ mod tests {
         k.cfg.tenants.push(second);
         let out = install_skills_all(&k.ctx(None)).unwrap();
         for t in &k.cfg.tenants {
-            assert!(t.root.join(".claude/skills/kitchen-sous/SKILL.md").exists(), "{}", t.id);
-            assert!(out.lines().any(|l| l.starts_with(&format!("{}: installed kitchen-sous", t.id))), "{out}");
+            assert!(
+                t.root.join(".claude/skills/kitchen-sous/SKILL.md").exists(),
+                "{}",
+                t.id
+            );
+            assert!(
+                out.lines()
+                    .any(|l| l.starts_with(&format!("{}: installed kitchen-sous", t.id))),
+                "{out}"
+            );
         }
     }
 
@@ -1278,7 +1637,11 @@ mod tests {
         let k = Kit::new();
         let root = &k.cfg.tenants[0].root;
         install_skills(&k.ctx(None), "t").unwrap();
-        let retro = std::fs::read_to_string(root.join(".claude/skills/kitchen-retro/SKILL.md")).unwrap();
-        assert!(retro.contains(MANAGED) && retro.contains("Only this tenant's docs"), "{retro}");
+        let retro =
+            std::fs::read_to_string(root.join(".claude/skills/kitchen-retro/SKILL.md")).unwrap();
+        assert!(
+            retro.contains(MANAGED) && retro.contains("Only this tenant's docs"),
+            "{retro}"
+        );
     }
 }

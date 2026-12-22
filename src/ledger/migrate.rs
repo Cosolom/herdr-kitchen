@@ -144,7 +144,12 @@ fn v8_to_v9(conn: &Connection) -> anyhow::Result<()> {
 /// v10: verification runs. `jobs.verify_requested` marks a run request as a check of a fix;
 /// the run that takes it has `check_runs.verify`. Schema only, idempotent.
 fn v9_to_v10(conn: &Connection) -> anyhow::Result<()> {
-    add_column(conn, "jobs", "verify_requested", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column(
+        conn,
+        "jobs",
+        "verify_requested",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
     add_column(conn, "check_runs", "verify", "INTEGER NOT NULL DEFAULT 0")?;
     Ok(())
 }
@@ -190,14 +195,18 @@ fn v11_to_v12(conn: &Connection) -> anyhow::Result<()> {
     // that ended since must stay pending for the bus.
     if !has_column(conn, "tasks", "fix_checked_at")? {
         add_column(conn, "tasks", "fix_checked_at", "TEXT")?;
-        conn.execute_batch("UPDATE tasks SET fix_checked_at = ended_at WHERE ended_at IS NOT NULL")?;
+        conn.execute_batch(
+            "UPDATE tasks SET fix_checked_at = ended_at WHERE ended_at IS NOT NULL",
+        )?;
     }
     // `check_state.told_at`: the sous got the ladder's hand-off. Earlier hand-offs (the
     // author's) count as told.
     let fresh = !has_column(conn, "check_state", "told_at")?;
     add_column(conn, "check_state", "told_at", "TEXT")?;
     if fresh {
-        conn.execute_batch("UPDATE check_state SET told_at = handed_at WHERE handed_at IS NOT NULL")?;
+        conn.execute_batch(
+            "UPDATE check_state SET told_at = handed_at WHERE handed_at IS NOT NULL",
+        )?;
     }
     Ok(())
 }
@@ -205,7 +214,12 @@ fn v11_to_v12(conn: &Connection) -> anyhow::Result<()> {
 /// v7: the escalation's path on `check_state`: the sous's report (note, when, its pass
 /// question) and when the author handed it to the sous. Schema only, idempotent.
 fn v6_to_v7(conn: &Connection) -> anyhow::Result<()> {
-    for (column, decl) in [("note", "TEXT"), ("noted_at", "TEXT"), ("report_qid", "INTEGER"), ("handed_at", "TEXT")] {
+    for (column, decl) in [
+        ("note", "TEXT"),
+        ("noted_at", "TEXT"),
+        ("report_qid", "INTEGER"),
+        ("handed_at", "TEXT"),
+    ] {
         add_column(conn, "check_state", column, decl)?;
     }
     Ok(())
@@ -267,7 +281,10 @@ fn v1_to_v2(conn: &Connection) -> anyhow::Result<()> {
     if dropped > 0 {
         conn.execute(
             "INSERT INTO events(at, kind, detail) VALUES (?1, 'plan_assignments_dropped', ?2)",
-            rusqlite::params![chrono::Utc::now().to_rfc3339(), format!("{{\"count\":{dropped}}}")],
+            rusqlite::params![
+                chrono::Utc::now().to_rfc3339(),
+                format!("{{\"count\":{dropped}}}")
+            ],
         )?;
     }
     Ok(())
@@ -287,13 +304,21 @@ mod tests {
     }
 
     fn version(path: &std::path::Path) -> i64 {
-        Connection::open(path).unwrap().pragma_query_value(None, "user_version", |r| r.get(0)).unwrap()
+        Connection::open(path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap()
     }
 
     fn columns(path: &std::path::Path, table: &str) -> Vec<String> {
         let c = Connection::open(path).unwrap();
-        let mut st = c.prepare(&format!("SELECT name FROM pragma_table_info('{table}')")).unwrap();
-        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        let mut st = c
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
     }
 
     #[test]
@@ -312,8 +337,16 @@ mod tests {
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), super::SCHEMA_VERSION);
         let t = tables(&path);
-        assert!(t.contains(&"subtasks".to_string()) && t.contains(&"subtask_lists".to_string()), "{t:?}");
-        let n: i64 = Connection::open(&path).unwrap().query_row("SELECT count(*) FROM agents WHERE name = 'seo'", [], |r| r.get(0)).unwrap();
+        assert!(
+            t.contains(&"subtasks".to_string()) && t.contains(&"subtask_lists".to_string()),
+            "{t:?}"
+        );
+        let n: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT count(*) FROM agents WHERE name = 'seo'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(n, 1);
     }
 
@@ -380,9 +413,17 @@ mod tests {
         assert!(tables(&path).contains(&"worktrees".to_string()));
         assert!(l.live_worktrees(None).unwrap().is_empty());
         let c = Connection::open(&path).unwrap();
-        let pending: i64 =
-            c.query_row("SELECT count(*) FROM tasks WHERE fix_checked_at IS NULL", [], |r| r.get(0)).unwrap();
-        assert_eq!(pending, 1, "a fix check pending at the upgrade stays pending");
+        let pending: i64 = c
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE fix_checked_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            pending, 1,
+            "a fix check pending at the upgrade stays pending"
+        );
     }
 
     #[test]
@@ -408,9 +449,17 @@ mod tests {
         assert!(s.acked_at.is_some(), "the ack survives the upgrade");
         assert_eq!(s.keys, None, "no keyed result yet");
         let c = Connection::open(&path).unwrap();
-        let pending: i64 =
-            c.query_row("SELECT count(*) FROM tasks WHERE fix_checked_at IS NULL", [], |r| r.get(0)).unwrap();
-        assert_eq!(pending, 1, "a fix check pending at the upgrade stays pending");
+        let pending: i64 = c
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE fix_checked_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            pending, 1,
+            "a fix check pending at the upgrade stays pending"
+        );
     }
 
     #[test]
@@ -441,7 +490,10 @@ mod tests {
             assert!(cols.contains(&c.to_string()), "handoffs.{c}: {cols:?}");
         }
         assert!(tables(&path).contains(&"steps".to_string()));
-        let n: i64 = Connection::open(&path).unwrap().query_row("SELECT count(*) FROM tasks", [], |r| r.get(0)).unwrap();
+        let n: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT count(*) FROM tasks", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 1, "rows are kept");
     }
 
@@ -452,12 +504,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite");
         let l = Ledger::open(&path).unwrap();
-        let report = l.open_check_question("t", 1, "t/server/disk", "sous: lock", &["Ack".into()]).unwrap();
-        let old = l.open_check_question("t", 1, "t/server/cpu", "sous: old", &["Ack".into()]).unwrap();
+        let report = l
+            .open_check_question("t", 1, "t/server/disk", "sous: lock", &["Ack".into()])
+            .unwrap();
+        let old = l
+            .open_check_question("t", 1, "t/server/cpu", "sous: old", &["Ack".into()])
+            .unwrap();
         l.close_question(old, "recovered").unwrap();
-        let s = crate::ledger::CheckState { report_qid: Some(report), ..crate::ledger::CheckState::new("t", "server", "disk") };
+        let s = crate::ledger::CheckState {
+            report_qid: Some(report),
+            ..crate::ledger::CheckState::new("t", "server", "disk")
+        };
         l.put_check_state(&s).unwrap();
-        let c2 = crate::ledger::CheckState { report_qid: Some(old), ..crate::ledger::CheckState::new("t", "server", "cpu") };
+        let c2 = crate::ledger::CheckState {
+            report_qid: Some(old),
+            ..crate::ledger::CheckState::new("t", "server", "cpu")
+        };
         l.put_check_state(&c2).unwrap();
         drop(l);
         Connection::open(&path)
@@ -465,9 +527,18 @@ mod tests {
             .execute_batch("ALTER TABLE check_state DROP COLUMN keys; ALTER TABLE check_results DROP COLUMN new_keys; PRAGMA user_version = 13;")
             .unwrap();
         let l = Ledger::open(&path).unwrap();
-        assert_eq!(l.check_key(report).unwrap().as_deref(), Some("t/server/disk report"));
-        assert_eq!(l.check_key(old).unwrap().as_deref(), Some("t/server/cpu"), "closed questions stay as they were");
-        let esc = l.open_check_question("t", 1, "t/server/disk", "disk FAIL", &["a".into()]).unwrap();
+        assert_eq!(
+            l.check_key(report).unwrap().as_deref(),
+            Some("t/server/disk report")
+        );
+        assert_eq!(
+            l.check_key(old).unwrap().as_deref(),
+            Some("t/server/cpu"),
+            "closed questions stay as they were"
+        );
+        let esc = l
+            .open_check_question("t", 1, "t/server/disk", "disk FAIL", &["a".into()])
+            .unwrap();
         assert_ne!(esc, report);
     }
 
@@ -491,7 +562,11 @@ mod tests {
         drop(Ledger::open(&path).unwrap());
         let n: i64 = Connection::open(&path)
             .unwrap()
-            .query_row("SELECT count(*) FROM tasks WHERE task_id = 'T-1' AND reported_at IS NULL", [], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE task_id = 'T-1' AND reported_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n, 1);
     }
@@ -502,7 +577,8 @@ mod tests {
         let path = dir.path().join("ledger.sqlite");
         drop(Ledger::open(&path).unwrap());
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("DROP TABLE holds; PRAGMA user_version = 7;").unwrap();
+        c.execute_batch("DROP TABLE holds; PRAGMA user_version = 7;")
+            .unwrap();
         drop(c);
         let l = Ledger::open(&path).unwrap();
         assert_eq!(version(&path), super::SCHEMA_VERSION);
@@ -527,7 +603,11 @@ mod tests {
         let l = Ledger::open(&path).unwrap();
         assert_eq!(version(&path), super::SCHEMA_VERSION);
         let s = &l.steps(1).unwrap().items[0];
-        assert_eq!((s.title.as_str(), s.split, s.group.as_deref()), ("fix", false, None), "old steps are plain");
+        assert_eq!(
+            (s.title.as_str(), s.split, s.group.as_deref()),
+            ("fix", false, None),
+            "old steps are plain"
+        );
     }
 
     #[test]
@@ -544,7 +624,10 @@ mod tests {
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), super::SCHEMA_VERSION);
         let cols = columns(&path, "agents");
-        assert!(cols.contains(&"model".to_string()) && cols.contains(&"effort".to_string()), "{cols:?}");
+        assert!(
+            cols.contains(&"model".to_string()) && cols.contains(&"effort".to_string()),
+            "{cols:?}"
+        );
     }
 
     #[test]
@@ -553,7 +636,8 @@ mod tests {
         let path = dir.path().join("ledger.sqlite");
         drop(Ledger::open(&path).unwrap());
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("ALTER TABLE check_state DROP COLUMN triage; PRAGMA user_version = 10;").unwrap();
+        c.execute_batch("ALTER TABLE check_state DROP COLUMN triage; PRAGMA user_version = 10;")
+            .unwrap();
         drop(c);
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), super::SCHEMA_VERSION);
@@ -580,7 +664,14 @@ mod tests {
         let l = Ledger::open(&path).unwrap();
         assert_eq!(version(&path), super::SCHEMA_VERSION);
         assert!(l.fix_tasks_ended().unwrap().is_empty());
-        assert!(l.check_state("t", "server", "disk").unwrap().unwrap().told_at.is_some(), "an earlier hand-off counts as told");
+        assert!(
+            l.check_state("t", "server", "disk")
+                .unwrap()
+                .unwrap()
+                .told_at
+                .is_some(),
+            "an earlier hand-off counts as told"
+        );
     }
 
     #[test]
@@ -625,11 +716,17 @@ mod tests {
         l.close_agent(gone, "pane_gone").unwrap();
         drop(l);
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("ALTER TABLE tasks DROP COLUMN reported_at; PRAGMA user_version = 8;").unwrap();
+        c.execute_batch("ALTER TABLE tasks DROP COLUMN reported_at; PRAGMA user_version = 8;")
+            .unwrap();
         drop(c);
         let l = Ledger::open(&path).unwrap();
         assert_eq!(version(&path), super::SCHEMA_VERSION);
-        let left: Vec<String> = l.finished_unreported().unwrap().into_iter().map(|f| f.task_id).collect();
+        let left: Vec<String> = l
+            .finished_unreported()
+            .unwrap()
+            .into_iter()
+            .map(|f| f.task_id)
+            .collect();
         assert_eq!(left, ["T-2"]);
     }
 
@@ -639,12 +736,21 @@ mod tests {
         let path = dir.path().join("ledger.sqlite");
         drop(Ledger::open(&path).unwrap());
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("DROP TABLE IF EXISTS handoffs; PRAGMA user_version = 5;").unwrap();
+        c.execute_batch("DROP TABLE IF EXISTS handoffs; PRAGMA user_version = 5;")
+            .unwrap();
         drop(c);
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), super::SCHEMA_VERSION);
         let cols = columns(&path, "handoffs");
-        for col in ["agent_id", "task_id", "title", "brief", "sender", "delivered_at", "dropped_at"] {
+        for col in [
+            "agent_id",
+            "task_id",
+            "title",
+            "brief",
+            "sender",
+            "delivered_at",
+            "dropped_at",
+        ] {
             assert!(cols.contains(&col.to_string()), "{cols:?}");
         }
     }
@@ -670,11 +776,18 @@ mod tests {
         let q = l.question(1).unwrap().unwrap();
         assert_eq!(q.options, vec!["red".to_string(), "blue".to_string()]);
         let c = Connection::open(&path).unwrap();
-        let notified: Option<String> =
-            c.query_row("SELECT notified_at FROM questions WHERE id = 1", [], |r| r.get(0)).unwrap();
+        let notified: Option<String> = c
+            .query_row("SELECT notified_at FROM questions WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(notified.as_deref(), Some("2026-11-20T10:06:00+00:00"));
         let plan_rows: i64 = c
-            .query_row("SELECT COUNT(*) FROM assignments WHERE source = 'plan'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM assignments WHERE source = 'plan'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(plan_rows, 0, "unbacked plan assignments are dropped");
         assert!(l.has_assignment("t", "T-1", "human").is_ok());
@@ -685,7 +798,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = v1_file(dir.path());
         drop(Ledger::open(&path).unwrap());
-        Connection::open(&path).unwrap().pragma_update(None, "user_version", 1).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 1)
+            .unwrap();
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), super::SCHEMA_VERSION);
         let cols = columns(&path, "agents");
@@ -709,9 +825,16 @@ mod tests {
         drop(Ledger::open(&path).unwrap());
         let n: Option<String> = Connection::open(&path)
             .unwrap()
-            .query_row("SELECT notified_at FROM questions WHERE id = ?1", [qid], |r| r.get(0))
+            .query_row(
+                "SELECT notified_at FROM questions WHERE id = ?1",
+                [qid],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert_eq!(n, None, "a v2 question filed after the migration still gets its notification");
+        assert_eq!(
+            n, None,
+            "a v2 question filed after the migration still gets its notification"
+        );
     }
 
     #[test]
@@ -758,7 +881,10 @@ mod tests {
     fn strings(path: &std::path::Path, sql: &str) -> Vec<Option<String>> {
         let c = Connection::open(path).unwrap();
         let mut st = c.prepare(sql).unwrap();
-        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
     }
 
     #[test]
@@ -767,21 +893,46 @@ mod tests {
         let path = v19_file(dir.path());
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), 20);
-        assert_eq!(strings(&path, "SELECT kind FROM agents"), [Some("claude".into())]);
+        assert_eq!(
+            strings(&path, "SELECT kind FROM agents"),
+            [Some("claude".into())]
+        );
         assert_eq!(strings(&path, "SELECT ctx_window FROM agents"), [None]);
-        assert_eq!(strings(&path, "SELECT session_id FROM agents"), [Some("s-1".into())]);
-        assert_eq!(strings(&path, "SELECT CAST(multi AS TEXT) FROM questions"), [Some("0".into())]);
-        assert_eq!(strings(&path, "SELECT status FROM questions"), [Some("open".into())]);
+        assert_eq!(
+            strings(&path, "SELECT session_id FROM agents"),
+            [Some("s-1".into())]
+        );
+        assert_eq!(
+            strings(&path, "SELECT CAST(multi AS TEXT) FROM questions"),
+            [Some("0".into())]
+        );
+        assert_eq!(
+            strings(&path, "SELECT status FROM questions"),
+            [Some("open".into())]
+        );
         assert_eq!(
             strings(&path, "SELECT session_kind FROM assignments ORDER BY id"),
             [Some("claude".into()), None]
         );
         assert_eq!(
             strings(&path, "SELECT state FROM outbox ORDER BY id"),
-            [Some("delivered".into()), Some("dropped".into()), Some("queued".into())]
+            [
+                Some("delivered".into()),
+                Some("dropped".into()),
+                Some("queued".into())
+            ]
         );
-        assert_eq!(strings(&path, "SELECT text FROM outbox ORDER BY id"), [Some("one".into()), Some("two".into()), Some("three".into())]);
-        assert_eq!(strings(&path, "SELECT question_id FROM outbox WHERE question_id IS NOT NULL"), Vec::<Option<String>>::new());
+        assert_eq!(
+            strings(&path, "SELECT text FROM outbox ORDER BY id"),
+            [Some("one".into()), Some("two".into()), Some("three".into())]
+        );
+        assert_eq!(
+            strings(
+                &path,
+                "SELECT question_id FROM outbox WHERE question_id IS NOT NULL"
+            ),
+            Vec::<Option<String>>::new()
+        );
     }
 
     #[test]
@@ -789,12 +940,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = v19_file(dir.path());
         drop(Ledger::open(&path).unwrap());
-        Connection::open(&path).unwrap().pragma_update(None, "user_version", 19).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 19)
+            .unwrap();
         drop(Ledger::open(&path).unwrap());
         assert_eq!(version(&path), 20);
         assert_eq!(
             strings(&path, "SELECT state FROM outbox ORDER BY id"),
-            [Some("delivered".into()), Some("dropped".into()), Some("queued".into())]
+            [
+                Some("delivered".into()),
+                Some("dropped".into()),
+                Some("queued".into())
+            ]
         );
     }
 
@@ -811,7 +969,10 @@ mod tests {
             )
         };
         ins(Some(7)).unwrap();
-        assert!(ins(Some(7)).is_err(), "a second answer to the same question");
+        assert!(
+            ins(Some(7)).is_err(),
+            "a second answer to the same question"
+        );
         ins(None).unwrap();
         ins(None).unwrap();
     }
@@ -821,7 +982,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite");
         drop(Ledger::open(&path).unwrap());
-        Connection::open(&path).unwrap().pragma_update(None, "user_version", super::SCHEMA_VERSION + 1).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", super::SCHEMA_VERSION + 1)
+            .unwrap();
         let err = format!("{:#}", Ledger::open(&path).err().expect("must refuse"));
         assert!(err.contains("newer than this kitchen"), "{err}");
     }
@@ -843,15 +1007,28 @@ mod tests {
 
     fn tables(path: &std::path::Path) -> Vec<String> {
         let c = Connection::open(path).unwrap();
-        let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").unwrap();
-        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        let mut st = c
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
     }
 
     /// The v3 tables are there (and the file went on to the current version).
     fn assert_v3(path: &std::path::Path) {
         assert_eq!(version(path), super::SCHEMA_VERSION);
         let t = tables(path);
-        for name in ["job_files", "jobs", "check_runs", "check_results", "check_state", "subtask_lists", "subtasks"] {
+        for name in [
+            "job_files",
+            "jobs",
+            "check_runs",
+            "check_results",
+            "check_state",
+            "subtask_lists",
+            "subtasks",
+        ] {
             assert!(t.contains(&name.to_string()), "{name} missing: {t:?}");
         }
         assert!(columns(path, "agents").contains(&"job".to_string()));
@@ -873,8 +1050,15 @@ mod tests {
         let l = Ledger::open(&path).unwrap();
         assert_v3(&path);
         assert_eq!(l.live_agents().unwrap().len(), 2);
-        assert_eq!(l.question(1).unwrap().unwrap().options, vec!["red".to_string(), "blue".to_string()]);
-        assert_eq!(l.open_questions().unwrap().len(), 2, "the dialog and the plan survive");
+        assert_eq!(
+            l.question(1).unwrap().unwrap().options,
+            vec!["red".to_string(), "blue".to_string()]
+        );
+        assert_eq!(
+            l.open_questions().unwrap().len(),
+            2,
+            "the dialog and the plan survive"
+        );
     }
 
     #[test]
@@ -893,11 +1077,20 @@ mod tests {
             let l = Ledger::open(&path).unwrap();
             l.sync_jobs("t", &[("a", "check", "every 1m")]).unwrap();
         }
-        Connection::open(&path).unwrap().pragma_update(None, "user_version", 2).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 2)
+            .unwrap();
         let l = Ledger::open(&path).unwrap();
         assert_v3(&path);
         assert_eq!(l.jobs(None).unwrap().len(), 1);
-        assert_eq!(columns(&path, "agents").iter().filter(|c| *c == "job").count(), 1);
+        assert_eq!(
+            columns(&path, "agents")
+                .iter()
+                .filter(|c| *c == "job")
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -908,7 +1101,10 @@ mod tests {
             anyhow::bail!("boom")
         });
         assert!(r.is_err());
-        let n: i64 = l.conn.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).unwrap();
+        let n: i64 = l
+            .conn
+            .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 0);
     }
 }

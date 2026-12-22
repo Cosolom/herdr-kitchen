@@ -43,12 +43,18 @@ pub fn height(body: &BoxBody, width: u16) -> u16 {
 /// The draft's first rows, wrapped at `width`, behind a cream `✎`.
 fn draft_lines(e: &Editor, width: u16) -> Vec<Line<'static>> {
     let text = format!("✎ {}", e.text());
-    let rows: Vec<String> =
-        text.lines().flat_map(|l| theme::wrap(l, usize::from(width.max(1)))).take(DRAFT_ROWS).collect();
+    let rows: Vec<String> = text
+        .lines()
+        .flat_map(|l| theme::wrap(l, usize::from(width.max(1))))
+        .take(DRAFT_ROWS)
+        .collect();
     rows.into_iter()
         .enumerate()
         .map(|(i, r)| match r.strip_prefix("✎ ").filter(|_| i == 0) {
-            Some(rest) => Line::from(vec![Span::styled("✎ ", fg(SOUS)), Span::styled(rest.to_string(), fg(DIM))]),
+            Some(rest) => Line::from(vec![
+                Span::styled("✎ ", fg(SOUS)),
+                Span::styled(rest.to_string(), fg(DIM)),
+            ]),
             None => Line::styled(r, fg(DIM)),
         })
         .collect()
@@ -60,7 +66,10 @@ fn draft_hint(e: &Editor) -> Line<'static> {
     let mut spans = vec![
         Span::raw(" "),
         Span::styled("✎", fg(SOUS)),
-        Span::styled(format!(" draft · {n} line{} · ", if n == 1 { "" } else { "s" }), fg(GUIDE)),
+        Span::styled(
+            format!(" draft · {n} line{} · ", if n == 1 { "" } else { "s" }),
+            fg(GUIDE),
+        ),
     ];
     spans.push(Span::styled("i", fg(SOUS)));
     spans.push(Span::styled(" continue ", fg(GUIDE)));
@@ -84,14 +93,23 @@ fn hint(multiline: bool, stash: Option<&Editor>) -> Line<'static> {
             ("esc", "keep as draft"),
         ]
     } else {
-        vec![("⏎", "send"), ("alt+v", "image"), ("←→", "move"), ("ctrl+s", "stash"), ("esc", "keep as draft")]
+        vec![
+            ("⏎", "send"),
+            ("alt+v", "image"),
+            ("←→", "move"),
+            ("ctrl+s", "stash"),
+            ("esc", "keep as draft"),
+        ]
     };
     let mut spans = vec![Span::raw(" ")];
     // `⇣ stashed · 2 lines · `: text put aside with Ctrl+S, back after the next send.
     if let Some(s) = stash {
         let n = s.text().lines().count();
         spans.push(Span::styled("⇣", fg(SOUS)));
-        spans.push(Span::styled(format!(" stashed · {n} line{} · ", if n == 1 { "" } else { "s" }), fg(GUIDE)));
+        spans.push(Span::styled(
+            format!(" stashed · {n} line{} · ", if n == 1 { "" } else { "s" }),
+            fg(GUIDE),
+        ));
     }
     for (i, (k, what)) in keys.iter().enumerate() {
         if i > 0 {
@@ -141,16 +159,27 @@ pub fn draw(
 pub fn bottom_title(app: &App, m: &Model) -> Option<String> {
     match &app.input {
         Input::Answer { qid, .. } => Some(format!("answer #{qid}")),
-        Input::Message { agent, .. } => Some(match app.selected_node(m).filter(|n| n.agent_id == Some(*agent)) {
-            Some(n) => to(&n),
-            None => "message".into(),
-        }),
+        Input::Message { agent, .. } => Some(
+            match app.selected_node(m).filter(|n| n.agent_id == Some(*agent)) {
+                Some(n) => to(&n),
+                None => "message".into(),
+            },
+        ),
         Input::Chef(_) => Some("to the chef (starts it)".into()),
-        Input::Assign { tenant, .. } => Some(format!("assign to {tenant} (TASK, number, link or text)")),
-        Input::Comment { qid, .. } => Some(format!("comment for plan #{qid}")),
-        Input::Triage { tenant, job, check, ok, .. } => {
-            Some(format!("why {}: {tenant}/{job}/{check}", if *ok { "ok" } else { "fail" }))
+        Input::Assign { tenant, .. } => {
+            Some(format!("assign to {tenant} (TASK, number, link or text)"))
         }
+        Input::Comment { qid, .. } => Some(format!("comment for plan #{qid}")),
+        Input::Triage {
+            tenant,
+            job,
+            check,
+            ok,
+            ..
+        } => Some(format!(
+            "why {}: {tenant}/{job}/{check}",
+            if *ok { "ok" } else { "fail" }
+        )),
         Input::None | Input::Filter(_) | Input::Confirm(_) => None,
     }
 }

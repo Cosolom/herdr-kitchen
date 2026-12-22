@@ -18,14 +18,28 @@ pub struct Session {
 /// Find the session's transcript, whichever agent made it, and read its cwd.
 pub fn locate(ctx: &Ctx, session_id: &str) -> anyhow::Result<Session> {
     // The id goes into a shell command line: letters, digits, `-` and `_` only (a UUID).
-    if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if session_id.is_empty()
+        || !session_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         anyhow::bail!("invalid session id {session_id:?}");
     }
     let s = crate::agent::session_any(&ctx.lookup(), session_id).ok_or_else(|| {
-        anyhow::anyhow!("no transcript for session {session_id} under {}", ctx.projects_dir.display())
+        anyhow::anyhow!(
+            "no transcript for session {session_id} under {}",
+            ctx.projects_dir.display()
+        )
     })?;
-    let cwd = s.cwd.ok_or_else(|| anyhow::anyhow!("transcript {} has no cwd", s.path.display()))?;
-    Ok(Session { id: session_id.into(), kind: s.kind, transcript: s.path, cwd })
+    let cwd = s
+        .cwd
+        .ok_or_else(|| anyhow::anyhow!("transcript {} has no cwd", s.path.display()))?;
+    Ok(Session {
+        id: session_id.into(),
+        kind: s.kind,
+        transcript: s.path,
+        cwd,
+    })
 }
 
 /// The `cwd` of the first JSONL record that has one (summary records and broken lines are
@@ -33,10 +47,16 @@ pub fn locate(ctx: &Ctx, session_id: &str) -> anyhow::Result<Session> {
 pub fn session_cwd(transcript: &Path) -> Option<PathBuf> {
     use std::io::BufRead;
     let f = std::fs::File::open(transcript).ok()?;
-    std::io::BufReader::new(f).lines().map_while(Result::ok).find_map(|line| {
-        let v: serde_json::Value = serde_json::from_str(&line).ok()?;
-        v.get("cwd")?.as_str().filter(|s| !s.is_empty()).map(PathBuf::from)
-    })
+    std::io::BufReader::new(f)
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| {
+            let v: serde_json::Value = serde_json::from_str(&line).ok()?;
+            v.get("cwd")?
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+        })
 }
 
 /// The tenant a session's cwd belongs to: inside its root, or in a git worktree whose
@@ -54,14 +74,20 @@ pub fn tenant_of<'c>(cfg: &'c Config, cwd: &Path) -> anyhow::Result<&'c Tenant> 
         .ok()
         .filter(|o| o.status.success())
         .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()));
-    let main = common.as_ref().and_then(|git_dir| git_dir.parent().map(Path::to_path_buf));
+    let main = common
+        .as_ref()
+        .and_then(|git_dir| git_dir.parent().map(Path::to_path_buf));
     if let Some(t) = main.as_deref().and_then(|m| cfg.tenant_for_dir(m)) {
         return Ok(t);
     }
     // A repo of the tenant's code (`repos`), or a worktree of one.
     if let Some(c) = common {
         let c = crate::config::normalize(&crate::worktrees::repos::canonical(&c));
-        if let Some(t) = cfg.tenants.iter().find(|t| crate::worktrees::tenant_repos(t).iter().any(|r| r.common == c)) {
+        if let Some(t) = cfg.tenants.iter().find(|t| {
+            crate::worktrees::tenant_repos(t)
+                .iter()
+                .any(|r| r.common == c)
+        }) {
             return Ok(t);
         }
     }
@@ -78,10 +104,15 @@ pub fn ensure_free(ctx: &Ctx, session_id: &str) -> anyhow::Result<()> {
     // Only a pane with Claude running holds the session; an exited one may still report it.
     let open = snap.panes.iter().find(|p| {
         p.agent.is_some()
-            && p.agent_session.as_ref().is_some_and(|s| s.kind == "id" && s.value == session_id)
+            && p.agent_session
+                .as_ref()
+                .is_some_and(|s| s.kind == "id" && s.value == session_id)
     });
     if let Some(p) = open {
-        anyhow::bail!("session {session_id} is open in Herdr pane {}; close it first", p.pane_id);
+        anyhow::bail!(
+            "session {session_id} is open in Herdr pane {}; close it first",
+            p.pane_id
+        );
     }
     Ok(())
 }
@@ -106,8 +137,17 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) {
-        let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]
@@ -116,7 +156,10 @@ mod tests {
         let root = k.cfg.tenants[0].root.clone();
         let path = transcript(&k, "s-1", &[cwd_line(&root)]);
         let s = locate(&k.ctx(None), "s-1").unwrap();
-        assert_eq!((s.id.as_str(), s.transcript.as_path(), s.cwd.as_path()), ("s-1", path.as_path(), root.as_path()));
+        assert_eq!(
+            (s.id.as_str(), s.transcript.as_path(), s.cwd.as_path()),
+            ("s-1", path.as_path(), root.as_path())
+        );
     }
 
     #[test]
@@ -141,7 +184,15 @@ mod tests {
     fn session_cwd_skips_records_without_cwd() {
         let k = Kit::new();
         let root = k.cfg.tenants[0].root.clone();
-        let p = transcript(&k, "s-2", &[r#"{"type":"summary"}"#.into(), "not json".into(), cwd_line(&root)]);
+        let p = transcript(
+            &k,
+            "s-2",
+            &[
+                r#"{"type":"summary"}"#.into(),
+                "not json".into(),
+                cwd_line(&root),
+            ],
+        );
         assert_eq!(session_cwd(&p), Some(root));
         let none = transcript(&k, "s-3", &[r#"{"type":"summary"}"#.into()]);
         assert_eq!(session_cwd(&none), None);
@@ -159,9 +210,25 @@ mod tests {
         let k = Kit::new();
         let root = k.cfg.tenants[0].root.clone();
         git(&root, &["init", "-q"]);
-        git(&root, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+        git(
+            &root,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        );
         let wt = k.dir.path().join("elsewhere-wt");
-        git(&root, &["worktree", "add", "-q", &wt.to_string_lossy(), "-b", "wt"]);
+        git(
+            &root,
+            &["worktree", "add", "-q", &wt.to_string_lossy(), "-b", "wt"],
+        );
         assert_eq!(tenant_of(&k.cfg, &wt).unwrap().id, "t");
     }
 
@@ -171,9 +238,16 @@ mod tests {
         let code = crate::worktrees::testgit::init(&k.dir.path().join("code"));
         k.cfg.tenants[0].repos = vec![code.to_string_lossy().into_owned()];
         let wt = code.join(".claude").join("worktrees").join("x");
-        git(&code, &["worktree", "add", "-q", &wt.to_string_lossy(), "-b", "x"]);
+        git(
+            &code,
+            &["worktree", "add", "-q", &wt.to_string_lossy(), "-b", "x"],
+        );
         assert_eq!(tenant_of(&k.cfg, &wt).unwrap().id, "t");
-        assert_eq!(tenant_of(&k.cfg, &code).unwrap().id, "t", "the code repo itself too");
+        assert_eq!(
+            tenant_of(&k.cfg, &code).unwrap().id,
+            "t",
+            "the code repo itself too"
+        );
     }
 
     #[test]
@@ -201,8 +275,14 @@ mod tests {
         k.api.add_pane("px", "w1", crate::herdr::AgentStatus::Idle);
         k.api.set_session("px", "id", "s-9");
         let e = ensure_free(&k.ctx(None), "s-9").unwrap_err().to_string();
-        assert!(e.contains("open in Herdr pane px") && e.contains("close it first"), "{e}");
+        assert!(
+            e.contains("open in Herdr pane px") && e.contains("close it first"),
+            "{e}"
+        );
         k.api.set_agent("px", None);
-        assert!(ensure_free(&k.ctx(None), "s-9").is_ok(), "Claude exited in that pane");
+        assert!(
+            ensure_free(&k.ctx(None), "s-9").is_ok(),
+            "Claude exited in that pane"
+        );
     }
 }
