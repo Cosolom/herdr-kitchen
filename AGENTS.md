@@ -585,9 +585,19 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   - Plain mode on the board: the pane's screen as the thread, compact and restart dimmed, wake
     starts anew.
   - Lab test `lab_ask_round_trip` (a live Claude cook asks, the answer arrives as `Answer to
-    #N`). No ledger migration past v20.
-  - Not yet seen live (reload is the author's call; tenants need `install-skills`). Next:
-    Codex adapter (phase 3).
+    #N`).
+  - After the Codex review of phase 2 (2026-12-22), ledger v21: an `ask` records the session
+    and task it was asked in and the answer goes there; only an open `ask` takes an answer;
+    each delivery transition is one savepoint; a Herdr error other than a refusal puts an
+    answer back as "maybe delivered" (a message is retried; after a crash a message is queued
+    again); a withdrawn row is never sent; an answer back on the pass is the human's again;
+    "hand to the sous" gives the sous the question, the answer and why; a closed agent's open
+    asks close; a plain cook starts anew from the brief it was given; an agent that cannot
+    resume (`AgentKind::resumes`) starts anew with its role; `ask` takes at most 9 options; a
+    tenant id may not contain `\`, `:` nor start with `.`. `lab_ask_round_trip` now checks
+    the pane; not run since.
+  - Not yet seen live (reload migrates the live ledger to v21: author's call; tenants need
+    `install-skills`). Next: Codex adapter (phase 3).
 - **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
   `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
   `docs/private/specs/2026-11-26-kitchen-reload-design.md`, plan
