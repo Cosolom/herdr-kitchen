@@ -30,6 +30,10 @@ pub fn ask(
     if multi && options.len() < 2 {
         anyhow::bail!("--multi needs at least two --option");
     }
+    // The pass picks an option with one digit.
+    if options.len() > 9 {
+        anyhow::bail!("at most 9 --option; put the rest in the question or let the answer be a text");
+    }
     let text = match why.map(str::trim).filter(|w| !w.is_empty()) {
         Some(w) => format!("{text}\n{w}"),
         None => text.to_string(),
@@ -294,5 +298,16 @@ mod tests {
         assert!(ask(&k.ctx(Some("p1")), "Which?", &["a".into()], true, None).is_err());
         ask(&k.ctx(Some("p1")), "Which?", &opts(), true, None).unwrap();
         assert!(k.ledger.open_questions().unwrap()[0].multi);
+    }
+
+    #[test]
+    fn at_most_nine_options() {
+        // The pass picks an option with one digit.
+        let k = Kit::new();
+        k.agent(Role::Cook, "p1");
+        let ten: Vec<String> = (1..=10).map(|i| format!("o{i}")).collect();
+        let e = ask(&k.ctx(Some("p1")), "Which?", &ten, false, None).unwrap_err().to_string();
+        assert!(e.contains("at most 9"), "{e}");
+        ask(&k.ctx(Some("p1")), "Which?", &ten[..9], false, None).unwrap();
     }
 }
