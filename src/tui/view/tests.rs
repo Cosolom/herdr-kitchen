@@ -2514,6 +2514,34 @@ fn the_thread_title_offers_compact_and_for_chef_or_sous_restart() {
 }
 
 #[test]
+fn an_undelivered_ask_beside_the_thread_offers_kitchens_options() {
+    // A click on the agent's own option 3 would have been "Drop it" on the pass.
+    let mut q = question(1, 7, QKind::Ask);
+    q.options = vec!["Yes".into(), "No".into(), "Later".into()];
+    q.status = QStatus::DeliveryFailed;
+    q.answer = Some("option 1: Yes".into());
+    q.raw = Some(crate::bus::ASK_MOVED.into());
+    let m = pass_model(vec![q]);
+    let mut a = thread_app(crate::tui::app::ThreadSize::Half);
+    a.sync(&m);
+    let (b, h) = render_hits(&a, &m, 160, 40);
+    let t = text(&b);
+    assert!(t.contains("your answer: option 1: Yes"), "{t}");
+    assert!(
+        t.contains("1  Resend to the agent") && t.contains("3  Drop it"),
+        "{t}"
+    );
+    assert!(
+        !t.contains("3  Later"),
+        "the agent's options are answered already: {t}"
+    );
+    assert_eq!(
+        hit_at(&b, &h, "Drop it", "Drop"),
+        Some(Target::PassOption { qid: 1, n: 3 })
+    );
+}
+
+#[test]
 fn a_waiting_agent_shows_its_question_and_clickable_options_beside_the_thread() {
     let m = pass_model(vec![question(1, 7, QKind::Dialog)]);
     let mut a = thread_app(crate::tui::app::ThreadSize::Half);

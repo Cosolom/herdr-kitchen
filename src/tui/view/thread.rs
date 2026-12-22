@@ -1056,50 +1056,78 @@ fn waiting(f: &mut Frame, area: Rect, qid: i64, app: &App, m: &Model, hits: &mut
         }
     }
     rows.push((Line::raw(""), None));
-    match q.shown_as() {
-        QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal | QKind::Ask => {
-            // A multi question's options are checkboxes: a click toggles, ⏎ on the pass sends.
-            let on = (q.shown_as() == QKind::Multi).then(|| app.multi_checked(qid));
-            for (i, o) in q.options.iter().enumerate() {
-                let target = Some(Target::PassOption {
+    // Answered, the answer back undelivered: kitchen's options, as on the pass (their digits
+    // are the pass's: 1 resend, 2 the sous, 3 drop).
+    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed {
+        let kept = format!("your answer: {}", q.answer.as_deref().unwrap_or("—"));
+        for piece in wrap(&kept, w) {
+            rows.push((Line::styled(format!(" {piece}"), fg(DIM)), None));
+        }
+        for (i, o) in ["Resend to the agent", "Hand it to the sous", "Drop it"]
+            .into_iter()
+            .enumerate()
+        {
+            rows.push((
+                Line::from(vec![
+                    Span::styled(
+                        format!(" {}  ", i + 1),
+                        fg(SOUS).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(o, fg(TEXT)),
+                ]),
+                Some(Target::PassOption {
                     qid,
                     n: i as u8 + 1,
-                });
-                let o = match &on {
-                    Some(on) if on.contains(&(i as u8 + 1)) => format!("[x] {o}"),
-                    Some(_) => format!("[ ] {o}"),
-                    None => o.clone(),
-                };
-                for (j, piece) in wrap(&o, w.saturating_sub(4)).into_iter().enumerate() {
-                    let key = if j == 0 {
-                        format!(" {}  ", i + 1)
-                    } else {
-                        "    ".into()
-                    };
-                    rows.push((
-                        Line::from(vec![
-                            Span::styled(key, fg(SOUS).add_modifier(Modifier::BOLD)),
-                            Span::styled(piece, fg(TEXT)),
-                        ]),
-                        target.clone(),
-                    ));
-                }
-            }
-            let hint = if on.is_some() {
-                " several answers: click toggles · a: send on the pass"
-            } else {
-                " click or a: answer on the pass"
-            };
-            rows.push((Line::styled(hint, fg(DIM)), None));
+                }),
+            ));
         }
-        QKind::Plan => rows.push((
-            Line::styled(" a staffing plan: a opens it on the pass", fg(DIM)),
-            None,
-        )),
-        QKind::Raw => rows.push((
-            Line::styled(" not a dialog: ⏎ opens the agent in herdr", fg(DIM)),
-            None,
-        )),
+        rows.push((Line::styled(" click or a: on the pass", fg(DIM)), None));
+    } else {
+        match q.shown_as() {
+            QKind::Dialog | QKind::Multi | QKind::Check | QKind::Proposal | QKind::Ask => {
+                // A multi question's options are checkboxes: a click toggles, ⏎ on the pass sends.
+                let on = (q.shown_as() == QKind::Multi).then(|| app.multi_checked(qid));
+                for (i, o) in q.options.iter().enumerate() {
+                    let target = Some(Target::PassOption {
+                        qid,
+                        n: i as u8 + 1,
+                    });
+                    let o = match &on {
+                        Some(on) if on.contains(&(i as u8 + 1)) => format!("[x] {o}"),
+                        Some(_) => format!("[ ] {o}"),
+                        None => o.clone(),
+                    };
+                    for (j, piece) in wrap(&o, w.saturating_sub(4)).into_iter().enumerate() {
+                        let key = if j == 0 {
+                            format!(" {}  ", i + 1)
+                        } else {
+                            "    ".into()
+                        };
+                        rows.push((
+                            Line::from(vec![
+                                Span::styled(key, fg(SOUS).add_modifier(Modifier::BOLD)),
+                                Span::styled(piece, fg(TEXT)),
+                            ]),
+                            target.clone(),
+                        ));
+                    }
+                }
+                let hint = if on.is_some() {
+                    " several answers: click toggles · a: send on the pass"
+                } else {
+                    " click or a: answer on the pass"
+                };
+                rows.push((Line::styled(hint, fg(DIM)), None));
+            }
+            QKind::Plan => rows.push((
+                Line::styled(" a staffing plan: a opens it on the pass", fg(DIM)),
+                None,
+            )),
+            QKind::Raw => rows.push((
+                Line::styled(" not a dialog: ⏎ opens the agent in herdr", fg(DIM)),
+                None,
+            )),
+        }
     }
     for (i, (_, t)) in rows.iter().enumerate() {
         let y = inner.y + i as u16;
