@@ -100,8 +100,8 @@ pub(crate) fn run_in(ctx: &Ctx, pane: &str, line: &str) -> anyhow::Result<()> {
 /// resumes agents on restore. Nothing is sent to the model until someone writes to it.
 pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     let a = load_agent(ctx, id)?;
-    // An agent kitchen has no adapter for cannot be resumed: it starts anew with its role.
-    if crate::agent::of(&a).name() == "plain" {
+    // An agent kitchen cannot resume starts anew with its role.
+    if !crate::agent::of(&a).resumes() {
         return match asleep(ctx, &a)? {
             None => anyhow::bail!("{}'s pane is gone", a.name),
             Some(false) => Ok(format!("{} is already awake", a.name)),
@@ -590,6 +590,27 @@ mod tests {
             .position(|c| c.starts_with("agent_prompt ps"))
             .expect("prompted");
         assert!(resume < prompt, "{calls:#?}");
+    }
+
+    #[test]
+    fn a_prompt_to_an_asleep_plain_sous_starts_it_first() {
+        // No session to resume: without the start the prompt would go into a bare shell.
+        let mut k = Kit::new();
+        k.cfg.tenants[0].agent = Some("codex".into());
+        let sous = k.agent(Role::Sous, "ps");
+        k.ledger.set_kind(sous, "codex").unwrap();
+        k.api.set_agent("ps", None);
+        crate::commands::assign::assign(&k.ctx(None), "t", "T-9", None).unwrap();
+        let calls = k.api.calls();
+        let start = calls
+            .iter()
+            .position(|c| c.starts_with("send_text ps") && c.contains("codex"))
+            .expect("started");
+        let prompt = calls
+            .iter()
+            .position(|c| c.starts_with("agent_prompt ps"))
+            .expect("prompted");
+        assert!(start < prompt, "{calls:#?}");
     }
 
     #[test]

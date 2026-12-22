@@ -32,7 +32,9 @@ pub fn ask(
     }
     // The pass picks an option with one digit.
     if options.len() > 9 {
-        anyhow::bail!("at most 9 --option; put the rest in the question or let the answer be a text");
+        anyhow::bail!(
+            "at most 9 --option; put the rest in the question or let the answer be a text"
+        );
     }
     let text = match why.map(str::trim).filter(|w| !w.is_empty()) {
         Some(w) => format!("{text}\n{w}"),
@@ -306,7 +308,9 @@ mod tests {
         let k = Kit::new();
         k.agent(Role::Cook, "p1");
         let ten: Vec<String> = (1..=10).map(|i| format!("o{i}")).collect();
-        let e = ask(&k.ctx(Some("p1")), "Which?", &ten, false, None).unwrap_err().to_string();
+        let e = ask(&k.ctx(Some("p1")), "Which?", &ten, false, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("at most 9"), "{e}");
         ask(&k.ctx(Some("p1")), "Which?", &ten[..9], false, None).unwrap();
     }

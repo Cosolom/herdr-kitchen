@@ -46,4 +46,7 @@ impl AgentKind for Plain {
     fn role_prompt(&self, _role: Role) -> Option<&'static str> {
         None
     }
+    fn resumes(&self) -> bool {
+        false
+    }
 }

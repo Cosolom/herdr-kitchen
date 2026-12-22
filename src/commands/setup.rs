@@ -518,10 +518,12 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
     let snap = ctx.api.snapshot()?;
     let mut session = None;
     if let Some(c) = ctx.ledger.chef()? {
-        match (
-            snap.pane(&c.pane_id).map(|p| p.agent.is_some()),
-            c.session_id.clone(),
-        ) {
+        // A session the chef's agent cannot continue counts as none: it starts anew with its role.
+        let resumable = c
+            .session_id
+            .clone()
+            .filter(|_| crate::agent::of(&c).resumes());
+        match (snap.pane(&c.pane_id).map(|p| p.agent.is_some()), resumable) {
             (Some(true), _) => {
                 if let Some(t) = first {
                     ctx.prompt(&c, sender, t)?;
@@ -570,6 +572,7 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
         install_skills_into(&ctx.cfg.home)?;
     }
     let adapter = crate::agent::kind(&r.kind);
+    let session = session.filter(|_| adapter.resumes());
     let opening = if session.is_none() {
         chef_opening(ctx, adapter, first)?
     } else {
@@ -1452,6 +1455,43 @@ mod tests {
             "{last}"
         );
         assert!(last.contains("claude --settings '"), "{last}");
+    }
+
+    #[test]
+    fn a_plain_chef_with_a_session_starts_anew_with_its_role() {
+        // Herdr may report a session for any agent; kitchen cannot resume one without an
+        // adapter, so the chef starts again with its role, in its pane or in a new tab.
+        let mut k = Kit::new();
+        k.cfg.defaults.agent = Some("codex".into());
+        k.cfg.defaults.agent_cmd = vec!["codex".into()];
+        start_chef(&k.ctx(None)).unwrap();
+        let chef = k.ledger.chef().unwrap().unwrap();
+        k.ledger.set_session(chef.id, "s-chef").unwrap();
+        k.api.set_agent(&chef.pane_id, None);
+        start_chef(&k.ctx(None)).unwrap();
+        let last = k
+            .api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            last.contains("codex") && last.contains("Read ") && last.contains("chef.md"),
+            "{last}"
+        );
+
+        k.api.remove_pane(&chef.pane_id);
+        start_chef(&k.ctx(None)).unwrap();
+        let last = k
+            .api
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("send_text"))
+            .unwrap();
+        assert!(
+            last.contains("Read ") && last.contains("chef.md"),
+            "a new tab too: {last}"
+        );
     }
 
     #[test]

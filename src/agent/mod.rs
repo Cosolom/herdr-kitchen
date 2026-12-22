@@ -101,6 +101,11 @@ pub trait AgentKind: Sync {
     fn dialog(&self) -> Option<&'static dyn DialogOps>;
     /// The first prompt that gives the chef or the sous its role.
     fn role_prompt(&self, role: Role) -> Option<&'static str>;
+    /// Whether `line` can continue a session. Without it a session id is of no use: the agent
+    /// starts anew with its role.
+    fn resumes(&self) -> bool {
+        true
+    }
 }
 
 /// The adapter for a kind's name: `claude`, else plain.

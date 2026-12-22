@@ -115,7 +115,9 @@ impl Ctx<'_> {
     /// on the board can tell who wrote each turn. An asleep agent (its pane there, Claude gone)
     /// is woken with its own session first, so the text never lands in a bare shell.
     pub fn prompt(&self, to: &Agent, from: &str, text: &str) -> anyhow::Result<()> {
-        if to.session_id.is_some() && agent::asleep(self, to)? == Some(true) {
+        // An agent that cannot resume needs no session: waking starts it anew with its role.
+        let wakes = to.session_id.is_some() || !crate::agent::of(to).resumes();
+        if wakes && agent::asleep(self, to)? == Some(true) {
             agent::wake(self, to.id)?;
             crate::herdr::wait_agent_ready(
                 self.api,

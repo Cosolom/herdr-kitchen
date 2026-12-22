@@ -256,11 +256,7 @@ pub fn reconcile(
 /// Herdr may report a pane blocked before Claude Code has drawn its dialog: the screen read
 /// then was no dialog. While the pane stays blocked, its raw question is read again (on each
 /// tick and on a reconnect) until the screen shows one.
-fn reread_raw(
-    api: &dyn HerdrApi,
-    ledger: &Ledger,
-    a: &crate::ledger::Agent,
-) -> anyhow::Result<()> {
+fn reread_raw(api: &dyn HerdrApi, ledger: &Ledger, a: &crate::ledger::Agent) -> anyhow::Result<()> {
     let Some(qid) = ledger.open_raw_question(a.id)? else {
         return Ok(());
     };
