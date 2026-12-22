@@ -238,25 +238,8 @@ pub fn reconcile(
                     None,
                     Some(&screen),
                 ));
-            } else if let Some(qid) = ledger.open_raw_question(a.id)? {
-                // Herdr may report the pane blocked before Claude Code has drawn its dialog:
-                // the screen read then was no dialog. Read it again until it is one.
-                let screen = api
-                    .read_visible(&a.pane_id, CAPTURE_LINES)
-                    .unwrap_or_default();
-                let parsed = crate::agent::parse_screen(&a.kind, &screen);
-                if matches!(parsed, crate::dialog::Parsed::Dialog(_)) {
-                    let tenant = a.tenant.clone().unwrap_or_default();
-                    ledger.requestion(qid, &new_question(tenant, a.id, &parsed))?;
-                    log(format!(
-                        "pass: question #{qid} of agent #{} is a dialog now",
-                        a.id
-                    ));
-                    ledger.log_event(
-                        "question_reread",
-                        &serde_json::json!({"id": qid, "agent": a.id}),
-                    )?;
-                }
+            } else {
+                reread_raw(api, ledger, &a)?;
             }
         } else if logic::closes_question(pane.agent_status) {
             actions.push(Action::CloseQuestions {
@@ -268,6 +251,36 @@ pub fn reconcile(
     actions.push(Action::SyncLabels);
     apply(api, ledger, actions);
     Ok(statuses)
+}
+
+/// Herdr may report a pane blocked before Claude Code has drawn its dialog: the screen read
+/// then was no dialog. While the pane stays blocked, its raw question is read again (on each
+/// tick and on a reconnect) until the screen shows one.
+fn reread_raw(
+    api: &dyn HerdrApi,
+    ledger: &Ledger,
+    a: &crate::ledger::Agent,
+) -> anyhow::Result<()> {
+    let Some(qid) = ledger.open_raw_question(a.id)? else {
+        return Ok(());
+    };
+    let screen = api
+        .read_visible(&a.pane_id, CAPTURE_LINES)
+        .unwrap_or_default();
+    let parsed = crate::agent::parse_screen(&a.kind, &screen);
+    if !matches!(parsed, crate::dialog::Parsed::Dialog(_)) {
+        return Ok(());
+    }
+    let tenant = a.tenant.clone().unwrap_or_default();
+    ledger.requestion(qid, &new_question(tenant, a.id, &parsed))?;
+    log(format!(
+        "pass: question #{qid} of agent #{} is a dialog now",
+        a.id
+    ));
+    ledger.log_event(
+        "question_reread",
+        &serde_json::json!({"id": qid, "agent": a.id}),
+    )
 }
 
 /// The pane still waits after an answer. A multi-question dialog moves to its next tab and
@@ -869,8 +882,10 @@ pub fn run(
                 }
                 Step::Event(Ok(ev)) => {
                     backoff = initial; // the connection delivers: it is stable
+                    // At rest: a report, a queued message or a handoff may go. Blocked: a
+                    // dialog drawn just after the event is read again (`reread_raw`).
                     if let crate::herdr::Event::StatusChanged {
-                        status: AgentStatus::Idle | AgentStatus::Done,
+                        status: AgentStatus::Idle | AgentStatus::Done | AgentStatus::Blocked,
                         ..
                     } = ev
                     {
@@ -1183,6 +1198,7 @@ fn tick_with(
             if let Some(p) = snap.pane(&a.pane_id)
                 && p.agent_status == AgentStatus::Blocked
             {
+                reread_raw(api, ledger, a)?;
                 // Delivery is confirmed within 10 s; an older claim with the pane still
                 // blocked means the answer never arrived, unless the dialog moved on.
                 let moved_on = match ledger.stale_answer(a.id, STALE_ANSWER_S)? {
@@ -2270,6 +2286,57 @@ mod tests {
         let before = open[0].text.clone();
         reconcile(&f, &l).unwrap();
         assert_eq!(l.human_queue().unwrap()[0].text, before);
+    }
+
+    /// Found live (a sous, 14 minutes "not a dialog"): only a resubscription read the screen
+    /// again, not the tick.
+    #[test]
+    fn a_tick_reads_a_raw_question_again() {
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Blocked);
+        let l = Ledger::open_memory().unwrap();
+        let a = add(&l, Role::Cook, "t", "p1");
+        let q = raw_q(&l, a);
+        f.screens.borrow_mut().insert(
+            "p1".into(),
+            include_str!("../../tests/fixtures/dialog_tabs_1.txt").into(),
+        );
+        tick(&f, &l, &["p1".to_string()]).unwrap();
+        let open = l.human_queue().unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!((open[0].id, open[0].kind), (q, QKind::Dialog));
+    }
+
+    /// The screen read on the event may be drawn too early: it is read again within `settle`.
+    #[test]
+    fn a_blocked_pane_brings_the_tick_forward() {
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Working);
+        f.event_delay.set(Some(Duration::from_millis(10)));
+        let mut evs = vec![Ok(Event::StatusChanged {
+            pane_id: "p1".into(),
+            status: AgentStatus::Blocked,
+        })];
+        evs.extend((0..20).map(|_| Ok(Event::Other)));
+        f.event_batches.borrow_mut().push_back(evs);
+        let l = Ledger::open_memory().unwrap();
+        add(&l, Role::Cook, "t", "p1");
+        let dir = tempfile::tempdir().unwrap();
+        let opts = BusOpts {
+            tick: Duration::from_secs(60),
+            settle: Duration::from_millis(20),
+            max_cycles: Some(1),
+            ..quick()
+        };
+        run(
+            &f,
+            &l,
+            &dir.path().join("bus.lock"),
+            &AtomicBool::new(false),
+            &opts,
+        )
+        .unwrap();
+        assert_eq!(f.count("snapshot"), 2, "{:#?}", f.calls());
     }
 
     #[test]

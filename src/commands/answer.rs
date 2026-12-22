@@ -20,8 +20,11 @@ pub enum Reply {
 /// right behind another (seen in the lab: of `1 3 4` sent at once only `1` toggled).
 const KEY_GAP_MS: u64 = if cfg!(test) { 0 } else { 300 };
 
-/// Seconds to wait for the pane to leave `blocked` after the keys were sent.
+/// How long to wait for the pane to leave `blocked` after the keys were sent.
 pub const DELIVERY_TIMEOUT_MS: u64 = 10_000;
+
+/// One wait of `wait_taken`; between two the screen is read for the dialog's next tab.
+const DELIVERY_POLL_MS: u64 = 200;
 
 /// Exit code when the answer was sent but the agent is still waiting.
 pub const UNDELIVERED: i32 = 2;
@@ -265,8 +268,7 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
             format!("could not send the answer: {e:#}"),
         ));
     }
-    let until = [AgentStatus::Idle, AgentStatus::Working, AgentStatus::Done];
-    match ctx.api.wait_status(pane, &until, DELIVERY_TIMEOUT_MS) {
+    match wait_taken(ctx, &agent, &q) {
         Ok(_) => Ok(format!("answered #{qid} ({desc})")),
         Err(e) => {
             // A multi-question dialog stays blocked on its next tab: the answer arrived.
@@ -288,6 +290,53 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
                 ),
             ))
         }
+    }
+}
+
+/// Wait until the agent took the answer to `q`: `Ok` once its pane leaves `blocked`. A
+/// multi-question dialog stays blocked on its next tab, so the screen is read between short
+/// waits: another dialog on it, the same on two reads (not one half drawn), ends the wait
+/// early. `Err`: still blocked, there or after `DELIVERY_TIMEOUT_MS`; the caller reads which.
+fn wait_taken(
+    ctx: &Ctx,
+    agent: &crate::ledger::Agent,
+    q: &crate::ledger::Question,
+) -> anyhow::Result<()> {
+    let until = [AgentStatus::Idle, AgentStatus::Working, AgentStatus::Done];
+    let slice = std::time::Duration::from_millis(DELIVERY_POLL_MS);
+    let started = std::time::Instant::now();
+    let mut seen = None;
+    let mut left = DELIVERY_TIMEOUT_MS / DELIVERY_POLL_MS;
+    loop {
+        let asked = std::time::Instant::now();
+        let e = match ctx
+            .api
+            .wait_status(&agent.pane_id, &until, DELIVERY_POLL_MS)
+        {
+            Ok(_) => return Ok(()),
+            Err(e) => e,
+        };
+        left -= 1;
+        if left == 0 || started.elapsed().as_millis() >= u128::from(DELIVERY_TIMEOUT_MS) {
+            return Err(e);
+        }
+        // An error that came at once (no timeout) must not spin.
+        if !cfg!(test) {
+            std::thread::sleep(slice.saturating_sub(asked.elapsed()));
+        }
+        let now = crate::agent::of(agent).dialog().and_then(|d| {
+            let screen = ctx
+                .api
+                .read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES)
+                .ok()?;
+            let parsed = d.parse(&screen);
+            (matches!(parsed, crate::dialog::Parsed::Dialog(_)) && !d.still(&screen, q))
+                .then_some(parsed)
+        });
+        if now.is_some() && now == seen {
+            return Err(e);
+        }
+        seen = now;
     }
 }
 
@@ -628,6 +677,16 @@ mod tests {
         *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
         let out = answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
         assert!(out.contains("asks next"), "{out}");
+        let waited: u64 = k
+            .api
+            .calls()
+            .iter()
+            .filter_map(|c| c.strip_prefix("wait_status p1 ")?.parse::<u64>().ok())
+            .sum();
+        assert!(
+            waited > 0 && waited <= 1_000,
+            "the next tab is seen at once, not after the whole timeout: {waited} ms"
+        );
         let open = k.ledger.open_questions().unwrap();
         assert_eq!(open.len(), 1);
         assert_ne!(open[0].id, q);

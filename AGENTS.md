@@ -409,6 +409,14 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   on the pass as `⏵⏵ bypass permissions on …`. Test
   `a_raw_question_becomes_the_dialog_drawn_after_it`. Not yet seen live (no ledger migration;
   reload is the author's call).
+  Since 2026-12-22 the tick really reads it (`bus::reread_raw`; only a reconnect did), and a
+  pane turning blocked brings the tick forward to `bus::SETTLE`. Found live: market's sous
+  read "not a dialog" for 14 minutes. Not yet seen live.
+- **A tab's answer returns at once** (2026-12-22): after an answer the wait for the pane is cut
+  into 200 ms steps with the screen read between them (`answer::wait_taken`); the dialog's next
+  tab, the same on two reads, ends it. It used to wait the whole 10 s, and the board's one
+  worker held every later click behind it. Not yet seen live (no ledger migration; reload is
+  the author's call).
 - **A pane at rest brings the bus's tick forward** (2026-12-17): a managed pane's status
   turning idle or done moves the next tick to within `bus::SETTLE` (1 s), so a finished
   cook's report to the sous, a queued message and a handoff go out within about a second,
@@ -601,7 +609,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   - by default, work directly in the current checkout on `main`;
   - use a branch or a git worktree (`.claude\worktrees\<branch>` in this repo, ignored by git) only when the author
     asks for one. Merge it back with `--ff-only` or `--no-ff` after a green suite;
-  - do not push `main` without the author's OK.
+  - push a finished batch of changes at once: suite and clippy green → commit → `git push`
+    of `main`, without asking. Tags, releases and the live reload still need the author's OK.
 - **UI changes start in the design:** update the Claude Design canvas (`docs/design/README.md`
   has the link; publish through the Artifact tool, then copy the files back into
   `docs/design/canvas/`), show the author, then build.

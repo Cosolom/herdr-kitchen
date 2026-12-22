@@ -295,9 +295,9 @@ impl HerdrApi for FakeHerdr {
         &self,
         pane_id: &str,
         until: &[AgentStatus],
-        _timeout_ms: u64,
+        timeout_ms: u64,
     ) -> anyhow::Result<AgentStatus> {
-        self.log(format!("wait_status {pane_id}"));
+        self.log(format!("wait_status {pane_id} {timeout_ms}"));
         match *self.wait_result.borrow() {
             Some(s) if until.contains(&s) => Ok(s),
             Some(s) => anyhow::bail!("timeout: still {}", s.as_str()),
