@@ -26,10 +26,13 @@ pub struct Recipient {
 
 impl Ledger {
     /// File an `ask`; a free text is always allowed (`type_option` after the options).
+    /// The agent's session and task now are recorded (v21): the answer goes to that conversation.
     pub fn open_ask(&self, q: &NewAsk) -> anyhow::Result<i64> {
+        let to = self.recipient_now(q.agent_id)?;
         Ok(self.conn.query_row(
-            "INSERT INTO questions(tenant, agent_id, kind, text, options_json, type_option, multi, asked_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
+            "INSERT INTO questions(tenant, agent_id, kind, text, options_json, type_option, multi, asked_at,
+                                   ask_session, ask_task)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id",
             params![
                 q.tenant,
                 q.agent_id,
@@ -38,7 +41,9 @@ impl Ledger {
                 serde_json::to_string(&q.options)?,
                 q.options.len() as i64 + 1,
                 q.multi as i64,
-                now()
+                now(),
+                to.session_id,
+                to.task_id
             ],
             |r| r.get(0),
         )?)
@@ -62,44 +67,83 @@ impl Ledger {
         })
     }
 
-    /// Mark the `ask` answered and queue its delivery, in one transaction. An undelivered row of
-    /// the same question (the answer came back to the pass, the human answers again) is replaced:
-    /// the new text, the recipient as given.
-    pub fn answer_ask(
-        &self,
-        id: i64,
-        desc: &str,
-        prompt: &str,
-        to: &Recipient,
-    ) -> anyhow::Result<()> {
+    /// Mark an open `ask` answered and queue its delivery, in one transaction, to the session and
+    /// task it was asked in. Only an open `ask` takes an answer: one that came back to the pass is
+    /// resent, handed to the sous or dropped (spec §5.3).
+    pub fn answer_ask(&self, id: i64, desc: &str, prompt: &str) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        let (agent, session, task): (i64, Option<String>, Option<String>) = self
+            .conn
+            .query_row(
+                "SELECT agent_id, ask_session, ask_task FROM questions
+                 WHERE id = ?1 AND kind = 'ask' AND status = 'open'",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or_else(|| anyhow::anyhow!("#{id} is not an open question"))?;
         self.mark_answered(id, desc)?;
-        let n = self.conn.execute(
+        self.conn.execute(
             "INSERT INTO outbox(agent_id, sender, text, created_at, question_id, session_id, task_id, state)
-             VALUES (?1, 'you', ?2, ?3, ?4, ?5, ?6, 'queued')
-             ON CONFLICT(question_id) WHERE question_id IS NOT NULL DO UPDATE SET
-                 agent_id = excluded.agent_id, text = excluded.text, created_at = excluded.created_at,
-                 session_id = excluded.session_id, task_id = excluded.task_id, state = 'queued',
-                 delivered_at = NULL, dropped_at = NULL
-             WHERE outbox.state != 'delivered'",
-            params![to.agent_id, prompt, now(), id, to.session_id, to.task_id],
+             VALUES (?1, 'you', ?2, ?3, ?4, ?5, ?6, 'queued')",
+            params![agent, prompt, now(), id, session, task],
         )?;
-        if n == 0 {
-            anyhow::bail!("the answer to #{id} was delivered already");
-        }
         tx.commit()?;
         Ok(())
     }
 
-    /// An answered `ask` whose answer will not reach the agent: back on the pass
-    /// (`delivery_failed`), its answer kept, `why` in `raw`.
-    pub fn ask_back_on_pass(&self, id: i64, why: &str) -> anyhow::Result<()> {
+    /// An answered `ask` whose answer will not reach the agent: its row `dropped` (or `unknown`
+    /// when it may have arrived) and the question back on the pass (`delivery_failed`), its
+    /// answer kept, `why` in `raw`, the human's again (a sous's answer, a snooze, a notification
+    /// sent are reset). One transaction: a crash leaves both or neither.
+    pub fn answer_back(
+        &self,
+        row: i64,
+        id: i64,
+        why: &str,
+        maybe_sent: bool,
+    ) -> anyhow::Result<()> {
+        let state = if maybe_sent { "unknown" } else { "dropped" };
+        self.atomic(|| {
+            self.conn.execute(
+                "UPDATE outbox SET state = ?2, dropped_at = CASE WHEN ?2 = 'dropped' THEN ?3 END
+                 WHERE id = ?1 AND state IN ('queued', 'sending')",
+                params![row, state, now()],
+            )?;
+            self.ask_back_on_pass(id, why)
+        })
+    }
+
+    fn ask_back_on_pass(&self, id: i64, why: &str) -> anyhow::Result<()> {
         self.conn.execute(
-            "UPDATE questions SET status = 'delivery_failed', raw = ?2
+            "UPDATE questions SET status = 'delivery_failed', raw = ?2, owner = 'human',
+                 snooze_until = NULL, notified_at = NULL
              WHERE id = ?1 AND kind = 'ask' AND status = 'answered'",
             params![id, why],
         )?;
         Ok(())
+    }
+
+    /// At bus start: rows left `sending` by a bus that died may or may not have arrived. A plain
+    /// message is queued again (twice beats lost); an answer becomes `unknown` and its question
+    /// goes back on the pass with `why`. Returns those questions.
+    pub fn recover_sending(&self, why: &str) -> anyhow::Result<Vec<i64>> {
+        self.atomic(|| {
+            self.conn.execute(
+                "UPDATE outbox SET state = 'queued' WHERE state = 'sending' AND question_id IS NULL",
+                [],
+            )?;
+            let ids: Vec<i64> = {
+                let mut st = self.conn.prepare(
+                    "UPDATE outbox SET state = 'unknown' WHERE state = 'sending' RETURNING question_id",
+                )?;
+                st.query_map([], |r| r.get::<_, i64>(0))?.collect::<Result<_, _>>()?
+            };
+            for &id in &ids {
+                self.ask_back_on_pass(id, why)?;
+            }
+            Ok(ids)
+        })
     }
 
     /// Send an undelivered answer (back on the pass) again: the kept text plus `note`, to the
@@ -135,6 +179,12 @@ impl Ledger {
     /// drop its undelivered row.
     pub fn withdraw_ask(&self, id: i64, reason: &str) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        let sending: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM outbox WHERE question_id = ?1 AND state = 'sending')",
+            [id],
+            |r| r.get(0),
+        )?;
+        anyhow::ensure!(!sending, "the answer to #{id} is being delivered right now");
         self.conn.execute(
             "UPDATE questions SET status = 'closed', closed_reason = ?2
              WHERE id = ?1 AND kind = 'ask' AND status IN ('open', 'answered', 'delivery_failed')",

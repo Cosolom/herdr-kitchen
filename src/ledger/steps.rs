@@ -291,22 +291,6 @@ impl super::Ledger {
         }
         Ok(out)
     }
-
-    /// Run `f` as one unit: a savepoint, so it nests inside a caller's transaction.
-    fn atomic<T>(&self, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
-        self.conn.execute_batch("SAVEPOINT steps_write")?;
-        match f() {
-            Ok(v) => {
-                self.conn.execute_batch("RELEASE steps_write")?;
-                Ok(v)
-            }
-            Err(e) => {
-                self.conn
-                    .execute_batch("ROLLBACK TO steps_write; RELEASE steps_write")?;
-                Err(e)
-            }
-        }
-    }
 }
 
 #[cfg(test)]

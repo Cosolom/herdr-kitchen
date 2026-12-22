@@ -4,7 +4,9 @@
 //! here too, naming the session and task it is for (`question_id`).
 //!
 //! States: `queued` → `sending` (set before the Herdr call) → `delivered`; `dropped` when it will
-//! never be sent; `unknown` when a bus died while sending it (never resent by itself).
+//! never be sent; `unknown` when an answer may have arrived (a bus died while sending it, a Herdr
+//! error other than a refusal): never resent by itself. A plain message left `sending` is queued
+//! again.
 
 use rusqlite::params;
 
@@ -57,22 +59,35 @@ impl Ledger {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Texts of rows not settled (`queued`, `sending`, `unknown`): their images are kept.
+    /// Texts of rows not settled (`queued`, `sending`, `unknown`), and of answers back on the pass
+    /// (offered for resend): their images are kept.
     pub fn pending_outbox_texts(&self) -> anyhow::Result<Vec<String>> {
-        let mut st = self
-            .conn
-            .prepare("SELECT text FROM outbox WHERE state IN ('queued', 'sending', 'unknown')")?;
+        let mut st = self.conn.prepare(
+            "SELECT text FROM outbox WHERE state IN ('queued', 'sending', 'unknown')
+                OR question_id IN (SELECT id FROM questions WHERE status = 'delivery_failed')",
+        )?;
         let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// About to hand the row to Herdr: a bus that dies now leaves it `sending`.
-    pub fn mark_sending(&self, id: i64) -> anyhow::Result<()> {
-        self.conn.execute(
+    /// About to hand the row to Herdr: a bus that dies now leaves it `sending`. False when the
+    /// row is no longer queued (withdrawn, back on the pass since it was read): not to be sent.
+    pub fn mark_sending(&self, id: i64) -> anyhow::Result<bool> {
+        Ok(self.conn.execute(
             "UPDATE outbox SET state = 'sending' WHERE id = ?1 AND state = 'queued'",
             [id],
-        )?;
-        Ok(())
+        )? == 1)
+    }
+
+    /// Herdr took the row: delivered, and the question it answers closed, in one transaction.
+    pub fn prompt_delivered(&self, id: i64, question: Option<i64>) -> anyhow::Result<()> {
+        self.atomic(|| {
+            self.mark_prompt_delivered(id)?;
+            if let Some(q) = question {
+                self.close_question(q, "delivered")?;
+            }
+            Ok(())
+        })
     }
 
     /// Herdr refused the row (the pane went blocked): it waits again.
@@ -99,18 +114,6 @@ impl Ledger {
             params![id, now()],
         )?;
         Ok(())
-    }
-
-    /// At bus start: rows left `sending` by a bus that died may or may not have arrived. They
-    /// become `unknown`; returns the questions they answer (plain messages are only logged).
-    pub fn sending_to_unknown(&self) -> anyhow::Result<Vec<i64>> {
-        let mut st = self.conn.prepare(
-            "UPDATE outbox SET state = 'unknown' WHERE state = 'sending' RETURNING question_id",
-        )?;
-        let rows = st.query_map([], |r| r.get::<_, Option<i64>>(0))?;
-        Ok(rows
-            .filter_map(|r| r.transpose())
-            .collect::<Result<_, _>>()?)
     }
 }
 

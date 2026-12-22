@@ -682,12 +682,37 @@ impl Ledger {
         Ok(())
     }
 
+    /// Run `f` as one unit: a savepoint, so it nests inside a caller's transaction.
+    pub(crate) fn atomic<T>(&self, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+        self.conn.execute_batch("SAVEPOINT ledger_atomic")?;
+        match f() {
+            Ok(v) => {
+                self.conn.execute_batch("RELEASE ledger_atomic")?;
+                Ok(v)
+            }
+            Err(e) => {
+                self.conn
+                    .execute_batch("ROLLBACK TO ledger_atomic; RELEASE ledger_atomic")?;
+                Err(e)
+            }
+        }
+    }
+
+    /// Its open `ask`s close with it (nobody to answer to); an answer already on its way comes
+    /// back on the pass through the bus.
     pub fn close_agent(&self, id: i64, reason: &str) -> anyhow::Result<()> {
-        self.conn.execute(
-            "UPDATE agents SET closed_at = ?2, close_reason = ?3 WHERE id = ?1 AND closed_at IS NULL",
-            params![id, now(), reason],
-        )?;
-        Ok(())
+        self.atomic(|| {
+            self.conn.execute(
+                "UPDATE agents SET closed_at = ?2, close_reason = ?3 WHERE id = ?1 AND closed_at IS NULL",
+                params![id, now(), reason],
+            )?;
+            self.conn.execute(
+                "UPDATE questions SET status = 'closed', closed_reason = 'agent closed'
+                 WHERE agent_id = ?1 AND kind = 'ask' AND status = 'open'",
+                [id],
+            )?;
+            Ok(())
+        })
     }
 
     fn commis_pane(cook: &Agent, key: &str) -> String {
@@ -2855,8 +2880,7 @@ mod tests {
             (to.session_id.as_deref(), to.task_id.as_deref()),
             (Some("s1"), Some("T-1"))
         );
-        l.answer_ask(id, "option 2: b", "Answer to #1: b", &to)
-            .unwrap();
+        l.answer_ask(id, "option 2: b", "Answer to #1: b").unwrap();
         assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Answered);
         let rows = l.queued_prompts(None).unwrap();
         assert_eq!(rows.len(), 1);
@@ -2869,12 +2893,85 @@ mod tests {
             (r.state.as_str(), r.text.as_str()),
             ("queued", "Answer to #1: b")
         );
-        // Back on the pass, answered again: the same row, the new text.
-        l.drop_queued_prompt(r.id).unwrap();
-        l.mark_delivery_failed(id).unwrap();
-        l.answer_ask(id, "text: c", "Answer to #1: c", &to).unwrap();
-        let rows = l.queued_prompts(None).unwrap();
-        assert_eq!((rows.len(), rows[0].text.as_str()), (1, "Answer to #1: c"));
+    }
+
+    #[test]
+    fn an_answer_goes_to_the_conversation_as_it_was_when_asked() {
+        // Asked on T-1 in s1; by the time the human answers the cook is on T-2 in s2.
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        l.set_session(c, "s1").unwrap();
+        l.create_task("t", "T-1", "title", c).unwrap();
+        let id = ask(&l, c, "one?");
+        l.cancel_open_task(c).unwrap();
+        l.set_session(c, "s2").unwrap();
+        l.create_task("t", "T-2", "title", c).unwrap();
+        l.answer_ask(id, "x", "Answer").unwrap();
+        let r = &l.queued_prompts(None).unwrap()[0];
+        assert_eq!(
+            (r.session_id.as_deref(), r.task_id.as_deref()),
+            (Some("s1"), Some("T-1"))
+        );
+    }
+
+    #[test]
+    fn only_an_open_ask_takes_an_answer() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.answer_ask(id, "x", "Answer").unwrap();
+        let row = l.queued_prompts(None).unwrap()[0].id;
+        assert!(l.answer_ask(id, "y", "Answer y").is_err(), "answered");
+        // Back on the pass (maybe delivered): resend, the sous or drop decide; no new answer.
+        assert!(l.mark_sending(row).unwrap());
+        l.answer_back(row, id, "maybe", true).unwrap();
+        assert!(
+            l.answer_ask(id, "y", "Answer y").is_err(),
+            "back on the pass"
+        );
+        assert!(l.queued_prompts(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_answer_back_on_the_pass_is_the_human_s() {
+        // The sous answered; the delivery failed: the human decides, now, with a notification.
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.conn
+            .execute("UPDATE questions SET owner = 'sous', snooze_until = '2999-01-01', notified_at = 'x' WHERE id = ?1", [id])
+            .unwrap();
+        l.answer_ask(id, "x", "Answer").unwrap();
+        let row = l.queued_prompts(None).unwrap()[0].id;
+        l.answer_back(row, id, "undelivered: agent closed", false)
+            .unwrap();
+        let q = l.question(id).unwrap().unwrap();
+        assert_eq!(q.status, QStatus::DeliveryFailed);
+        assert_eq!(q.raw.as_deref(), Some("undelivered: agent closed"));
+        assert_eq!(
+            (q.owner.as_str(), q.snooze_until, q.notified_at),
+            ("human", None, None)
+        );
+        let state: String = l
+            .conn
+            .query_row("SELECT state FROM outbox WHERE id = ?1", [row], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(state, "dropped");
+    }
+
+    #[test]
+    fn a_delivery_closes_its_question_in_the_same_step() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.answer_ask(id, "x", "Answer").unwrap();
+        let row = l.queued_prompts(None).unwrap()[0].id;
+        assert!(l.mark_sending(row).unwrap());
+        l.prompt_delivered(row, Some(id)).unwrap();
+        assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Closed);
+        assert!(l.open_asks_of(None).unwrap().is_empty());
     }
 
     #[test]
@@ -2882,26 +2979,86 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let c = cook(&l, "t", "p1");
         let id = ask(&l, c, "one?");
-        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap())
-            .unwrap();
+        l.answer_ask(id, "x", "Answer").unwrap();
+        let row = l.queued_prompts(None).unwrap()[0].id;
         l.withdraw_ask(id, "withdrawn").unwrap();
         assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Closed);
         assert!(l.queued_prompts(None).unwrap().is_empty());
         assert!(l.open_asks_of(None).unwrap().is_empty());
+        // The bus read the row before the withdrawal: it may not claim it now.
+        assert!(!l.mark_sending(row).unwrap());
     }
 
     #[test]
-    fn sending_rows_become_unknown() {
+    fn an_answer_being_sent_is_not_withdrawn() {
         let l = Ledger::open_memory().unwrap();
         let c = cook(&l, "t", "p1");
         let id = ask(&l, c, "one?");
-        l.answer_ask(id, "x", "Answer", &l.recipient_now(c).unwrap())
-            .unwrap();
+        l.answer_ask(id, "x", "Answer").unwrap();
         let row = l.queued_prompts(None).unwrap()[0].id;
-        l.mark_sending(row).unwrap();
+        assert!(l.mark_sending(row).unwrap());
+        assert!(l.withdraw_ask(id, "withdrawn").is_err());
+        assert_eq!(l.question(id).unwrap().unwrap().status, QStatus::Answered);
+    }
+
+    #[test]
+    fn recovery_requeues_messages_and_returns_answers_to_the_pass() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.answer_ask(id, "x", "Answer").unwrap();
+        let msg = l.queue_prompt(c, "you", "a message").unwrap();
+        for r in l.queued_prompts(None).unwrap() {
+            assert!(l.mark_sending(r.id).unwrap());
+        }
         assert!(l.queued_prompts(None).unwrap().is_empty());
-        assert_eq!(l.sending_to_unknown().unwrap(), vec![id]);
-        assert!(l.sending_to_unknown().unwrap().is_empty());
+        assert_eq!(l.recover_sending("maybe").unwrap(), vec![id]);
+        // A message is sent again (twice is better than lost); an answer waits for the human.
+        let left: Vec<i64> = l
+            .queued_prompts(None)
+            .unwrap()
+            .into_iter()
+            .map(|q| q.id)
+            .collect();
+        assert_eq!(left, vec![msg]);
+        let q = l.question(id).unwrap().unwrap();
+        assert_eq!(
+            (q.status, q.raw.as_deref()),
+            (QStatus::DeliveryFailed, Some("maybe"))
+        );
+        assert!(l.recover_sending("maybe").unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_undelivered_answer_keeps_its_images() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let id = ask(&l, c, "one?");
+        l.answer_ask(id, "x", "Answer [image: a.png]").unwrap();
+        let row = l.queued_prompts(None).unwrap()[0].id;
+        l.answer_back(row, id, "undelivered", false).unwrap();
+        assert_eq!(
+            l.pending_outbox_texts().unwrap(),
+            vec!["Answer [image: a.png]".to_string()]
+        );
+        l.withdraw_ask(id, "dropped").unwrap();
+        assert!(l.pending_outbox_texts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_closed_agent_s_open_asks_close() {
+        let l = Ledger::open_memory().unwrap();
+        let c = cook(&l, "t", "p1");
+        let open = ask(&l, c, "one?");
+        let answered = ask(&l, c, "two?");
+        l.answer_ask(answered, "x", "Answer").unwrap();
+        l.close_agent(c, "stopped").unwrap();
+        assert_eq!(l.question(open).unwrap().unwrap().status, QStatus::Closed);
+        // An answer on its way comes back on the pass through the bus, not lost here.
+        assert_eq!(
+            l.question(answered).unwrap().unwrap().status,
+            QStatus::Answered
+        );
     }
 
     #[test]

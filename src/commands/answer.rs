@@ -80,8 +80,9 @@ fn dialog_still_there(
     )
 }
 
-/// An `ask` (`kitchen ask`): no key goes to the pane. The answer is queued for the agent as it is
-/// now (its session and task), and the bus delivers it to that conversation only.
+/// An `ask` (`kitchen ask`): no key goes to the pane. The answer is queued for the session and
+/// task the agent asked in, and the bus delivers it to that conversation only. Only an open
+/// `ask` takes an answer; one back on the pass is resent, handed or dropped there.
 fn answer_ask(
     ctx: &Ctx,
     q: &crate::ledger::Question,
@@ -109,8 +110,7 @@ fn answer_ask(
     };
     let title = q.text.lines().next().unwrap_or_default();
     let prompt = format!("Answer to #{} ({title}): {said}", q.id);
-    ctx.ledger
-        .answer_ask(q.id, desc, &prompt, &ctx.ledger.recipient_now(q.agent_id)?)?;
+    ctx.ledger.answer_ask(q.id, desc, &prompt)?;
     ctx.ledger.log_event(
         "ask_answered",
         &serde_json::json!({"id": q.id, "agent": q.agent_id}),
@@ -144,6 +144,12 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
     let q = load_question(ctx, qid)?;
     if !q.status.is_open() {
         anyhow::bail!("question already closed: #{qid}");
+    }
+    // Its answer is kept; only the human decides what becomes of it, on the pass.
+    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed {
+        anyhow::bail!(
+            "#{qid} was answered and came back undelivered: resend it, hand it to the sous or drop it on the pass"
+        );
     }
     if matches!(reply, Reply::Many { .. }) && q.shown_as() != QKind::Multi {
         anyhow::bail!("question #{qid} takes one answer: --option N or --text");

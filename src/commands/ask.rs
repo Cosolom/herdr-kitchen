@@ -233,12 +233,33 @@ mod tests {
             resend(&k.ctx(None), ids[0]).is_err(),
             "not back on the pass yet"
         );
+        let row = |q: i64| {
+            k.ledger
+                .queued_prompts(None)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.question_id == Some(q))
+                .unwrap()
+                .id
+        };
+        let (r0, r1) = (row(ids[0]), row(ids[1]));
         k.ledger
-            .ask_back_on_pass(ids[0], crate::bus::ASK_MOVED)
+            .answer_back(r0, ids[0], crate::bus::ASK_MOVED, false)
             .unwrap();
+        assert!(k.ledger.mark_sending(r1).unwrap());
         k.ledger
-            .ask_back_on_pass(ids[1], crate::bus::ASK_UNKNOWN)
+            .answer_back(r1, ids[1], crate::bus::ASK_UNKNOWN, true)
             .unwrap();
+        // Maybe delivered: a new answer may not slip past the human's choice.
+        let e = crate::commands::answer::answer(
+            &k.ctx(None),
+            ids[1],
+            crate::commands::answer::Reply::Option(2),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("came back undelivered"), "{e}");
+        assert!(k.ledger.queued_prompts(None).unwrap().is_empty());
         assert!(
             resend(&k.ctx(Some("p1")), ids[0]).is_err(),
             "the human's call"

@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 20;
+pub const SCHEMA_VERSION: i64 = 21;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -72,6 +72,11 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     add_column(conn, "outbox", "task_id", "TEXT")?;
     add_column(conn, "outbox", "state", "TEXT NOT NULL DEFAULT 'queued'")?;
     conn.execute_batch(include_str!("schema_v20.sql"))?;
+    // v21: an `ask` records the session and task it was asked in; its answer goes there. Its
+    // fill of the outbox states above re-runs over a v20 file of phase 1, which left delivered
+    // rows `queued`.
+    add_column(conn, "questions", "ask_session", "TEXT")?;
+    add_column(conn, "questions", "ask_task", "TEXT")?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -865,6 +870,7 @@ mod tests {
              ALTER TABLE assignments DROP COLUMN session_kind; ALTER TABLE questions DROP COLUMN multi;
              ALTER TABLE outbox DROP COLUMN question_id; ALTER TABLE outbox DROP COLUMN session_id;
              ALTER TABLE outbox DROP COLUMN task_id; ALTER TABLE outbox DROP COLUMN state;
+             ALTER TABLE questions DROP COLUMN ask_session; ALTER TABLE questions DROP COLUMN ask_task;
              INSERT INTO agents(tenant, role, pane_id, session_id, name, created_at) VALUES ('t', 'cook', 'p1', 's-1', 'seo', 'a');
              INSERT INTO questions(tenant, agent_id, kind, text, asked_at) VALUES ('t', 1, 'dialog', 'q?', 'a');
              INSERT INTO assignments(tenant, task_id, source, created_at, session_id) VALUES ('t', 'T-1', 'human', 'a', 's-2');
@@ -892,7 +898,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = v19_file(dir.path());
         drop(Ledger::open(&path).unwrap());
-        assert_eq!(version(&path), 20);
+        assert_eq!(version(&path), super::SCHEMA_VERSION);
         assert_eq!(
             strings(&path, "SELECT kind FROM agents"),
             [Some("claude".into())]
@@ -945,7 +951,7 @@ mod tests {
             .pragma_update(None, "user_version", 19)
             .unwrap();
         drop(Ledger::open(&path).unwrap());
-        assert_eq!(version(&path), 20);
+        assert_eq!(version(&path), super::SCHEMA_VERSION);
         assert_eq!(
             strings(&path, "SELECT state FROM outbox ORDER BY id"),
             [
@@ -953,6 +959,35 @@ mod tests {
                 Some("dropped".into()),
                 Some("queued".into())
             ]
+        );
+    }
+
+    #[test]
+    fn a_v20_file_of_phase_one_is_mended() {
+        // Phase 1 code set only `delivered_at` / `dropped_at` on a v20 file: its rows were left
+        // `queued` and would be sent again. v21 fills the states again and adds the asks'
+        // recipient columns.
+        let dir = tempfile::tempdir().unwrap();
+        let path = v19_file(dir.path());
+        drop(Ledger::open(&path).unwrap());
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "ALTER TABLE questions DROP COLUMN ask_session; ALTER TABLE questions DROP COLUMN ask_task;
+             INSERT INTO outbox(agent_id, sender, text, created_at, delivered_at) VALUES (1, 'you', 'four', 'a', 'b');
+             PRAGMA user_version = 20;",
+        )
+        .unwrap();
+        drop(c);
+        drop(Ledger::open(&path).unwrap());
+        assert_eq!(version(&path), 21);
+        assert_eq!(
+            strings(&path, "SELECT state FROM outbox WHERE text = 'four'"),
+            [Some("delivered".into())]
+        );
+        let cols = columns(&path, "questions");
+        assert!(
+            cols.contains(&"ask_session".to_string()) && cols.contains(&"ask_task".to_string()),
+            "{cols:?}"
         );
     }
 

@@ -721,7 +721,7 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
             Some(crate::bus::ASK_UNKNOWN) => (
                 "◌",
                 AMBER,
-                "may have been delivered: the bus stopped while sending it",
+                "may have been delivered: the send was cut off",
                 " · look at the agent's thread before you resend",
             ),
             Some(crate::bus::ASK_CLOSED) => {

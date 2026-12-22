@@ -1336,7 +1336,7 @@ fn an_undelivered_ask_shows_why_its_answer_and_kitchens_options() {
     let b = render(&pass_app(&m), &m, 200, 40);
     let t = text(&b);
     assert!(
-        t.contains("◌ may have been delivered: the bus stopped while sending it"),
+        t.contains("◌ may have been delivered: the send was cut off"),
         "{t}"
     );
     assert!(

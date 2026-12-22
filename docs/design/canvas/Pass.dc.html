@@ -245,7 +245,7 @@ class Component extends DCLogic {
       const A = {
         open: null,
         moved: { glyph: '✕', color: '#f07272', head: '✕ answer not delivered: the agent moved to another task (NOV-913)', msg: 'your answer: option 1 · Yes, with retries (Recommended)' },
-        unknown: { glyph: '◌', color: '#e3b566', head: '◌ may have been delivered: the bus stopped while sending it', msg: 'your answer: option 1 · Yes, with retries (Recommended) · look at the agent\'s thread before you resend' }
+        unknown: { glyph: '◌', color: '#e3b566', head: '◌ may have been delivered: the send was cut off', msg: 'your answer: option 1 · Yes, with retries (Recommended) · look at the agent\'s thread before you resend' }
       }[ASK];
       queue[0] = { ...queue[0], tenant: 'nova', who: 'webhooks', task: 'NOV-905', age: ASK === 'open' ? '4m' : '18m',
         badge: B.nova[0], badgeStyle: CHIP + B.nova[1], hasRun: !!A, runGlyph: A ? A.glyph : '', runColor: A ? A.color : '',
