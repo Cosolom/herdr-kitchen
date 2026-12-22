@@ -31,6 +31,9 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     }
     let asker = ctx.ledger.agent(q.agent_id)?;
     let who = asker.as_ref().map_or("?", |a| a.name.as_str());
+    if q.status == crate::ledger::QStatus::DeliveryFailed {
+        return hand_back(ctx, &q, &sous, who);
+    }
     let task = asker
         .as_ref()
         .and_then(|a| a.task_id.as_deref())
@@ -64,6 +67,35 @@ pub fn delegate(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
         &serde_json::json!({"question": qid, "sous": sous.id}),
     )?;
     Ok(format!("#{qid} handed to {}", sous.name))
+}
+
+/// An `ask` answered whose answer came back undelivered: the sous gets the question, the answer
+/// and why it did not go, and decides what becomes of it (pass it on, or not). Off the pass once
+/// the sous has it.
+fn hand_back(
+    ctx: &Ctx,
+    q: &crate::ledger::Question,
+    sous: &crate::ledger::Agent,
+    who: &str,
+) -> anyhow::Result<String> {
+    let task = ctx.ledger.ask_task(q.id)?.unwrap_or_else(|| "-".into());
+    let why = q.raw.as_deref().unwrap_or("not delivered");
+    let text = format!(
+        "Question #{id} from {who} (asked on {task}) was answered, but the answer did not reach it ({why}).\n\
+         Question: {question}\nAnswer: {answer}\n\
+         Decide what to do: pass it on with `kitchen message {agent} --text \"…\"` if it still matters, or leave it.",
+        id = q.id,
+        question = q.text,
+        answer = q.answer.as_deref().unwrap_or("-"),
+        agent = q.agent_id,
+    );
+    ctx.prompt(sous, &ctx.sender()?, &text)?;
+    ctx.ledger.withdraw_ask(q.id, "handed_to_sous")?;
+    ctx.ledger.log_event(
+        "delegated",
+        &serde_json::json!({"question": q.id, "sous": sous.id, "undelivered": true}),
+    )?;
+    Ok(format!("#{} handed to {}", q.id, sous.name))
 }
 
 pub fn snooze(ctx: &Ctx, qid: i64, minutes: i64) -> anyhow::Result<String> {
@@ -160,6 +192,57 @@ mod tests {
             prompt.contains(&format!("kitchen answer {qid} --text")),
             "{prompt}"
         );
+    }
+
+    #[test]
+    fn an_undelivered_answer_goes_to_the_sous_with_what_was_answered_and_why() {
+        let k = Kit::new();
+        k.agent(Role::Sous, "ps");
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.create_task("t", "T-7", "title", cook).unwrap();
+        let qid = k
+            .ledger
+            .open_ask(&crate::ledger::NewAsk {
+                tenant: "t".into(),
+                agent_id: cook,
+                text: "Which branch?".into(),
+                options: vec!["main".into()],
+                multi: false,
+            })
+            .unwrap();
+        k.ledger
+            .answer_ask(qid, "option 1: main", "Answer to #1 (Which branch?): main")
+            .unwrap();
+        let row = k.ledger.queued_prompts(None).unwrap()[0].id;
+        k.ledger
+            .answer_back(row, qid, crate::bus::ASK_MOVED, false)
+            .unwrap();
+        delegate(&k.ctx(None), qid).unwrap();
+        let prompt = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("agent_prompt ps"))
+            .unwrap();
+        for part in [
+            "Which branch?",
+            "option 1: main",
+            "moved to another task",
+            "asked on T-7",
+            &format!("kitchen message {cook}"),
+        ] {
+            assert!(prompt.contains(part), "{part}: {prompt}");
+        }
+        assert!(
+            !prompt.contains("kitchen answer"),
+            "it is answered already: {prompt}"
+        );
+        // Handed over: off the pass, its row dropped.
+        assert_eq!(
+            k.ledger.question(qid).unwrap().unwrap().status,
+            crate::ledger::QStatus::Closed
+        );
+        assert!(k.ledger.open_asks_of(None).unwrap().is_empty());
     }
 
     #[test]

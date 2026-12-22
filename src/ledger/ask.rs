@@ -199,6 +199,17 @@ impl Ledger {
         Ok(())
     }
 
+    /// The task an `ask` was asked on (`None` before v21, or with no task).
+    pub fn ask_task(&self, id: i64) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT ask_task FROM questions WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
     /// Agents (of all, or one) with an `ask` not settled: open (snoozed or handed included),
     /// answered but not delivered, or back on the pass.
     pub fn open_asks_of(&self, agent_id: Option<i64>) -> anyhow::Result<Vec<i64>> {
