@@ -8,6 +8,8 @@ pub struct CodexDialog;
 
 const FOOTER: &str = "press enter to confirm or esc to cancel";
 const QUESTIONS: [&str; 2] = ["Would you like", "Do you want"];
+/// What the menu's first line under its question starts with.
+const DETAILS: [&str; 3] = ["Environment:", "Reason:", "$ "];
 /// The option after which Codex waits for words in its prompt.
 const NO: &str = "No, and tell Codex what to do differently";
 
@@ -80,9 +82,23 @@ fn menu(lines: &[&str]) -> Option<Menu> {
         }
     }
     let options: Vec<String> = options.iter().map(|o| without_key(o).to_string()).collect();
-    let top = lines[..first]
-        .iter()
-        .rposition(|l| QUESTIONS.iter().any(|q| l.trim_start().starts_with(q)))?;
+    let asks = |i: &usize| {
+        let l = lines[*i].trim_start();
+        QUESTIONS.iter().any(|q| l.starts_with(q))
+    };
+    // The menu's own question is followed by its details; the command may hold a line that
+    // reads like one, and taking that would hide the command's start.
+    let details = |i: &usize| {
+        lines[i + 1..first]
+            .iter()
+            .map(|l| l.trim_start())
+            .find(|l| !l.is_empty())
+            .is_some_and(|l| DETAILS.iter().any(|d| l.starts_with(d)))
+    };
+    let top = (0..first)
+        .rev()
+        .find(|i| asks(i) && details(i))
+        .or_else(|| (0..first).rev().find(asks))?;
     let body: Vec<&str> = lines[top + 1..first]
         .iter()
         .map(|l| l.strip_prefix("  ").unwrap_or(l))
@@ -146,6 +162,21 @@ pub(crate) mod tests {
             "{}",
             d.body
         );
+    }
+
+    /// Else the pass would show only the command's tail, and the human approve it unseen.
+    #[test]
+    fn a_question_inside_the_command_does_not_hide_its_start() {
+        let s = APPROVAL.replace(
+            "$ kitchen register --role sous\n",
+            "$ rm -rf build && cat <<X\n  Do you want tea?\n  X\n",
+        );
+        let d = dialog(&s);
+        assert_eq!(d.title, "Would you like to run the following command?");
+        assert!(d.body.contains("$ rm -rf build"), "{}", d.body);
+        // Nor does what the agent said before the menu become its question.
+        let s = format!("• Do you want me to go on?\n\n  Do you want it?\n\n  Yes.\n{APPROVAL}");
+        assert_eq!(dialog(&s), dialog(APPROVAL));
     }
 
     #[test]
