@@ -417,6 +417,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   tab, the same on two reads, ends it. It used to wait the whole 10 s, and the board's one
   worker held every later click behind it. Not yet seen live (no ledger migration; reload is
   the author's call).
+  Since 2026-12-23 the Submit step after the last tab is pressed by kitchen
+  (`answer::submit_answers`), only when the tab bar shows every tab answered
+  (`Dialog::ready_to_submit`); else it goes on the pass as before. Not yet seen live.
 - **A pane at rest brings the bus's tick forward** (2026-12-17): a managed pane's status
   turning idle or done moves the next tick to within `bus::SETTLE` (1 s), so a finished
   cook's report to the sous, a queued message and a handoff go out within about a second,

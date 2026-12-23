@@ -270,6 +270,10 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
     }
     match wait_taken(ctx, &agent, &q) {
         Ok(_) => Ok(format!("answered #{qid} ({desc})")),
+        Err(_) if submit_answers(ctx, &agent, &q) => Ok(format!(
+            "answered #{qid} ({desc}); all answers submitted to {}",
+            agent.name
+        )),
         Err(e) => {
             // A multi-question dialog stays blocked on its next tab: the answer arrived.
             let answered = ctx.ledger.question(qid)?.unwrap_or(q);
@@ -291,6 +295,31 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
             ))
         }
     }
+}
+
+/// The answer to `q` was a multi-question dialog's last: its Submit step asks nothing new, so
+/// press Submit. True once the agent took it. False when the screen is no Submit step, a tab
+/// has no answer, or the pane still waits: the caller puts what is on the screen on the pass.
+fn submit_answers(ctx: &Ctx, agent: &crate::ledger::Agent, q: &crate::ledger::Question) -> bool {
+    let Ok(screen) = ctx
+        .api
+        .read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES)
+    else {
+        return false;
+    };
+    let crate::dialog::Parsed::Dialog(d) = crate::agent::parse_screen(&agent.kind, &screen) else {
+        return false;
+    };
+    if !d.ready_to_submit || ctx.api.send_keys(&agent.pane_id, &["1"]).is_err() {
+        return false;
+    }
+    let step = crate::ledger::Question {
+        text: d.title,
+        options: d.options,
+        type_option: None,
+        ..q.clone()
+    };
+    wait_taken(ctx, agent, &step).is_ok()
 }
 
 /// Wait until the agent took the answer to `q`: `Ok` once its pane leaves `blocked`. A
@@ -740,6 +769,71 @@ mod tests {
         let old = k.ledger.question(q).unwrap().unwrap();
         assert!(!old.status.is_open(), "the answered tab stays off the pass");
         assert!(old.answer.unwrap().starts_with("option 1: Наш"));
+    }
+
+    const TAB_LAST: &str = include_str!("../../tests/fixtures/dialog_tabs_v2_2.txt");
+    const TAB_SUBMIT: &str = include_str!("../../tests/fixtures/dialog_tabs_v2_submit.txt");
+
+    /// The last tab of a multi-question dialog on `p1`; its answer (`2`) leads to `next`.
+    fn last_tab(k: &Kit, next: &str) -> i64 {
+        let a = k.agent(Role::Cook, "p1");
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), TAB_LAST.into());
+        k.api
+            .after_keys
+            .borrow_mut()
+            .insert(("p1".into(), "2".into()), next.into());
+        *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
+        k.ledger
+            .open_question(crate::bus::new_question(
+                "t".into(),
+                a,
+                &crate::dialog::parse(TAB_LAST),
+            ))
+            .unwrap()
+    }
+
+    /// Every tab answered: the Submit step asks nothing new, so kitchen presses it itself.
+    #[test]
+    fn the_submit_step_is_pressed_after_the_last_tab() {
+        let k = Kit::new();
+        let q = last_tab(&k, TAB_SUBMIT);
+        // Submit closes the dialog and the agent goes on.
+        k.api
+            .status_after_keys
+            .borrow_mut()
+            .insert(("p1".into(), "1".into()), AgentStatus::Working);
+        let out = answer(&k.ctx(None), q, Reply::Option(2)).unwrap();
+        assert!(out.contains("all answers submitted"), "{out}");
+        assert_eq!(sent(&k), ["send_keys p1 2", "send_keys p1 1"]);
+        assert!(k.ledger.open_questions().unwrap().is_empty());
+    }
+
+    /// A tab skipped in the pane: whether to submit without it is the human's to say.
+    #[test]
+    fn the_submit_step_with_an_unanswered_tab_goes_on_the_pass() {
+        let k = Kit::new();
+        let q = last_tab(&k, &TAB_SUBMIT.replace("Пункт 5 ✔", "Пункт 5  "));
+        let out = answer(&k.ctx(None), q, Reply::Option(2)).unwrap();
+        assert!(out.contains("asks next"), "{out}");
+        assert_eq!(sent(&k), ["send_keys p1 2"]);
+        let open = k.ledger.open_questions().unwrap();
+        assert!(open[0].text.starts_with("Submit answers?"), "{:?}", open[0]);
+    }
+
+    /// Submit pressed and the dialog still there: it goes on the pass, pressed once only.
+    #[test]
+    fn a_submit_step_that_stays_goes_on_the_pass() {
+        let k = Kit::new();
+        let q = last_tab(&k, TAB_SUBMIT);
+        let out = answer(&k.ctx(None), q, Reply::Option(2)).unwrap();
+        assert!(out.contains("asks next"), "{out}");
+        assert_eq!(sent(&k), ["send_keys p1 2", "send_keys p1 1"]);
+        let open = k.ledger.open_questions().unwrap();
+        assert_eq!(open.len(), 1);
+        assert!(open[0].text.starts_with("Submit answers?"), "{:?}", open[0]);
     }
 
     /// Another dialog on screen than the one asked: no key goes to it, and the question is

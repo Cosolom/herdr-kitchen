@@ -31,6 +31,9 @@ pub struct Dialog {
     pub submit_row: Option<u8>,
     /// Text typed into a multi dialog's free-text row (shown in place of `Type something`).
     pub typed: Option<String>,
+    /// The Submit step after a multi-question dialog's last tab, every tab answered: option 1
+    /// sends the answers and asks nothing new.
+    pub ready_to_submit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -136,6 +139,26 @@ fn ask_header(line: &str) -> Option<Header> {
     (t.starts_with("Ask  ") && t.ends_with("Submit")).then_some(Header::Tabs)
 }
 
+/// Whether a dialog's tab bar shows every question answered (`☒ a`, or `a ✔` in 2.1.339).
+fn all_tabs_answered(bar: &str) -> bool {
+    let t = bar.trim();
+    if t.starts_with('←') {
+        return t.contains('☒') && !t.contains('☐');
+    }
+    let Some(tabs) = t
+        .strip_prefix("Ask  ")
+        .and_then(|t| t.strip_suffix("Submit"))
+    else {
+        return false;
+    };
+    let mut tabs = tabs
+        .split("  ")
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .peekable();
+    tabs.peek().is_some() && tabs.all(|t| t.ends_with('✔'))
+}
+
 struct Entry {
     n: u8,
     label: String,
@@ -221,7 +244,8 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
                 submit_focused,
             ));
         }
-        let (title, mut body) = if entries.first().is_some_and(|e| e.label == "Submit answers") {
+        let submit_step = entries.first().is_some_and(|e| e.label == "Submit answers");
+        let (title, mut body) = if submit_step {
             // After the last tab: the answers given, then Submit / Cancel.
             let answers: Vec<String> = question_lines(before, ti)
                 .filter(|l| !l.is_empty())
@@ -264,6 +288,7 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
             options,
             type_option,
             editing: draft_row.is_some(),
+            ready_to_submit: submit_step && all_tabs_answered(before[ti]),
             ..Default::default()
         });
     }

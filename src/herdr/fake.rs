@@ -31,6 +31,8 @@ pub struct FakeHerdr {
     pub snapshot_script: RefCell<VecDeque<Snapshot>>,
     /// `(pane, key)` → the screen `read_visible` returns once that key was sent to the pane.
     pub after_keys: RefCell<HashMap<(String, String), String>>,
+    /// `(pane, key)` → what `wait_status` returns (`wait_result`) once that key was sent.
+    pub status_after_keys: RefCell<HashMap<(String, String), AgentStatus>>,
     next: Cell<u32>,
 }
 
@@ -210,12 +212,12 @@ impl HerdrApi for FakeHerdr {
     fn send_keys(&self, pane_id: &str, keys: &[&str]) -> anyhow::Result<()> {
         self.log(format!("send_keys {pane_id} {}", keys.join(" ")));
         for k in keys {
-            if let Some(s) = self
-                .after_keys
-                .borrow()
-                .get(&(pane_id.to_string(), k.to_string()))
-            {
+            let key = (pane_id.to_string(), k.to_string());
+            if let Some(s) = self.after_keys.borrow().get(&key) {
                 self.screens.borrow_mut().insert(pane_id.into(), s.clone());
+            }
+            if let Some(s) = self.status_after_keys.borrow().get(&key) {
+                *self.wait_result.borrow_mut() = Some(*s);
             }
         }
         Ok(())
