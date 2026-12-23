@@ -95,6 +95,27 @@ enum Cmd {
         #[arg(long, conflicts_with_all = ["text", "options", "multi", "why"])]
         withdraw: Option<i64>,
     },
+    /// A sous or a cook puts information in front of the human on the pass; nobody waits. A
+    /// message comes back when the human reads it, or picks an option or writes a text.
+    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+    Notice {
+        #[command(subcommand)]
+        cmd: Option<NoticeCmd>,
+        /// The task it is about: an id or a slug.
+        #[arg(long, required = true)]
+        task: Option<String>,
+        #[arg(long, required = true)]
+        title: Option<String>,
+        /// A markdown file with the text.
+        #[arg(long, required = true)]
+        body_file: Option<PathBuf>,
+        /// A likely next step to pick (repeat, at most 9); without any the human only confirms.
+        #[arg(long = "option")]
+        options: Vec<String>,
+        /// An http(s) link (repeat).
+        #[arg(long = "link")]
+        links: Vec<String>,
+    },
     /// Sous only: ask the human on the pass whether to hire a cook for a task (hire, do it
     /// yourself, not needed). "Hire" assigns the task as the human.
     Propose {
@@ -349,6 +370,25 @@ enum WtCmd {
         /// Also delete its local branch when its HEAD is on a remote ref.
         #[arg(long)]
         branch: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum NoticeCmd {
+    /// Notices, newest first: an agent sees its tenant's, the chef and the human all.
+    List {
+        #[arg(long)]
+        unread: bool,
+    },
+    /// Mark one read (human only); its sender hears of it.
+    Read { id: i64 },
+    /// Pick an option, write a text, or both (human only); its sender hears of it.
+    Answer {
+        id: i64,
+        #[arg(long, required_unless_present = "text")]
+        option: Option<u8>,
+        #[arg(long)]
+        text: Option<String>,
     },
 }
 
@@ -624,6 +664,30 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
                 &options,
                 multi,
                 why.as_deref(),
+            ),
+        },
+        Cmd::Notice {
+            cmd,
+            task,
+            title,
+            body_file,
+            options,
+            links,
+        } => match cmd {
+            Some(NoticeCmd::List { unread }) => commands::notice::list(&c, unread),
+            Some(NoticeCmd::Read { id }) => commands::notice::read(&c, id),
+            Some(NoticeCmd::Answer { id, option, text }) => {
+                commands::notice::answer(&c, id, option, text.as_deref())
+            }
+            None => commands::notice::send(
+                &c,
+                &commands::notice::Send {
+                    task: task.as_deref().unwrap_or_default(),
+                    title: title.as_deref().unwrap_or_default(),
+                    body_file: &body_file.unwrap_or_default(),
+                    options: &options,
+                    links: &links,
+                },
             ),
         },
         Cmd::Propose {

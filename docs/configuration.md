@@ -15,6 +15,7 @@ agent_cmd = ["claude"]          # sous and chef
 retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked above this
 autonomy = "command"             # command | plan | auto
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
+# notice_remind = "4h"           # a notice unread this long counts as overdue
 
 [[tenant]]
 id = "example-tenant"
@@ -31,6 +32,7 @@ tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the s
 # subtasks_every = "5m"          # how often it runs per task (at least 1m)
 # agent_settings = { outputStyle = "Explanatory" }  # over the defaults for this tenant; {} = off
 # language = "en"                # over defaults.language for this tenant
+# notice_remind = "2h"           # over defaults.notice_remind for this tenant
 # repos = ["/path/to/code", "/path/to/sites/*"]  # code repos besides root (see "Worktrees")
 # agent = "claude"               # this tenant's sous and cooks (see "Agents")
 ```

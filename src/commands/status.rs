@@ -192,6 +192,13 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
             }
         }
     }
+    let unread = ctx.ledger.notices(scope.as_deref(), true)?;
+    if !unread.is_empty() {
+        writeln!(out, "\nUNREAD NOTICES ({})", unread.len())?;
+        for n in &unread {
+            writeln!(out, "{}", super::notice::line(ctx, n)?)?;
+        }
+    }
     Ok(out)
 }
 

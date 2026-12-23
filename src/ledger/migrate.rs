@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 21;
+pub const SCHEMA_VERSION: i64 = 22;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -77,6 +77,8 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     // rows `queued`.
     add_column(conn, "questions", "ask_session", "TEXT")?;
     add_column(conn, "questions", "ask_task", "TEXT")?;
+    // v22: notices (`kitchen notice`).
+    conn.execute_batch(include_str!("schema_v22.sql"))?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -979,7 +981,8 @@ mod tests {
         .unwrap();
         drop(c);
         drop(Ledger::open(&path).unwrap());
-        assert_eq!(version(&path), 21);
+        assert_eq!(version(&path), super::SCHEMA_VERSION);
+        assert!(tables(&path).contains(&"notices".to_string()), "v22");
         assert_eq!(
             strings(&path, "SELECT state FROM outbox WHERE text = 'four'"),
             [Some("delivered".into())]

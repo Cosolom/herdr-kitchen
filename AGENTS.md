@@ -420,6 +420,18 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Since 2026-12-23 the Submit step after the last tab is pressed by kitchen
   (`answer::submit_answers`), only when the tab bar shows every tab answered
   (`Dialog::ready_to_submit`); else it goes on the pass as before. Not yet seen live.
+- **The send button of a multi question is filled** (2026-12-23, canvas `Pass`): cream once
+  something is checked, a plain button at `Send 0 checked`. Found live: the author did not see
+  it at once. Not yet seen live (no ledger migration; reload is the author's call).
+- **Notices** (2026-12-23, canvas `PassNotice`, draft): `kitchen notice` puts information in
+  front of the author and tells its sender when it was read or answered (`notice read` /
+  `answer`, human only; through `outbox`; a closed sender's sous hears instead). `notice list
+  [--unread]`, `UNREAD NOTICES` in `kitchen status`, `notice_remind` (4h). Ledger v22
+  `notices`. Spec `docs/private/specs/2026-12-23-kitchen-notice-design.md`. Done: the CLI, the
+  ledger, the delivery. Next, once the author has seen the canvas: the board, then the sous
+  skill (post a notice after a chat request) and the chef skill (unread ones at day start);
+  until then no skill names the command, the board does not show a notice. Not yet run live
+  (reload migrates the live ledger to v22: author's call).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

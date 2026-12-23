@@ -201,6 +201,7 @@ mod tests {
                 subtasks_every: None,
                 agent_settings: None,
                 language: None,
+                notice_remind: None,
                 repos: vec![],
                 step_templates: Default::default(),
                 agent: None,

@@ -1750,6 +1750,34 @@ mod tests {
     }
 
     #[test]
+    fn a_read_notice_reaches_the_pane_that_sent_it() {
+        let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());
+        f.add_pane("p1", "w1", AgentStatus::Blocked);
+        let sous = add(&l, Role::Sous, "t", "p1");
+        let id = l
+            .add_notice(&crate::ledger::NewNotice {
+                tenant: "t".into(),
+                agent_id: sous,
+                task_id: "T-1".into(),
+                title: "done".into(),
+                body: "b".into(),
+                options: vec![],
+                links: vec![],
+                remind_after: Duration::from_secs(60),
+            })
+            .unwrap();
+        l.settle_notice(id, None, Some((sous, "The human read notice #1 (done).")))
+            .unwrap();
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        assert!(prompts(&f).is_empty(), "the sous waits on its own dialog");
+        f.set_status("p1", AgentStatus::Idle);
+        deliver_queued(&f, &l, &f.snapshot().unwrap()).unwrap();
+        let sent = prompts(&f);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].contains("The human read notice #1"), "{sent:?}");
+    }
+
+    #[test]
     fn a_failed_send_of_an_answer_may_have_arrived_and_goes_back_on_the_pass() {
         // A Herdr timeout is no refusal: the prompt may be in the pane. Not sent twice.
         let (f, l) = (FakeHerdr::new(), Ledger::open_memory().unwrap());

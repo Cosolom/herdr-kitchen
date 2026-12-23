@@ -13,6 +13,7 @@ pub mod done;
 pub mod handoff;
 pub mod hooks;
 pub mod jobs;
+pub mod notice;
 pub mod pass;
 pub mod plan;
 pub mod propose;
@@ -353,6 +354,7 @@ pub(crate) mod testkit {
                     subtasks_every: None,
                     agent_settings: None,
                     language: None,
+                    notice_remind: None,
                     repos: vec![],
                     step_templates: Default::default(),
                     agent: None,

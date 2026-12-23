@@ -12,6 +12,7 @@ mod ask;
 mod holds;
 mod jobs;
 mod migrate;
+mod notices;
 mod outbox;
 mod steps;
 mod subtasks;
@@ -20,6 +21,7 @@ pub use ask::{NewAsk, Recipient};
 pub use holds::{Hold, Holds};
 pub use jobs::{CheckState, JobFile, JobRow, Phase, Purpose, RunRow, Triage, TriageDecision};
 pub use migrate::SCHEMA_VERSION;
+pub use notices::{NewNotice, Notice, NoticeState};
 pub use outbox::Queued;
 pub use steps::{Step, StepIn, StepList};
 pub use subtasks::SubtaskList;
@@ -2265,6 +2267,7 @@ mod tests {
             subtasks_every: None,
             agent_settings: None,
             language: None,
+            notice_remind: None,
             repos: vec![],
             step_templates: Default::default(),
             agent: None,

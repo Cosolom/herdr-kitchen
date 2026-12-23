@@ -125,6 +125,8 @@ pub struct Defaults {
     /// The language of what a human reads (`ru` | `en`); unset: kitchen writes English and
     /// agents follow the human.
     pub language: Option<crate::lang::Lang>,
+    /// A notice (`kitchen notice`) unread this long goes to the top of the pass (`4h`).
+    pub notice_remind: String,
     /// Step templates every tenant sees (a tenant's own of the same name win).
     pub step_templates: std::collections::BTreeMap<String, StepTemplate>,
     /// The agent the chef, the sous and the cooks run (`claude` when unset), its model and
@@ -171,6 +173,7 @@ impl Default for Defaults {
                 toml::Value::String("Concise".into()),
             )]),
             language: None,
+            notice_remind: "4h".into(),
             step_templates: Default::default(),
             agent: None,
             model: None,
@@ -253,6 +256,9 @@ pub struct Tenant {
     /// Overrides `defaults.language` for this tenant's pass texts and agents.
     #[serde(default)]
     pub language: Option<crate::lang::Lang>,
+    /// Overrides `defaults.notice_remind`.
+    #[serde(default)]
+    pub notice_remind: Option<String>,
     /// Git repos with the tenant's code besides `root`; a trailing `/*` means every direct
     /// subdirectory that is a repo (spec 2026-12-05-kitchen-worktrees §1).
     #[serde(default)]
@@ -486,6 +492,16 @@ impl Config {
         self.language(Some(tenant)).unwrap_or_default()
     }
 
+    /// How long a notice of `tenant` may stay unread before it goes to the top of the pass.
+    /// `load` has already checked the values.
+    pub fn notice_remind(&self, tenant: &str) -> std::time::Duration {
+        let own = self.tenants.iter().find(|t| t.id == tenant);
+        let set = own
+            .and_then(|t| t.notice_remind.as_deref())
+            .unwrap_or(&self.defaults.notice_remind);
+        parse_remind(set).unwrap_or(std::time::Duration::from_secs(4 * 3600))
+    }
+
     /// The settings kitchen gives an agent of `tenant` (the chef: `None`).
     pub fn agent_settings(
         &self,
@@ -521,6 +537,17 @@ impl Config {
             })
             .max_by_key(|t| t.root.as_os_str().len())
     }
+}
+
+/// `notice_remind`: a duration of at most a year.
+fn parse_remind(s: &str) -> anyhow::Result<std::time::Duration> {
+    let d = crate::inspector::config::parse_duration(s)
+        .map_err(|e| anyhow::anyhow!("notice_remind: {e:#}"))?;
+    anyhow::ensure!(
+        d.as_secs() <= 365 * 86400,
+        "notice_remind {s:?} is over 365d"
+    );
+    Ok(d)
 }
 
 /// Path text with forward slashes and no trailing slash, lower case where the file system
@@ -590,7 +617,12 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
         }
         check_templates(&t.step_templates)
             .with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
+        if let Some(s) = &t.notice_remind {
+            parse_remind(s).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
+        }
     }
+    parse_remind(&file.defaults.notice_remind)
+        .with_context(|| format!("{}: defaults", path.display()))?;
     check_templates(&file.defaults.step_templates)
         .with_context(|| format!("{}: defaults", path.display()))?;
     if let Some((model, _)) = file.prices.0.iter().find(|(_, p)| {
@@ -1313,6 +1345,25 @@ root = "C:/tenant/app"
         );
         let err = format!("{:#}", load(dir.path()).unwrap_err());
         assert!(err.contains("subtasks_every"), "{err}");
+    }
+
+    #[test]
+    fn notice_remind_is_the_tenants_else_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let hours = |text: &str| {
+            write(dir.path(), text);
+            load(dir.path()).map(|c| c.notice_remind("nova").as_secs() / 3600)
+        };
+        let own = tenant_toml("notice_remind = \"2h\"");
+        assert_eq!(hours(&tenant_toml("")).unwrap(), 4);
+        assert_eq!(hours(&own).unwrap(), 2);
+        let dflt = |t: &str| format!("[defaults]\nnotice_remind = \"1d\"\n{t}");
+        assert_eq!(hours(&dflt(&tenant_toml(""))).unwrap(), 24);
+        assert_eq!(hours(&dflt(&own)).unwrap(), 2);
+        for bad in ["soon", "0h", "99999999d"] {
+            let e = hours(&tenant_toml(&format!("notice_remind = \"{bad}\""))).unwrap_err();
+            assert!(format!("{e:#}").contains("notice_remind"), "{e:#}");
+        }
     }
 
     #[test]
