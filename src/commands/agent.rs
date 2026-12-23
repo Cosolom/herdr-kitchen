@@ -286,10 +286,11 @@ pub fn compact(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     ))
 }
 
-/// How long `/clear` gets before the skill is typed.
+/// How long `/clear` gets before the role prompt is typed.
 pub const CLEAR_SETTLE: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// `R` on the board: a fresh context for the chef or a sous: `/clear`, then its kitchen skill.
+/// `R` on the board: a fresh context for the chef or a sous: its clear command (`/clear`,
+/// Codex's `/new`), then its role (the kitchen skill or the role file).
 /// The bus picks up the new session from Herdr (and renames it as its tab).
 pub fn restart(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
     restart_with(ctx, id, CLEAR_SETTLE)
@@ -305,28 +306,38 @@ pub(crate) fn restart_with(
         anyhow::bail!("only the chef and a sous are restarted; compact a cook instead");
     }
     let kind = crate::agent::of(&row);
-    let (Some(clear), Some(skill)) = (
-        kind.command(&PaneCommand::Clear),
-        kind.role_prompt(row.role),
-    ) else {
+    let Some(clear) = kind.command(&PaneCommand::Clear) else {
         anyhow::bail!("restart is not supported by {}", row.kind);
     };
     let a = resting(ctx, id)?;
+    let tenant = a.tenant.as_deref().filter(|_| a.role != Role::Chef);
+    let opening = crate::agent::role_opening(kind, &ctx.state_dir, a.role, tenant)?;
     let from = ctx.sender()?;
     ctx.prompt(&a, &from, &clear)?;
-    std::thread::sleep(settle);
-    crate::herdr::wait_agent_ready(
-        ctx.api,
-        &a.pane_id,
-        std::time::Duration::from_secs(30),
-        std::time::Duration::from_millis(250),
-    )?;
-    ctx.prompt(&a, &from, skill)?;
+    let settled = || {
+        std::thread::sleep(settle);
+        crate::herdr::wait_agent_ready(
+            ctx.api,
+            &a.pane_id,
+            std::time::Duration::from_secs(30),
+            std::time::Duration::from_millis(250),
+        )
+    };
+    settled()?;
+    // The key goes only to the menu itself: without one it would land in the prompt.
+    let screen = ctx
+        .api
+        .read_visible(&a.pane_id, crate::bus::CAPTURE_LINES)?;
+    if let Some(key) = kind.clear_menu(&screen) {
+        ctx.api.send_keys(&a.pane_id, &[key])?;
+        settled()?;
+    }
+    ctx.prompt(&a, &from, &opening)?;
     ctx.ledger.log_event(
         "restart_requested",
-        &serde_json::json!({"agent": id, "skill": skill}),
+        &serde_json::json!({"agent": id, "skill": opening}),
     )?;
-    Ok(format!("restarted {}: {clear}, then {skill}", a.name))
+    Ok(format!("restarted {}: {clear}, then {opening}", a.name))
 }
 
 pub const RETRO_NUDGE: &str = "Write your retro now: follow the project's own retro skill if it has one, \
@@ -759,6 +770,65 @@ mod tests {
                 "agent_prompt pc /kitchen-chef"
             ]
         );
+    }
+
+    /// A Codex sous on pane `ps`, restarted; what went to its pane, in order.
+    fn restart_codex(menu: bool) -> Vec<String> {
+        let k = Kit::new();
+        let sous = k.agent(Role::Sous, "ps");
+        k.ledger.set_kind(sous, "codex").unwrap();
+        if menu {
+            k.api.screens.borrow_mut().insert(
+                "ps".into(),
+                "  Where should the new conversation run?\n\n› 1. Current directory\n  2. New worktree".into(),
+            );
+        }
+        restart_with(&k.ctx(None), sous, std::time::Duration::ZERO).unwrap();
+        let role = k
+            .ctx(None)
+            .state_dir
+            .join("roles")
+            .join("t")
+            .join("sous.md");
+        assert!(role.is_file());
+        k.api
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("agent_prompt") || c.starts_with("send_"))
+            .map(|c| c.replace(&role.display().to_string(), "<role>"))
+            .collect()
+    }
+
+    #[test]
+    fn restart_of_a_codex_sous() {
+        assert_eq!(
+            restart_codex(true),
+            [
+                "agent_prompt ps /new",
+                "send_keys ps 1",
+                "agent_prompt ps Read <role> and follow it."
+            ]
+        );
+    }
+
+    #[test]
+    fn restart_types_no_key_without_the_menu() {
+        assert_eq!(
+            restart_codex(false),
+            [
+                "agent_prompt ps /new",
+                "agent_prompt ps Read <role> and follow it."
+            ]
+        );
+    }
+
+    #[test]
+    fn compact_of_a_codex_cook() {
+        let k = Kit::new();
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.set_kind(cook, "codex").unwrap();
+        compact(&k.ctx(None), cook).unwrap();
+        assert_eq!(k.api.count("agent_prompt p1 /compact"), 1);
     }
 
     #[test]

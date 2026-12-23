@@ -530,6 +530,48 @@ mod tests {
         );
     }
 
+    /// A Codex cook on p1 whose pane shows its approval menu, and the question it made.
+    fn codex_approval() -> (Kit, i64) {
+        let screen = crate::agent::codex_dialog::tests::APPROVAL;
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        k.ledger.set_kind(a, "codex").unwrap();
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), screen.into());
+        let q = k
+            .ledger
+            .open_question(crate::bus::new_question(
+                "t".into(),
+                a,
+                &crate::agent::parse_screen("codex", screen),
+            ))
+            .unwrap();
+        (k, q)
+    }
+
+    #[test]
+    fn a_codex_approval_is_answered_with_its_digit() {
+        let (k, q) = codex_approval();
+        answer(&k.ctx(None), q, Reply::Option(1)).unwrap();
+        assert_eq!(sent(&k), ["send_keys p1 1"]);
+    }
+
+    #[test]
+    fn a_no_with_words() {
+        let (k, q) = codex_approval();
+        answer(&k.ctx(None), q, Reply::Text("use the staging one".into())).unwrap();
+        assert_eq!(
+            sent(&k),
+            [
+                "send_keys p1 3",
+                "send_text p1 use the staging one",
+                "send_keys p1 enter"
+            ]
+        );
+    }
+
     /// A draft sits in the dialog's text field: a digit would type into it. An option first
     /// leaves the field (`up`); a text clears the draft and types in place.
     #[test]

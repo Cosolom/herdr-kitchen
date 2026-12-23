@@ -208,6 +208,7 @@ mod tests {
                 effort: None,
                 cook: None,
             }],
+            prices: Default::default(),
             claude_dir: None,
         }
     }

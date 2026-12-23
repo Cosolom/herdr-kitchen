@@ -682,6 +682,27 @@ impl Ledger {
         Ok(())
     }
 
+    /// Set a cost kitchen estimated from `total_tokens`. The agent's first known cost covers
+    /// its whole session: what the tokens before `day` (or before its adoption) cost goes to
+    /// the day's baseline, by their share, so today is not billed for the past.
+    pub fn set_estimated_cost(
+        &self,
+        id: i64,
+        day: &str,
+        usd: f64,
+        total_tokens: u64,
+    ) -> anyhow::Result<()> {
+        self.atomic(|| {
+            self.conn.execute(
+                "UPDATE spend_days SET cost_start = ?3 * MIN(1.0, COALESCE(tokens_start, 0) / ?4)
+                 WHERE agent_id = ?1 AND day = ?2
+                   AND (SELECT cost_usd FROM agents WHERE id = ?1) = 0",
+                params![id, day, usd, total_tokens.max(1) as f64],
+            )?;
+            self.set_cost(id, usd)
+        })
+    }
+
     /// Run `f` as one unit: a savepoint, so it nests inside a caller's transaction.
     pub(crate) fn atomic<T>(&self, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
         self.conn.execute_batch("SAVEPOINT ledger_atomic")?;
@@ -940,7 +961,9 @@ impl Ledger {
             day,
             // A restarted session starts its counters over: never count below zero.
             "MAX(a.cost_usd - COALESCE(s.cost_start, 0), 0)",
-            "COALESCE(s.cost_start, CASE WHEN date(a.created_at, 'localtime') = ?2 THEN a.cost_usd END)",
+            // An agent other than Claude with no cost has an unknown one, not zero.
+            "CASE WHEN a.kind <> 'claude' AND a.cost_usd = 0 THEN NULL
+             ELSE COALESCE(s.cost_start, CASE WHEN date(a.created_at, 'localtime') = ?2 THEN a.cost_usd END) END",
         )
     }
 

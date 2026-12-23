@@ -118,12 +118,21 @@ impl AgentKind for Codex {
             PaneCommand::Rename(n) => format!("/rename {n}"),
         })
     }
+    /// In a git repo `/new` asks where the new conversation runs; `1` is the current directory.
+    fn clear_menu(&self, screen: &str) -> Option<&'static str> {
+        screen
+            .contains("Where should the new conversation run?")
+            .then_some("1")
+    }
     fn dialog(&self) -> Option<&'static dyn DialogOps> {
-        None
+        Some(&super::codex_dialog::CodexDialog)
     }
     /// Its role comes as a file (`super::role_opening`).
     fn role_prompt(&self, _role: Role) -> Option<&'static str> {
         None
+    }
+    fn estimates_cost(&self) -> bool {
+        true
     }
 }
 

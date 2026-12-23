@@ -914,7 +914,11 @@ pub fn run(
                     if let Some(i) = inspector.as_mut() {
                         i.tick(api, ledger, chrono::Local::now());
                     }
-                    // The inspector has just loaded kitchen.toml; the poller uses that copy.
+                    // The inspector has just loaded kitchen.toml; the sampler and the poller
+                    // use that copy.
+                    if let Some(cfg) = inspector.as_ref().and_then(|i| i.config()) {
+                        sampler.prices = cfg.prices.clone();
+                    }
                     if let (Some(p), Some(cfg)) = (
                         subtasks.as_mut(),
                         inspector.as_ref().and_then(|i| i.config()),
@@ -996,6 +1000,8 @@ pub struct Sampler {
     titles: HashMap<i64, Option<String>>,
     /// `/rename` sent per agent: the name and when, so it is not typed again every tick.
     renamed: HashMap<i64, (String, std::time::Instant)>,
+    /// `[prices]` as `kitchen.toml` has them now.
+    prices: crate::config::Prices,
 }
 
 /// How long a sent `/rename` waits for the transcript to show it before it is sent again.
@@ -1008,6 +1014,7 @@ impl Sampler {
             cursors: HashMap::new(),
             titles: HashMap::new(),
             renamed: HashMap::new(),
+            prices: Default::default(),
         }
     }
 
@@ -1075,6 +1082,17 @@ impl Sampler {
                 {
                     log(format!("usage of agent #{}: {e:#}", a.id));
                 }
+            }
+            if let Some(usd) = self.prices.cost(&u)
+                && (usd - a.cost_usd).abs() > 0.004
+                && let Err(e) = ledger.set_estimated_cost(
+                    a.id,
+                    &crate::ledger::local_day(),
+                    usd,
+                    u.total_tokens,
+                )
+            {
+                log(format!("cost of agent #{}: {e:#}", a.id));
             }
             Self::record_model(ledger, a, &u);
             self.titles.insert(a.id, u.title);
@@ -2023,6 +2041,114 @@ mod tests {
             (a.model.as_deref(), a.effort.as_deref()),
             (Some("gpt-6.3-astra"), Some("low"))
         );
+    }
+
+    fn prices(models: &[&str]) -> crate::config::Prices {
+        let p = crate::config::Price {
+            input: 1000.0,
+            cached_input: 100.0,
+            output: 10_000.0,
+        };
+        crate::config::Prices(models.iter().map(|m| (m.to_string(), p.clone())).collect())
+    }
+
+    /// A Codex cook on pane p1 whose rollout is the fixture's first `lines` lines.
+    fn codex_cook(dir: &Path, lines: usize) -> (FakeHerdr, Ledger, i64, Sampler) {
+        let lk = crate::agent::Lookup::under(dir);
+        codex_grows_to(dir, lines);
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Working);
+        let l = Ledger::open_memory().unwrap();
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.set_kind(cook, "codex").unwrap();
+        l.set_session(cook, crate::agent::codex::tests::ID).unwrap();
+        (f, l, cook, Sampler::new(lk))
+    }
+
+    fn codex_grows_to(dir: &Path, lines: usize) {
+        use crate::agent::codex::tests::{ID, ROLLOUT, rollout};
+        let body: String = ROLLOUT
+            .lines()
+            .take(lines)
+            .map(|l| format!("{l}\n"))
+            .collect();
+        rollout(
+            &crate::agent::Lookup::under(dir).codex_home,
+            "2026-12-21",
+            ID,
+            &body,
+        );
+    }
+
+    #[test]
+    fn an_unpriced_model_leaves_the_cost_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, l, cook, mut s) = codex_cook(dir.path(), 99);
+        s.prices = prices(&["gpt-6.2-astra"]);
+        tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
+        assert_eq!(l.agent(cook).unwrap().unwrap().cost_usd, 0.0);
+        let day = crate::ledger::local_day();
+        assert_eq!(l.spend_today("t", &day).unwrap(), None, "unknown, not zero");
+        // Its price comes: the whole session of a cook hired today counts today.
+        s.prices = prices(&["gpt-6.2-astra", "gpt-6.3-astra"]);
+        tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
+        // 3700 input, 4400 cached, 360 output.
+        let want = 3.7 + 0.44 + 3.6;
+        let cost = l.agent(cook).unwrap().unwrap().cost_usd;
+        assert!((cost - want).abs() < 1e-9, "{cost}");
+        let today = l.spend_today("t", &day).unwrap().unwrap();
+        assert!((today - want).abs() < 1e-9, "{today}");
+    }
+
+    #[test]
+    fn an_adopted_codex_session_starts_at_its_cost() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, l, cook, mut s) = codex_cook(dir.path(), 6);
+        s.prices = prices(&["gpt-6.2-astra", "gpt-6.3-astra"]);
+        let day = crate::ledger::local_day();
+        // As `spawn --resume` leaves it: 1050 tokens were there before the adoption.
+        l.set_spend_baseline(cook, &day, 0.0, 1050).unwrap();
+        let panes = ["p1".to_string()];
+        tick_with(&f, &l, &panes, &mut s).unwrap();
+        let today = || l.spend_today("t", &day).unwrap().unwrap();
+        assert!(today().abs() < 1e-9, "{}", today());
+        codex_grows_to(dir.path(), 8);
+        tick_with(&f, &l, &panes, &mut s).unwrap();
+        // resp_2 alone: 2000 input, 1000 cached, 100 output.
+        assert!((today() - 3.1).abs() < 1e-9, "{}", today());
+    }
+
+    #[test]
+    fn a_price_added_later_does_not_bill_the_past_to_today() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, l, cook, mut s) = codex_cook(dir.path(), 6);
+        l.backdate_for_test(cook);
+        let panes = ["p1".to_string()];
+        let day = crate::ledger::local_day();
+        l.set_usage(cook, 1050, 1, 1).unwrap(); // sampled yesterday
+        tick_with(&f, &l, &panes, &mut s).unwrap();
+        s.prices = prices(&["gpt-6.2-astra", "gpt-6.3-astra"]);
+        tick_with(&f, &l, &panes, &mut s).unwrap();
+        let today = l.spend_today("t", &day).unwrap().unwrap();
+        assert!(today.abs() < 1e-9, "{today}");
+    }
+
+    #[test]
+    fn a_claude_agents_cost_still_comes_from_herdr() {
+        let dir = tempfile::tempdir().unwrap();
+        transcript(dir.path(), "s1", &[("m1", 40_000)]);
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Working);
+        f.snapshot.borrow_mut().panes[0]
+            .tokens
+            .insert("cost".into(), "$1.25".into());
+        let l = Ledger::open_memory().unwrap();
+        let a = add(&l, Role::Cook, "t", "p1");
+        l.set_session(a, "s1").unwrap();
+        let mut s = Sampler::new(crate::agent::Lookup::under(dir.path()));
+        s.prices = prices(&["claude-opus-5-5", "unknown"]);
+        tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
+        assert_eq!(l.agent(a).unwrap().unwrap().cost_usd, 1.25);
     }
 
     #[test]

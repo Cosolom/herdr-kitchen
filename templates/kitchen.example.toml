@@ -22,6 +22,13 @@ retro_ctx_threshold_k = 200      # a cook writes a retro when its context peaked
 # agent = "codex"
 # model = "..."
 
+# Prices for agents whose cost nothing reports (Codex), USD per million tokens: look them up on
+# the provider's page. Without a model's price its cost is unknown (`—`) and no budget counts it.
+# [prices."<model>"]
+# input = 0.0
+# cached_input = 0.0
+# output = 0.0
+
 # One [[tenant]] per project. Each runs a sous in its own Herdr workspace.
 [[tenant]]
 id = "acme"

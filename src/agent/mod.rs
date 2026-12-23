@@ -9,6 +9,7 @@ use crate::ledger::Role;
 
 pub mod claude;
 pub mod codex;
+pub mod codex_dialog;
 pub mod codex_usage;
 pub mod plain;
 
@@ -89,6 +90,12 @@ pub fn parse_screen(kind_name: &str, screen: &str) -> crate::dialog::Parsed {
     }
 }
 
+/// What is on a blocked screen above its dialog, whichever agent drew it; all of it when no
+/// dialog is read there.
+pub fn above_dialog(screen: &str) -> Vec<&str> {
+    codex_dialog::above(screen).unwrap_or_else(|| crate::dialog::above_dialog(screen))
+}
+
 pub trait AgentKind: Sync {
     fn name(&self) -> &'static str;
     /// The command when the config names none; `None`: the config must name one.
@@ -100,6 +107,10 @@ pub trait AgentKind: Sync {
     fn subagent(&self, lk: &Lookup, session: &str, key: &str) -> Option<PathBuf>;
     fn usage_reader(&self, path: PathBuf) -> Option<Box<dyn UsageReader>>;
     fn command(&self, c: &PaneCommand) -> Option<String>;
+    /// The key that passes the menu its `Clear` command opened, when `screen` shows one.
+    fn clear_menu(&self, _screen: &str) -> Option<&'static str> {
+        None
+    }
     fn dialog(&self) -> Option<&'static dyn DialogOps>;
     /// The first prompt that gives the chef or the sous its role.
     fn role_prompt(&self, role: Role) -> Option<&'static str>;
@@ -107,6 +118,10 @@ pub trait AgentKind: Sync {
     /// starts anew with its role.
     fn resumes(&self) -> bool {
         true
+    }
+    /// Whether nothing reports its cost, so kitchen estimates it from `[prices]`.
+    fn estimates_cost(&self) -> bool {
+        false
     }
 }
 

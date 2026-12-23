@@ -67,8 +67,11 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
         {
             Some(s) => writeln!(
                 out,
-                "  sous #{} {} {} ${:.2}",
-                s.id, s.pane_id, s.state, s.cost_usd
+                "  sous #{} {} {} {}",
+                s.id,
+                s.pane_id,
+                s.state,
+                cost(s)
             )?,
             None => writeln!(
                 out,
@@ -93,18 +96,38 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
                 .unwrap_or_default();
             writeln!(
                 out,
-                "  cook #{} {} {} {} {} ${:.2}{finished}{next}",
+                "  cook #{} {} {} {} {} {}{finished}{next}",
                 c.id,
                 c.name,
                 c.task_id.as_deref().unwrap_or("-"),
                 c.title.as_deref().unwrap_or(""),
                 c.state,
-                c.cost_usd
+                cost(c)
             )?;
         }
     }
     if let Some(chef) = agents.iter().find(|a| a.role == Role::Chef) {
         writeln!(out, "chef #{} {} {}", chef.id, chef.pane_id, chef.state)?;
+    }
+    // Agents whose cost kitchen estimates, on a model `[prices]` does not name.
+    let mut unpriced = std::collections::BTreeMap::<&str, Vec<String>>::new();
+    for a in &agents {
+        if let Some(m) = a.model.as_deref()
+            && crate::agent::of(a).estimates_cost()
+            && !ctx.cfg.prices.0.contains_key(m)
+        {
+            unpriced
+                .entry(m)
+                .or_default()
+                .push(format!("#{} {}", a.id, a.name));
+        }
+    }
+    for (model, who) in unpriced {
+        writeln!(
+            out,
+            "no price for {model}: cost and budget do not count {}",
+            who.join(", ")
+        )?;
     }
     let pass: Vec<_> = ctx
         .ledger
@@ -131,11 +154,13 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
             writeln!(out, "    {}) {o}", i + 1)?;
         }
         if let Some(n) = q.type_option {
-            writeln!(
-                out,
-                "    {n}) type an answer: kitchen answer {} --text \"...\"",
-                q.id
-            )?;
+            // Codex's "No, and tell Codex what to do differently" is an option that takes words.
+            let lead = if usize::from(n) <= q.options.len() {
+                format!("{n} with words")
+            } else {
+                format!("{n}) type an answer")
+            };
+            writeln!(out, "    {lead}: kitchen answer {} --text \"...\"", q.id)?;
         }
         if q.kind == crate::ledger::QKind::Raw {
             writeln!(out, "    (raw screen) kitchen open {}", q.id)?;
@@ -170,9 +195,42 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
     Ok(out)
 }
 
+/// `$1.25`; `$—` when an agent other than Claude has no known cost.
+fn cost(a: &crate::ledger::Agent) -> String {
+    if a.kind != "claude" && a.cost_usd == 0.0 {
+        "$—".into()
+    } else {
+        format!("${:.2}", a.cost_usd)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_names_agents_without_a_price() {
+        let mut k = Kit::new();
+        let c = k.agent(Role::Cook, "p1");
+        k.ledger.set_kind(c, "codex").unwrap();
+        let out = status(&k.ctx(None)).unwrap();
+        assert!(!out.contains("no price"), "no model known yet: {out}");
+        k.ledger.set_model(c, "gpt-6.2-astra", None).unwrap();
+        let line = format!("no price for gpt-6.2-astra: cost and budget do not count #{c} cook-p1");
+        let out = status(&k.ctx(None)).unwrap();
+        assert!(out.contains(&line) && out.contains("$—"), "{out}");
+        k.cfg.prices.0.insert(
+            "gpt-6.2-astra".into(),
+            crate::config::Price {
+                input: 1.0,
+                cached_input: 1.0,
+                output: 1.0,
+            },
+        );
+        k.ledger.set_cost(c, 0.5).unwrap();
+        let out = status(&k.ctx(None)).unwrap();
+        assert!(!out.contains("no price") && out.contains("$0.50"), "{out}");
+    }
     use crate::commands::testkit::Kit;
     use crate::ledger::{NewQuestion, QKind, Role};
 

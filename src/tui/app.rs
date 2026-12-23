@@ -2545,20 +2545,15 @@ pub fn busy_why(d: Disp) -> Option<&'static str> {
 }
 
 /// Why the session button `c` (`C` compact, `R` restart) cannot act on `n`'s agent: its kind
-/// has no such command (canvas `Thread` prop `plain`). Restart is `/clear` plus the role prompt.
+/// has no such command (canvas `Thread` prop `plain`). Restart is its clear command, then the
+/// role, which every kind can be given.
 pub fn unsupported_why(n: &Node, c: char) -> Option<String> {
     use crate::agent::PaneCommand;
-    use crate::ledger::Role;
-    let k = crate::agent::kind(&n.kind);
-    let role = match n.role {
-        NodeRole::Chef => Role::Chef,
-        NodeRole::Sous => Role::Sous,
-        _ => Role::Cook,
+    let command = match c {
+        'C' => PaneCommand::Compact,
+        _ => PaneCommand::Clear,
     };
-    let can = match c {
-        'C' => k.command(&PaneCommand::Compact).is_some(),
-        _ => k.command(&PaneCommand::Clear).is_some() && k.role_prompt(role).is_some(),
-    };
+    let can = crate::agent::kind(&n.kind).command(&command).is_some();
     (!can && n.agent_id.is_some()).then(|| format!("not supported by {}", n.kind))
 }
 
@@ -3474,6 +3469,25 @@ mod tests {
         select(&mut app, &m, NodeKey::Agent(8));
         assert_eq!(on_key(&mut app, &m, ch('C')), None);
         assert!(app.status.contains("dialog"), "{}", app.status);
+    }
+
+    #[test]
+    fn a_codex_sous_has_both_buttons() {
+        let mut sous = agent(5, Role::Sous, None);
+        sous.kind = "codex".into();
+        let i = Inputs {
+            agents: vec![agent(1, Role::Chef, None), sous],
+            tenants: tenants(&["a"]),
+            now: "2026-11-21T11:00:00+00:00".parse().unwrap(),
+            ..Default::default()
+        };
+        let m = build_model(&i, true, None);
+        let mut app = App::default();
+        select(&mut app, &m, NodeKey::Agent(5));
+        let n = app.selected_node(&m).unwrap();
+        assert_eq!(session_keys(&n), ['C', 'R']);
+        assert_eq!(unsupported_why(&n, 'C'), None);
+        assert_eq!(unsupported_why(&n, 'R'), None);
     }
 
     #[test]

@@ -783,7 +783,7 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
         && q.kind != QKind::Raw
         && fit_to.term > 0
     {
-        let above = crate::dialog::above_dialog(screen);
+        let above = crate::agent::above_dialog(screen);
         let end = above
             .iter()
             .rposition(|l| !l.trim().is_empty())

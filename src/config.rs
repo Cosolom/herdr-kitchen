@@ -329,6 +329,40 @@ struct FileConfig {
     /// The chef's `[[job]]` tables, parsed by `inspector::config`.
     #[serde(default, rename = "job")]
     _jobs: Option<toml::Value>,
+    #[serde(default)]
+    prices: Prices,
+}
+
+/// What a model costs, USD per million tokens.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Price {
+    pub input: f64,
+    pub cached_input: f64,
+    pub output: f64,
+}
+
+/// `[prices."<model>"]`: what kitchen estimates the cost of an agent with, when nothing
+/// reports it (Codex). Claude Code's cost comes from its status line.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(transparent)]
+pub struct Prices(pub std::collections::BTreeMap<String, Price>);
+
+impl Prices {
+    /// The cost of a session so far; `None` (unknown, not zero) before its first response or
+    /// when one of its models has no price.
+    pub fn cost(&self, u: &crate::transcript::Usage) -> Option<f64> {
+        if u.by_model.is_empty() {
+            return None;
+        }
+        u.by_model.iter().try_fold(0.0, |sum, (model, t)| {
+            let p = self.0.get(model)?;
+            let usd = t.input as f64 * p.input
+                + t.cached as f64 * p.cached_input
+                + t.output as f64 * p.output;
+            Some(sum + usd / 1e6)
+        })
+    }
 }
 
 /// Loaded `kitchen.toml` plus the home directory it came from.
@@ -337,6 +371,7 @@ pub struct Config {
     pub home: PathBuf,
     pub defaults: Defaults,
     pub tenants: Vec<Tenant>,
+    pub prices: Prices,
     /// Claude Code's user config directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`); `None`
     /// skips the user settings (tests).
     pub claude_dir: Option<PathBuf>,
@@ -565,10 +600,21 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
     }
     check_templates(&file.defaults.step_templates)
         .with_context(|| format!("{}: defaults", path.display()))?;
+    if let Some((model, _)) = file.prices.0.iter().find(|(_, p)| {
+        [p.input, p.cached_input, p.output]
+            .iter()
+            .any(|v| !v.is_finite() || *v < 0.0)
+    }) {
+        anyhow::bail!(
+            "{}: prices of {model:?} must be zero or more",
+            path.display()
+        );
+    }
     Ok(Config {
         home: home.to_path_buf(),
         defaults: file.defaults,
         tenants: file.tenants,
+        prices: file.prices,
         claude_dir: std::env::var_os("CLAUDE_CONFIG_DIR")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
@@ -731,6 +777,42 @@ root = "C:/tmp/example"
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), text);
         load(dir.path()).unwrap()
+    }
+
+    const PRICES: &str = "[prices.\"gpt-6.2-astra\"]\ninput = 2\ncached_input = 0.5\noutput = 10\n";
+
+    #[test]
+    fn cost_of_tokens_by_model() {
+        use crate::transcript::{ModelTokens, Usage};
+        let prices = loaded(PRICES).prices;
+        let million = ModelTokens {
+            input: 1_000_000,
+            cached: 1_000_000,
+            output: 1_000_000,
+        };
+        let mut u = Usage::default();
+        assert_eq!(prices.cost(&u), None, "nothing spent yet");
+        u.by_model.insert("gpt-6.2-astra".into(), million);
+        assert_eq!(prices.cost(&u), Some(12.5));
+        u.by_model.insert("gpt-9".into(), million);
+        assert_eq!(prices.cost(&u), None, "one of its models has no price");
+        assert_eq!(loaded("").prices, Prices::default());
+    }
+
+    #[test]
+    fn a_price_is_whole_and_not_negative() {
+        let dir = tempfile::tempdir().unwrap();
+        for (body, want) in [
+            ("[prices.m]\ninput = 1\noutput = 2\n", "cached_input"),
+            (
+                "[prices.m]\ninput = 1\ncached_input = -1\noutput = 2\n",
+                "zero or more",
+            ),
+        ] {
+            write(dir.path(), body);
+            let e = format!("{:#}", load(dir.path()).unwrap_err());
+            assert!(e.contains(want), "{e}");
+        }
     }
 
     const T: &str = "[[tenant]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"/tmp/a\"\n";
