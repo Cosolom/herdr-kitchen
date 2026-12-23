@@ -4,10 +4,11 @@ Most people let a coding agent do this: see [`SETUP.md`](../SETUP.md). This page
 
 ## Requirements
 
-- Herdr ≥ 0.9.4 with its Claude Code integration installed (`herdr integration install claude`).
+- Herdr ≥ 0.9.4 with the integration of the agent you run installed (`herdr integration install
+  claude`, or `codex`).
 - A Rust toolchain only when no release binary exists for your platform and version: the build
   step downloads the prebuilt binary first and falls back to `cargo build --release`.
-- Claude Code (`claude`) on `PATH`.
+- Claude Code (`claude`) or Codex (`codex`) on `PATH`, logged in.
 
 ## Install
 

@@ -45,7 +45,6 @@ Run these and report what is missing in one list. Stop until it is fixed (give t
 | Claude Code | `claude --version`, `claude auth status` | on `PATH` and logged in |
 | Herdr's Codex integration | `herdr integration status` | `codex: current` (else `herdr integration install codex`; it adds a hook to `~/.codex`, so ask) |
 | Codex | `codex --version`, `codex login status` | on `PATH` and logged in |
-| Rust, for Codex | `cargo --version` | v0.3.0, the last release, cannot run Codex: kitchen is built from this checkout (<https://rustup.rs>). Not needed once a newer release exists |
 | git | `git --version` | any |
 | Clipboard (Linux only; optional) | `command -v wl-paste xclip` | one of them, for images pasted into the board (Wayland: `wl-clipboard`, X11: `xclip`); not a blocker |
 | jq (Claude) | `jq --version` | for the cost status line (step 8) |
@@ -203,20 +202,15 @@ ask for the plugin install (it touches Herdr).
    to theirs instead.
 6. **The plugin** (its own yes: the plugin is registered for every Herdr session of the user,
    and its startup hook runs `kitchen ensure` whenever a Herdr server starts):
-   - from GitHub: `herdr plugin install --yes --ref v0.3.0 <owner>/herdr-kitchen`;
+   - from GitHub: `herdr plugin install --yes --ref v0.4.0 <owner>/herdr-kitchen`;
    - or from this checkout: `sh scripts/fetch-or-build.sh` (Windows:
-     `powershell -File scripts/fetch-or-build.ps1`), then `herdr plugin link <this checkout>`;
-   - **with Codex:** `cargo build --release` in this checkout, then `herdr plugin link <this
-     checkout>`. Not the two ways above while the last release is v0.3.0: both install its
-     binary, which cannot run Codex.
+     `powershell -File scripts/fetch-or-build.ps1`), then `herdr plugin link <this checkout>`.
 
    Kitchen's commands call `herdr`, so it must be on `PATH` for them.
    Find the plugin's folder (the checkout, or where `herdr plugin list` says it was
    installed). From here on run kitchen by its absolute path,
-   `<plugin folder>/target/release/kitchen`, and check `kitchen --version` says `0.3.0`. With
-   Codex also check that `kitchen ask --help` answers: the released v0.3.0 has no such command,
-   and a build from this checkout has the same version number. If it does not answer, the
-   released binary took its place: run `cargo build --release` again.
+   `<plugin folder>/target/release/kitchen`, and check `kitchen --version` says `0.4.0`
+   (v0.3.0 cannot run Codex).
 7. **The state dir:** `kitchen state-dir` must print `<home>/.state`. If it does not, stop: the
    environment points elsewhere (step 0).
 8. **Per tenant:** `kitchen install-skills --tenant <id>`. It writes four skills to

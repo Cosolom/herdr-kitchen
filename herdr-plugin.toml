@@ -6,7 +6,7 @@
 
 id = "herdr-kitchen"
 name = "kitchen"
-version = "0.3.0"
+version = "0.4.0"
 description = "Run many projects in parallel: a sous per workspace hires cooks per task; their questions queue on one pass."
 min_herdr_version = "0.9.4"
 platforms = ["windows", "linux", "macos"]

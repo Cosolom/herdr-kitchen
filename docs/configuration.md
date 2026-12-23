@@ -67,7 +67,7 @@ agent = "claude"                 # this tenant's sous and cooks
 - **Claude Code** has everything on the board.
 - **Codex** (`agent = "codex"`) has, on the board: the thread with its commands' output, tokens,
   context, model, the session's name, compact, restart (`/new`), resume, and adopting a thread.
-  It needs a kitchen newer than v0.3.0. What differs from Claude:
+  It needs kitchen v0.4.0 or newer. What differs from Claude:
   - its approval menus go on the pass; "No, and tell Codex what to do differently" is an option
     that also takes words. Any other question it asks with `kitchen ask`: its role tells it
     not to use Codex's own question tool, whose questions stay in its pane;

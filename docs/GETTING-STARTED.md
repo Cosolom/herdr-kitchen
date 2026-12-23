@@ -92,8 +92,8 @@ Then `kitchen install-skills` for every tenant (the skills change with kitchen),
 
 ## Known gaps
 
-- **Codex agents are new** and need a kitchen newer than v0.3.0; their cost shows only with
-  [prices](configuration.md#prices). Other agents run in a
+- **Codex agents are new** (since v0.4.0) and little tried inside Codex's sandbox; their cost
+  shows only with [prices](configuration.md#prices). Other agents run in a
   [plain mode](configuration.md#agents).
 - **Budgets need the pane's cost:** a Claude status line that reports it to Herdr
   (`templates/statusline-cost.sh`). Without it the board shows `$—` and a budget never stops a

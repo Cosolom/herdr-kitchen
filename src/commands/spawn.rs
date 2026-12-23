@@ -1408,7 +1408,9 @@ mod tests {
             .unwrap()
             .path();
         let text = std::fs::read_to_string(brief).unwrap();
-        assert!(text.contains(&crate::config::normalize(&code)), "{text}");
+        // git names the repo by its canonical path (a CI runner's temp is a short or linked one).
+        let top = crate::config::normalize(&crate::worktrees::repos::canonical(&code));
+        assert!(text.contains(&top), "{text}");
         assert!(text.contains("kitchen wt add <repo>"), "{text}");
         assert!(!text.contains("{repos}"), "{text}");
     }

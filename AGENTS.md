@@ -621,16 +621,17 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
     `kitchen status` names the unpriced agents.
   - Compact, restart (`/new`, then `1` only when its menu is on the screen), rename; the
     approval menu as a dialog on the pass, "No, …" also with words.
-  - Lab test `lab_codex_cook` written, not run (it spends the author's Codex quota). Not yet
-    run live, nor in the lab. No ledger migration beyond v21.
+  - Lab test `lab_codex_cook` passed on 2026-12-23
+    (`docs/private/acceptance/2026-12-23-codex-cook-lab.md`), with Codex's sandbox and
+    approvals off (the author's shell function `codex`). Not yet seen: the sandbox, the live
+    approval menu, restart in a git repo. No ledger migration beyond v21.
 - **Any agent, phases 4 and 5** (2026-12-23, canvas `Thread` prop `tools = output`; plan
   `docs/private/plans/2026-12-23-kitchen-any-agent-phase4.md`):
   - The Codex thread on the board, from the rollout's `item_completed` items
     (`src/agent/codex_thread.rs`, `AgentKind::thread`); a command's output (last 40 lines)
     unfolds under its line on a click (`Target::ToolOutput`). Claude's thread is unchanged.
   - `SETUP.md` asks which agent kitchen runs (Claude Code, Codex, both); a test loads its
-    Codex blocks. Codex needs a build newer than v0.3.0: `main` has the same version number,
-    so `fetch-or-build` would install the old binary (the next release ends that).
+    Codex blocks. Codex needs v0.4.0.
   - Found by that test: `[defaults] agent = "codex"` with no `agent_cmd` launched `claude`.
   - Codex's own question tool (`request_user_input_async`) leaves its question in the pane:
     the role texts forbid it. Not yet checked with a live Codex.

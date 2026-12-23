@@ -222,7 +222,7 @@ mod tests {
         std::fs::create_dir_all(&plain).unwrap();
         let t = tenant("t", &plain, &[format!("{}/*", s(&parent))]);
         let tops: Vec<String> = tenant_repos(&t).iter().map(|r| r.top.clone()).collect();
-        assert_eq!(tops, vec![crate::config::normalize(&parent.join("a"))]);
+        assert_eq!(tops, vec![normalize(&canonical(&parent.join("a")))]);
     }
 
     #[test]
@@ -242,8 +242,8 @@ mod tests {
         assert_eq!(
             tops,
             vec![
-                crate::config::normalize(&root),
-                crate::config::normalize(&code)
+                normalize(&canonical(&root)),
+                normalize(&canonical(&code))
             ]
         );
     }
