@@ -1361,6 +1361,72 @@ fn pass_detail_screen_only_for_selected_qid() {
     );
 }
 
+/// An answer on its way (canvas `Pass` prop `sent`): its frame replaces the options, the
+/// answer line and the buttons; nothing is left to click but the queue's cards.
+#[test]
+fn a_sent_answer_replaces_the_options() {
+    use crate::commands::answer::Reply;
+    let m = pass_model(vec![question(1, 7, QKind::Dialog)]);
+    let mut a = pass_app(&m);
+    a.mark_sent(
+        &crate::tui::app::Act::Answer {
+            qid: 1,
+            reply: Reply::Option(2),
+        },
+        &m,
+    );
+    let mut hits = crate::tui::app::Hits::default();
+    let mut t = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    t.draw(|f| hits = super::draw(f, &a, &m)).unwrap();
+    let b = t.backend().buffer().clone();
+    let s = text(&b);
+    assert!(s.contains("◌ sending to cook cook7…"), "{s}");
+    assert!(s.contains("2 Rate limit"), "{s}");
+    assert!(s.contains("They hammer /user/login."), "{s}");
+    assert!(!s.contains("1  Yes, block"), "{s}");
+    assert!(!s.contains("type your own answer"), "{s}");
+    assert!(!s.contains("Snooze 30m"), "{s}");
+    for y in 0..40 {
+        for x in 0..140 {
+            assert!(
+                !matches!(
+                    hits.at(x, y),
+                    Some(Target::PassOption { .. } | Target::PassKey(_))
+                ),
+                "{x},{y}: {:?}",
+                hits.at(x, y)
+            );
+        }
+    }
+    let (x, y) = spot(&b, "1 ◌", "◌");
+    assert_eq!(b[(x, y)].fg, theme::SOUS, "the queue card's dot");
+}
+
+/// The same beside the thread: no option to click while the answer is on its way.
+#[test]
+fn a_sent_answer_replaces_the_options_beside_the_thread() {
+    use crate::commands::answer::Reply;
+    let m = pass_model(vec![question(1, 7, QKind::Dialog)]);
+    let mut a = App::new(Toggles::default());
+    a.sel_brigade = Some(NodeKey::Agent(7));
+    a.sync(&m);
+    let before = text(&render(&a, &m, 160, 44));
+    assert!(
+        before.contains("click or a: answer on the pass"),
+        "{before}"
+    );
+    a.mark_sent(
+        &crate::tui::app::Act::Answer {
+            qid: 1,
+            reply: Reply::Option(2),
+        },
+        &m,
+    );
+    let s = text(&render(&a, &m, 160, 44));
+    assert!(s.contains("◌ sending…"), "{s}");
+    assert!(!s.contains("click or a: answer on the pass"), "{s}");
+}
+
 #[test]
 fn raw_item_shows_screen_and_limited_keys() {
     let m = pass_model(vec![question(1, 7, QKind::Raw)]);

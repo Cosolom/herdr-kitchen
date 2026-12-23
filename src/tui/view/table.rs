@@ -822,13 +822,13 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     }
     f.render_widget(Paragraph::new(lines), main);
     if let Some(side) = side {
-        draw_side_pass(f, side, m, hits);
+        draw_side_pass(f, side, app, m, hits);
     }
 }
 
 /// The pass beside the table, as cards (canvas `Main`): the first, most urgent item framed in
 /// red. A click opens it on the pass tab.
-fn draw_side_pass(f: &mut Frame, area: Rect, m: &Model, hits: &mut Hits) {
+fn draw_side_pass(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let block = Block::default()
         .borders(Borders::LEFT)
         .border_style(fg(BORDER))
@@ -887,10 +887,7 @@ fn draw_side_pass(f: &mut Frame, area: Rect, m: &Model, hits: &mut Hits) {
         let chip_w: usize = chip.iter().map(|s| s.content.width()).sum();
         let who_w = (body.width as usize)
             .saturating_sub(2 + chip_w + r.tenant.width() + 3 + head.width() + 1);
-        let mut first = vec![Span::styled(
-            "● ",
-            fg(if r.undelivered { theme::AMBER } else { RED }),
-        )];
+        let mut first = vec![super::pass::dot(r, app)];
         first.extend(chip);
         first.extend([
             Span::styled(r.tenant.clone(), fg(SOUS)),

@@ -32,13 +32,49 @@ fn find<'a>(n: &'a Node, key: &NodeKey) -> Option<&'a Node> {
     n.children.iter().find_map(|c| find(c, key))
 }
 
+/// A queue card's dot: red, amber for a decision not delivered, a cream `◌` for one on its way.
+pub fn dot(r: &PassRow, app: &App) -> Span<'static> {
+    if app.sent(r.qid).is_some() {
+        Span::styled("◌ ", fg(SOUS))
+    } else {
+        Span::styled("● ", fg(if r.undelivered { AMBER } else { RED }))
+    }
+}
+
+/// A decision on its way (canvas `Pass` prop `sent`), in place of the options, the answer line
+/// and the buttons: nothing is left to click twice.
+fn sent_frame(out: &mut Rows, sent: &crate::tui::app::Sent, asker: Option<&Node>, w: usize) {
+    let head = match asker.filter(|_| sent.to_agent) {
+        Some(a) => format!("◌ sending to {} {}…", theme::role_tag(a.role), a.name),
+        None => "◌ sending…".to_string(),
+    };
+    let inner = w.saturating_sub(4);
+    let mut rows = vec![vec![Span::styled(
+        fit(&head, head.width().min(inner)),
+        fg(SOUS).add_modifier(Modifier::BOLD),
+    )]];
+    let mut what = text_rows(&sent.what, inner);
+    if what.len() > 3 {
+        what.truncate(3);
+        what[2] = "…".into();
+    }
+    rows.extend(what.into_iter().map(|l| vec![Span::styled(l, fg(TEXT))]));
+    let hint = if sent.to_agent {
+        "waiting for the agent to take it · n next on the pass"
+    } else {
+        "n next on the pass"
+    };
+    rows.push(vec![Span::styled(
+        fit(hint, hint.width().min(inner)),
+        fg(DIM),
+    )]);
+    framed(out, "", rows, SOUS, PANEL_BG, w, None);
+}
+
 /// A card's first line: number, dot, chip, who asks, the task, and on the right the age and a
 /// check question's run.
-fn card_head(r: &PassRow, n: usize, w: usize, m: &Model) -> Line<'static> {
-    let mut a = vec![
-        Span::styled(format!("{n} "), fg(DIM)),
-        Span::styled("● ", fg(if r.undelivered { AMBER } else { RED })),
-    ];
+fn card_head(r: &PassRow, n: usize, w: usize, app: &App, m: &Model) -> Line<'static> {
+    let mut a = vec![Span::styled(format!("{n} "), fg(DIM)), dot(r, app)];
     a.extend(theme::chip(m.badges.get(&r.tenant)));
     a.extend([
         Span::styled(r.tenant.clone(), fg(SOUS)),
@@ -176,10 +212,16 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
             block = block
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(fg(if selected { RED } else { BORDER }));
+                .border_style(fg(if app.sent(r.qid).is_some() {
+                    SOUS
+                } else if selected {
+                    RED
+                } else {
+                    BORDER
+                }));
         }
         let body = block.inner(card);
-        let mut lines = vec![card_head(r, i + 1, body.width as usize, m)];
+        let mut lines = vec![card_head(r, i + 1, body.width as usize, app, m)];
         lines.extend(
             text.into_iter()
                 .take(if framed { 2 } else { 1 })
@@ -683,7 +725,10 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
             w,
             None,
         );
-        out.push(plain(Line::styled("⏎ resend the decision", fg(DIM))));
+        match app.sent(r.qid) {
+            Some(s) => sent_frame(&mut out, s, asker, w),
+            None => out.push(plain(Line::styled("⏎ resend the decision", fg(DIM)))),
+        }
         return Detail {
             rows: out,
             buttons,
@@ -716,7 +761,9 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
     }
     // An `ask` whose answer came back undelivered (canvas `Pass` prop `ask`): why, the answer
     // kept, and kitchen's options instead of the agent's (answered already).
-    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed {
+    let sent = app.sent(r.qid);
+    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed && sent.is_none()
+    {
         let (glyph, color, head, tail) = match q.raw.as_deref() {
             Some(crate::bus::ASK_UNKNOWN) => (
                 "◌",
@@ -805,6 +852,14 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
                 None,
             );
         }
+    }
+    if let Some(s) = sent {
+        sent_frame(&mut out, s, asker, w);
+        return Detail {
+            rows: out,
+            buttons,
+            text_rows: text_n,
+        };
     }
     let screen_line = |l: &str| plain(Line::styled(fit(&format!("│ {l}"), w), fg(DIM)));
     match q.shown_as() {

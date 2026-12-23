@@ -527,6 +527,8 @@ pub enum Done {
     Err(String),
     /// An act that failed: a sent text goes back to its draft.
     Failed(Act, String),
+    /// The act that decided this pass question is over, well or not (`App::settle_sent`).
+    Settled(i64, chrono::DateTime<chrono::Utc>),
     Screen(i64, String),
     Thread(ThreadView),
     /// The clipboard's image saved for a box (`Act::SaveImage`).
@@ -682,12 +684,22 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
                 }
                 continue;
             }
+            let decided = match &req {
+                Req::Act(a) => a.decides(),
+                _ => None,
+            };
+            let settle = || {
+                if let Some(qid) = decided {
+                    let _ = tx.send(Done::Settled(qid, chrono::Utc::now()));
+                }
+            };
             let Some(api) = Env::api() else {
                 let gone = "herdr is not reachable".to_string();
                 let _ = tx.send(match req {
                     Req::Act(a) => Done::Failed(a, gone),
                     _ => Done::Err(gone),
                 });
+                settle();
                 continue;
             };
             let ctx = env.ctx(&api, &ledger);
@@ -699,6 +711,8 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
                 },
                 Req::Thread(_) => continue,
             };
+            // Before the refresh it asks for, whose model then knows the outcome.
+            settle();
             let _ = poke.send(Poke::Refresh);
             if tx.send(msg).is_err() {
                 return;
@@ -853,26 +867,22 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                 if a == Act::Quit {
                     return Ok(());
                 }
+                if !app.mark_sent(&a, &model) {
+                    let kept = if app.keep_unsent(&a) {
+                        " (the text is kept as a draft)"
+                    } else {
+                        ""
+                    };
+                    app.status = format!("an answer to this question is on its way{kept}");
+                    continue;
+                }
                 app.status = "sending…".into();
                 let _ = req_tx.send(Req::Act(a));
             }
             save_changed(&state, &mut saved, &app.toggles);
             app.drafts_snapshot()
                 .save_changed(&state, &mut saved_drafts);
-            while let Ok(m) = model_rx.try_recv() {
-                model = m;
-                app.sync(&model);
-                dirty = true;
-            }
-            // Herdr's sidebar shows the terminal title after the agent name `kitchen`.
-            let title = model.rollup.text();
-            if title_for.as_ref() != Some(&title) {
-                let _ = ratatui::crossterm::execute!(
-                    std::io::stdout(),
-                    ratatui::crossterm::terminal::SetTitle(&title)
-                );
-                title_for = Some(title);
-            }
+            // The worker's answers first: a decision settled is known to the model loaded after it.
             while let Ok(d) = done_rx.try_recv() {
                 dirty = true;
                 match d {
@@ -886,6 +896,7 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                         };
                         app.status = format!("error: {e}{kept}");
                     }
+                    Done::Settled(qid, at) => app.settle_sent(qid, at),
                     Done::Screen(q, s) => app.screen = Some((q, s)),
                     Done::Thread(t) => app.thread = Some(t),
                     Done::ImageSaved { key, path } => {
@@ -893,6 +904,21 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                         app.status = format!("image saved: {path}");
                     }
                 }
+            }
+            while let Ok(m) = model_rx.try_recv() {
+                model = m;
+                app.hold_sent(&mut model);
+                app.sync(&model);
+                dirty = true;
+            }
+            // Herdr's sidebar shows the terminal title after the agent name `kitchen`.
+            let title = model.rollup.text();
+            if title_for.as_ref() != Some(&title) {
+                let _ = ratatui::crossterm::execute!(
+                    std::io::stdout(),
+                    ratatui::crossterm::terminal::SetTitle(&title)
+                );
+                title_for = Some(title);
             }
             // The thread: read the selected agent's on a change, then once per refresh.
             let agent = thread_agent(&app, &model);

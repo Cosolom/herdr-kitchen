@@ -26,7 +26,9 @@ to the agent's question,
 switch autonomy, `A` on any row of a tenant (a cook too) assigns a task to its sous, `l` levels, `/` filter, `q` quit.
 On the pass: `1-9` pick an option, `i` type an answer, `o` open in Herdr, `s` let the sous decide,
 `z` snooze 30 min, `n` next; on a plan `1-9` toggle an item, space toggles all, `⏎` approves the
-checked ones, `e` returns it with a comment, `x` rejects it. On the inspector: `↑↓` job or
+checked ones, `e` returns it with a comment, `x` rejects it. While your answer is on its way,
+`◌ sending…` with the answer stands in place of the options; if it did not arrive, they come
+back and the status line says why. On the inspector: `↑↓` job or
 check, `←→` tenant, `r` run now, `p` pause / resume the job or the check, `P` the tenant, `a` ack
 (stop paging), `⏎` open the run directory in Herdr. Its buttons do the same by mouse:
 - `[‖ pause all]` (no key) stops every tenant and the chef;

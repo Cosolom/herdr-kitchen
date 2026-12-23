@@ -1122,7 +1122,14 @@ fn waiting(f: &mut Frame, area: Rect, qid: i64, app: &App, m: &Model, hits: &mut
     rows.push((Line::raw(""), None));
     // Answered, the answer back undelivered: kitchen's options, as on the pass (their digits
     // are the pass's: 1 resend, 2 the sous, 3 drop).
-    if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed {
+    if let Some(s) = app.sent(qid) {
+        // Decided, on its way: no option to click twice (canvas `Pass` prop `sent`).
+        let head = fg(SOUS).add_modifier(Modifier::BOLD);
+        rows.push((Line::styled(" ◌ sending…", head), None));
+        for piece in s.what.lines().flat_map(|l| wrap(l, w)).take(3) {
+            rows.push((Line::styled(format!(" {piece}"), fg(TEXT)), None));
+        }
+    } else if q.kind == QKind::Ask && q.status == crate::ledger::QStatus::DeliveryFailed {
         let kept = format!("your answer: {}", q.answer.as_deref().unwrap_or("—"));
         for piece in wrap(&kept, w) {
             rows.push((Line::styled(format!(" {piece}"), fg(DIM)), None));

@@ -639,6 +639,146 @@ impl Hits {
     }
 }
 
+/// A decision on a pass question on its way (canvas `Pass` prop `sent`): from the click until
+/// a model loaded after its outcome. The ledger closes an answered question at once, so the
+/// row is kept here and put back into every model until then.
+#[derive(Debug, Clone)]
+pub struct Sent {
+    row: super::model::PassRow,
+    question: crate::ledger::Question,
+    /// Its place in the queue.
+    at: usize,
+    /// It is typed into the asking agent's pane, which has to take it.
+    pub to_agent: bool,
+    /// What was sent, as the board shows it.
+    pub what: String,
+    /// When the act was over, well or not.
+    settled: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl Act {
+    /// The pass question this act decides; one at a time goes for each.
+    pub fn decides(&self) -> Option<i64> {
+        match self {
+            Act::Answer { qid, .. }
+            | Act::Delegate(qid)
+            | Act::ResendAsk(qid)
+            | Act::DropAsk(qid)
+            | Act::Snooze(qid)
+            | Act::PlanApprove { qid, .. }
+            | Act::PlanReturn { qid, .. }
+            | Act::PlanReject { qid }
+            | Act::PlanDeliver(qid) => Some(*qid),
+            _ => None,
+        }
+    }
+
+    /// A decision in the words of the pass: the option's key and label, the typed text.
+    fn said(&self, q: &crate::ledger::Question) -> String {
+        let option = |n: &u8| {
+            let label = usize::from(*n)
+                .checked_sub(1)
+                .and_then(|i| q.options.get(i))
+                .map_or("", |o| o.split_once(" — ").map_or(o.as_str(), |(l, _)| l));
+            format!("{n} {label}")
+        };
+        match self {
+            Act::Answer { reply, .. } => match reply {
+                Reply::Option(n) => option(n),
+                Reply::Text(t) => t.clone(),
+                Reply::Many { options, text } => options
+                    .iter()
+                    .map(option)
+                    .chain(text.clone())
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            },
+            Act::Delegate(_) => "let the sous decide".into(),
+            Act::ResendAsk(_) => "resend the answer to the agent".into(),
+            Act::DropAsk(_) => "drop the answer".into(),
+            Act::Snooze(_) => "snooze 30m".into(),
+            Act::PlanApprove { items, .. } => format!("approve {} checked", items.len()),
+            Act::PlanReturn { comment, .. } => format!("return: {comment}"),
+            Act::PlanReject { .. } => "reject the plan".into(),
+            Act::PlanDeliver(_) => "resend the decision to the sous".into(),
+            _ => String::new(),
+        }
+    }
+}
+
+impl App {
+    /// About to send `act`. False when a decision on the same question is still on its way:
+    /// this one must not go (a second click).
+    pub fn mark_sent(&mut self, act: &Act, m: &Model) -> bool {
+        let Some(qid) = act.decides() else {
+            return true;
+        };
+        if self.sent.contains_key(&qid) {
+            return false;
+        }
+        let at = m.pass.iter().position(|r| r.qid == qid);
+        if let (Some(at), Some(q)) = (at, m.questions.get(&qid)) {
+            let sent = Sent {
+                row: m.pass[at].clone(),
+                question: q.clone(),
+                at,
+                to_agent: matches!(act, Act::Answer { .. })
+                    && matches!(q.kind, QKind::Dialog | QKind::Multi),
+                what: act.said(q),
+                settled: None,
+            };
+            self.sent.insert(qid, sent);
+        }
+        true
+    }
+
+    /// The decision on `qid` on its way, if any.
+    pub fn sent(&self, qid: i64) -> Option<&Sent> {
+        self.sent.get(&qid)
+    }
+
+    /// The act that decided `qid` is over: the first model loaded after `at` tells the outcome.
+    pub fn settle_sent(&mut self, qid: i64, at: chrono::DateTime<chrono::Utc>) {
+        if let Some(s) = self.sent.get_mut(&qid) {
+            s.settled = Some(at);
+        }
+    }
+
+    /// Before a new model is shown: let go of the decisions whose outcome it knows, put the
+    /// rows of the others back. A question gone while selected hands the selection to its
+    /// agent's next one (a multi-question dialog's next tab).
+    pub fn hold_sent(&mut self, m: &mut Model) {
+        let mut over: Vec<(i64, i64)> = vec![];
+        self.sent.retain(|qid, s| {
+            let known = s.settled.is_some_and(|t| m.now >= t);
+            if known {
+                over.push((*qid, s.row.agent_id));
+            }
+            !known
+        });
+        for (qid, agent) in over {
+            if self.sel_pass == Some(qid)
+                && !m.pass.iter().any(|r| r.qid == qid)
+                && let Some(next) = m.pass.iter().find(|r| r.agent_id == agent)
+            {
+                self.sel_pass = Some(next.qid);
+            }
+        }
+        let mut held: Vec<&Sent> = self
+            .sent
+            .values()
+            .filter(|s| !m.pass.iter().any(|r| r.qid == s.row.qid))
+            .collect();
+        held.sort_by_key(|s| s.at);
+        for s in held {
+            m.pass.insert(s.at.min(m.pass.len()), s.row.clone());
+            m.questions
+                .entry(s.row.qid)
+                .or_insert_with(|| s.question.clone());
+        }
+    }
+}
+
 /// Two clicks on the same target within this time are a double click.
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 
@@ -701,6 +841,8 @@ pub struct App {
     /// Options checked on the board, by multi qid (nothing starts checked; the pane is
     /// touched only when they are sent).
     pub multi_on: HashMap<i64, BTreeSet<u8>>,
+    /// Decisions on their way, by question.
+    sent: HashMap<i64, Sent>,
     pub input: Input,
     /// Text of boxes closed with Esc, by addressee; the open box holds its own.
     drafts: HashMap<DraftKey, Editor>,
@@ -2840,6 +2982,10 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     }
     let qid = app.sel_pass?;
     let row = m.pass.iter().find(|r| r.qid == qid)?;
+    // Decided, on its way: nothing more to do with it.
+    if app.sent(qid).is_some() {
+        return None;
+    }
     if row.undelivered {
         return (k.code == KeyCode::Enter).then_some(Act::PlanDeliver(qid));
     }
@@ -3578,6 +3724,96 @@ mod tests {
             app.input,
             Input::Confirm(Pending::Restart { agent: 5, .. })
         ));
+    }
+
+    fn on_pass_tab(m: &Model) -> App {
+        let mut app = App {
+            toggles: Toggles {
+                tab: Tab::Pass,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.sync(m);
+        app
+    }
+
+    /// A model refresh as the board's loop takes it.
+    fn refresh(app: &mut App, mut m: Model) -> Model {
+        app.hold_sent(&mut m);
+        app.sync(&m);
+        m
+    }
+
+    /// An answer on its way: the same question takes no second one, the next question does.
+    #[test]
+    fn a_sent_question_takes_no_second_answer() {
+        let m = model(vec![
+            q(1, 7, QKind::Dialog, Some(3)),
+            q(2, 8, QKind::Dialog, None),
+        ]);
+        let mut app = on_pass_tab(&m);
+        let act = on_key(&mut app, &m, ch('2')).unwrap();
+        assert!(app.mark_sent(&act, &m));
+        assert_eq!(app.sent(1).unwrap().what, "2 y");
+        assert!(app.sent(1).unwrap().to_agent);
+        for k in ['1', '2', 's', 'z', 'i'] {
+            assert_eq!(on_key(&mut app, &m, ch(k)), None, "{k}");
+        }
+        assert_eq!(app.input, Input::None, "no box opens either");
+        assert!(!app.mark_sent(&act, &m), "a click behind it is dropped");
+        on_key(&mut app, &m, ch('n'));
+        let next = on_key(&mut app, &m, ch('1')).unwrap();
+        assert!(app.mark_sent(&next, &m));
+        // Acts on no question are never held.
+        assert!(app.mark_sent(&Act::Focus(7), &m));
+        assert!(app.mark_sent(&Act::Focus(7), &m));
+    }
+
+    /// The ledger closes an answered question at once; its card stays until the act is over
+    /// and a model loaded after that says what became of it.
+    #[test]
+    fn a_sent_question_stays_until_its_answer_settled() {
+        let both = || vec![q(1, 7, QKind::Dialog, None), q(2, 8, QKind::Dialog, None)];
+        let ids = |m: &Model| m.pass.iter().map(|r| r.qid).collect::<Vec<_>>();
+        let m = model(both());
+        let mut app = on_pass_tab(&m);
+        let act = on_key(&mut app, &m, ch('1')).unwrap();
+        app.mark_sent(&act, &m);
+
+        let claimed = refresh(&mut app, model(vec![q(2, 8, QKind::Dialog, None)]));
+        assert_eq!(ids(&claimed), [1, 2], "held in its place");
+        assert!(claimed.questions.contains_key(&1));
+        assert_eq!(app.sel_pass, Some(1));
+
+        // A model loaded before the act ended is not its outcome yet.
+        app.settle_sent(1, m.now + chrono::Duration::seconds(1));
+        let old = refresh(&mut app, model(vec![q(2, 8, QKind::Dialog, None)]));
+        assert_eq!(ids(&old), [1, 2]);
+
+        // Its next tab's question (#3) is picked, wherever it is in the queue.
+        let mut after = model(vec![
+            q(2, 8, QKind::Dialog, None),
+            q(3, 7, QKind::Dialog, None),
+        ]);
+        after.now = m.now + chrono::Duration::seconds(2);
+        let after = refresh(&mut app, after);
+        assert_eq!(ids(&after), [2, 3]);
+        assert_eq!(app.sel_pass, Some(3));
+        assert!(app.sent(1).is_none());
+    }
+
+    /// Not delivered: the question is back on the pass and takes an answer again.
+    #[test]
+    fn a_failed_answer_brings_the_options_back() {
+        let m = model(vec![q(1, 7, QKind::Dialog, None)]);
+        let mut app = on_pass_tab(&m);
+        let act = on_key(&mut app, &m, ch('1')).unwrap();
+        app.mark_sent(&act, &m);
+        app.settle_sent(1, m.now);
+        let m = refresh(&mut app, model(vec![q(1, 7, QKind::Dialog, None)]));
+        assert_eq!(m.pass.len(), 1);
+        assert_eq!(on_key(&mut app, &m, ch('1')), Some(act));
     }
 
     #[test]
