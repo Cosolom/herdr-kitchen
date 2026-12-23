@@ -1487,6 +1487,32 @@ fn a_multi_question_draws_checkboxes() {
     assert!(t.contains("i  add a text"), "{t}");
 }
 
+/// Canvas `Pass`: a multi question's send button is filled cream once something is checked,
+/// also under the mouse; with nothing to send it is a plain button.
+#[test]
+fn the_send_button_is_filled_once_something_is_checked() {
+    let mut i = inputs();
+    let mut q = question(4, 5, QKind::Multi);
+    q.options = vec!["alpha".into(), "beta".into()];
+    i.human = vec![q];
+    let m = build_model(&i, true, None);
+    let mut a = pass_app(&m);
+    let colors = |b: &Buffer, label: &str| {
+        let c = &b[spot(b, label, label)];
+        (c.fg, c.bg)
+    };
+    let b = render(&a, &m, 140, 40);
+    assert_ne!(colors(&b, "Send 0 checked").1, theme::SOUS);
+    a.multi_on.insert(4, [2].into());
+    let b = render(&a, &m, 140, 40);
+    let filled = (theme::BG, theme::SOUS);
+    assert_eq!(colors(&b, "Send 1 checked"), filled);
+    assert_ne!(colors(&b, "Snooze 30m").1, theme::SOUS);
+    a.hover = Some(spot(&b, "Send 1 checked", "Send"));
+    let b = render(&a, &m, 140, 40);
+    assert_eq!(colors(&b, "Send 1 checked"), filled, "under the mouse");
+}
+
 #[test]
 fn delegated_dimmed_below_and_snoozed_counter() {
     let mut i = inputs();

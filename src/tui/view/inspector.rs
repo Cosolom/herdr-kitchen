@@ -128,9 +128,21 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
 pub(super) struct Btn {
     inner: Vec<Span<'static>>,
     held: bool,
+    filled: bool,
 }
 
 impl Btn {
+    /// Fill it cream, frame and all: the main action (canvas `Pass`, `Send to cook`).
+    pub(super) fn fill(&mut self) {
+        self.filled = true;
+        for s in &mut self.inner {
+            s.style = St::default()
+                .fg(theme::BG)
+                .bg(SOUS)
+                .add_modifier(Modifier::BOLD);
+        }
+    }
+
     /// Its width with the frame.
     fn width(&self) -> usize {
         width(&self.inner) + 2
@@ -154,7 +166,11 @@ pub(super) fn button(label: &str, key: &str, held: bool) -> Btn {
         inner.push(Span::styled(format!(" {key}"), st.fg(DIM)));
     }
     inner.push(Span::styled(" ", st));
-    Btn { inner, held }
+    Btn {
+        inner,
+        held,
+        filled: false,
+    }
 }
 
 /// The three rows (top frame, labels, bottom frame) of `buttons` placed one space apart from
@@ -175,7 +191,11 @@ fn button_rows(
             x += 1;
         }
         let w = b.width();
-        let line = fg(if b.held { HOLD_BORDER } else { BORDER });
+        let line = if b.filled {
+            fg(SOUS).bg(SOUS)
+        } else {
+            fg(if b.held { HOLD_BORDER } else { BORDER })
+        };
         hits.add(
             Rect {
                 x,

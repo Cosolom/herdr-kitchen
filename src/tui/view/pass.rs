@@ -982,6 +982,13 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
                 press("Let sous decide", 's');
             }
             press("Snooze 30m", 'z');
+            // The send button comes first; it stands out once there is something to send.
+            if answerable
+                && !on.is_empty()
+                && let Some((send, _)) = buttons.first_mut()
+            {
+                send.fill();
+            }
         }
         QKind::Plan => {
             let unchecked = app.plan_unchecked.get(&r.qid);
