@@ -37,7 +37,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
         <div style="border: 1px solid {{q.border}}; background: {{q.bg}}; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
           <div style="display: flex; gap: 8px; align-items: center; font-size: 12px">
             <span style="color: #9195ad">{{q.n}}</span>
-            <span style="color: #f07272">●</span>
+            <span style="color: {{q.dotColor}}">{{q.dot}}</span>
             <span style="{{q.badgeStyle}}">{{q.badge}}</span>
             <span style="color: #ead9a2">{{q.tenant}}</span>
             <span style="color: #9195ad">›</span>
@@ -84,6 +84,19 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
         <div style="background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; padding: 12px 14px; font-size: 13px; line-height: 1.6; color: #b9b6a8; white-space: pre-line">{{P.term}}</div>
       </div>
 
+      <!-- An answer on its way (2026-12-23, prop sent): from the click until the agent took it
+           the options, the answer line and the buttons give way to this frame, so nothing is
+           left to click twice. It goes with the question, or the options come back with the
+           error in the status line. -->
+      <sc-if value="{{P.sending}}" hint-placeholder-val="{{false}}">
+        <div style="border: 1px solid #ead9a2; border-radius: 6px; padding: 18px 20px; background: #24263a; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5">
+          <span style="color: #ead9a2; font-weight: 700">◌ sending to {{P.sendTo}}…</span>
+          <span>{{P.sentAnswer}}</span>
+          <span style="color: #9195ad; font-size: 12px">waiting for the agent to take it · <span style="color: #ead9a2">n</span> next on the pass</span>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{P.asking}}" hint-placeholder-val="{{true}}">
       <div style="display: flex; flex-direction: column; gap: 8px">
         <sc-for list="{{opts}}" as="o" hint-placeholder-count="3">
           <button type="button" style="display: flex; gap: 12px; align-items: center; text-align: left; min-height: 44px; padding: 0 16px; background: {{o.bg}}; border: 1px solid {{o.border}}; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 14px; cursor: pointer">
@@ -114,6 +127,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
         <button type="button" style="height: 44px; padding: 0 18px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">Let sous decide</button>
         <button type="button" style="height: 44px; padding: 0 18px; background: transparent; color: #9195ad; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">Snooze 30m</button>
       </div>
+      </sc-if>
     </div>
   </div>
 
@@ -129,7 +143,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"hover":{"editor":"enum","options":["option 2","card 2","none"],"default":"option 2"},"run":{"editor":"enum","options":["none","requested","running","fail"],"default":"none"},"multi":{"editor":"enum","options":["none","checked","checked + text"],"default":"none"},"image":{"editor":"enum","options":["none","pasted"],"default":"none"},"ask":{"editor":"enum","options":["none","open","moved","unknown"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"hover":{"editor":"enum","options":["option 2","card 2","none"],"default":"option 2"},"run":{"editor":"enum","options":["none","requested","running","fail"],"default":"none"},"multi":{"editor":"enum","options":["none","checked","checked + text"],"default":"none"},"image":{"editor":"enum","options":["none","pasted"],"default":"none"},"ask":{"editor":"enum","options":["none","open","moved","unknown"],"default":"none"},"sent":{"editor":"enum","options":["none","sending"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const B = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'] };
@@ -276,6 +290,21 @@ class Component extends DCLogic {
     } else {
       Object.assign(P, { hasImage: false, imagePath: '' });
     }
+    // An answer on its way: its queue card reads a cream ◌ in place of the red ●, the detail
+    // shows what was sent instead of the options. The next card can be answered meanwhile.
+    const sending = this.props.sent === 'sending';
+    queue.forEach((q, i) => {
+      const on = sending && i === 0;
+      Object.assign(q, { dot: on ? '◌' : '●', dotColor: on ? '#ead9a2' : '#f07272' });
+      if (on) q.border = '#ead9a2';
+    });
+    const picked = MULTI !== 'none' ? outOpts.filter((o) => o.box === '[x]') : outOpts.slice(0, 1);
+    Object.assign(P, {
+      sending, asking: !sending,
+      sendTo: check ? 'sous' : 'cook ' + queue[0].who,
+      sentAnswer: picked.map((o) => o.key + '  ' + o.label).join(' · ')
+    });
+    if (sending) keys = [];
     return { queue, opts: outOpts, P, keys };
   }
 }
