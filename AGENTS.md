@@ -607,7 +607,20 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
     tenant id may not contain `\`, `:` nor start with `.`. `lab_ask_round_trip` now checks
     the pane; not run since.
   - Not yet seen live (reload migrates the live ledger to v21: author's call; tenants need
-    `install-skills`). Next: Codex adapter (phase 3).
+    `install-skills`).
+- **Any agent, phase 3: Codex** (2026-12-23; plan
+  `docs/private/plans/2026-12-22-kitchen-any-agent-phase3.md`): the `codex` adapter
+  (`src/agent/codex.rs`, `codex_usage.rs`, `codex_dialog.rs`).
+  - Sessions by id under `$CODEX_HOME/sessions` (adopt and resume too); launch with `-m`,
+    effort and `--add-dir <home>` (no approval or sandbox mode: the user's).
+  - Tokens, context, window, model and the session's name on the board; cost estimated from
+    `[prices."<model>"]` in `kitchen.toml`, unknown (`—`, in no budget) without a price;
+    `kitchen status` names the unpriced agents.
+  - Compact, restart (`/new`, then `1` only when its menu is on the screen), rename; the
+    approval menu as a dialog on the pass, "No, …" also with words.
+  - Lab test `lab_codex_cook` written, not run (it spends the author's Codex quota). Not yet
+    run live, nor in the lab. No ledger migration beyond v21. Next: the Codex thread on the
+    board (phase 4), `SETUP.md` for Codex (phase 5).
 - **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
   `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
   `docs/private/specs/2026-11-26-kitchen-reload-design.md`, plan
