@@ -108,8 +108,8 @@ impl std::str::FromStr for Autonomy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Defaults {
-    /// Command that launches a sous or cook agent in a pane.
-    pub agent_cmd: Vec<String>,
+    /// Command that launches a sous or cook agent in a pane; unset: the agent's own default.
+    pub agent_cmd: Option<Vec<String>>,
     /// Command that launches a cook; falls back to `agent_cmd`. Use it for a lean cook profile.
     pub cook_cmd: Option<Vec<String>>,
     /// Peak context (thousands of tokens) at which a cook must write a retro.
@@ -158,7 +158,7 @@ pub struct Resolved {
 impl Default for Defaults {
     fn default() -> Self {
         Self {
-            agent_cmd: vec!["claude".into()],
+            agent_cmd: None,
             cook_cmd: None,
             retro_ctx_threshold_k: 200,
             autonomy: Autonomy::Command,
@@ -299,13 +299,6 @@ impl Tenant {
         }
         Ok(())
     }
-    /// The command that launches this tenant's cooks.
-    pub fn cook_cmd<'a>(&'a self, d: &'a Defaults) -> &'a [String] {
-        self.cook_cmd
-            .as_deref()
-            .or(d.cook_cmd.as_deref())
-            .unwrap_or(&d.agent_cmd)
-    }
 
     pub fn autonomy(&self, d: &Defaults) -> Autonomy {
         self.autonomy.unwrap_or(d.autonomy)
@@ -440,7 +433,7 @@ impl Config {
         if cook {
             cmds.extend(d.cook_cmd.as_deref().map(|c| (last, c)));
         }
-        cmds.push((last, &d.agent_cmd));
+        cmds.extend(d.agent_cmd.as_deref().map(|c| (last, c)));
         // The agent a level's settings belong to.
         let owner = |i: usize| levels[i..].iter().find_map(|l| l.agent).unwrap_or("claude");
         let kind = owner(0).to_string();
@@ -710,7 +703,7 @@ root = "C:/tmp/example"
         assert_eq!(t.autonomy(&cfg.defaults), Autonomy::Command);
         assert_eq!(t.retro_threshold_k(&cfg.defaults), 200);
         assert_eq!(t.max_cooks, 3);
-        assert_eq!(cfg.defaults.agent_cmd, vec!["claude".to_string()]);
+        assert_eq!(cfg.defaults.agent_cmd, None);
         assert_eq!(cfg.defaults.card_style, 'c');
         assert_eq!(cfg.home, dir.path());
     }
@@ -732,6 +725,47 @@ root = "C:/tmp/example"
             "[[tenant]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"/tmp/a\"\n\n[[job]]\nid = \"weekly\"\nschedule = \"mon 10:00\"\nprompt = \"look around\"\n",
         );
         assert_eq!(cfg.tenants.len(), 1);
+    }
+
+    /// The blocks SETUP.md gives for Codex: each loads and starts the agents it says.
+    #[test]
+    fn the_setup_guides_agent_blocks_start_the_agents_they_name() {
+        use crate::ledger::Role;
+        let root = env!("CARGO_MANIFEST_DIR");
+        let guide = std::fs::read_to_string(format!("{root}/SETUP.md"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        for (mark, sous, cook) in [
+            ("codex", "codex", "codex"),
+            ("claude + codex cooks", "claude", "codex"),
+            ("codex + claude cooks", "codex", "claude"),
+        ] {
+            let block = guide
+                .split_once(&format!("<!-- setup: {mark} -->\n```toml\n"))
+                .and_then(|(_, rest)| rest.split_once("```"))
+                .unwrap_or_else(|| panic!("no block {mark}"))
+                .0;
+            let dir = tempfile::tempdir().unwrap();
+            write(
+                dir.path(),
+                &format!(
+                    "{block}\n[[tenant]]\nid = \"t\"\nworkspace = \"t\"\nroot = \"C:/tmp/t\"\n"
+                ),
+            );
+            let cfg = load(dir.path()).unwrap();
+            let t = cfg.tenant("t").unwrap();
+            for (role, tenant, kind, model) in [
+                (Role::Chef, None, sous, "<chef-model>"),
+                (Role::Sous, Some(t), sous, "<chef-model>"),
+                (Role::Cook, Some(t), cook, "<cook-model>"),
+            ] {
+                let r = cfg.resolve(role, tenant).unwrap();
+                assert_eq!(r.kind, kind, "{mark}, {role:?}");
+                assert_eq!(r.cmd[0], kind, "{mark}, {role:?}");
+                let named = r.model.as_deref() == Some(model) || r.cmd.iter().any(|a| a == model);
+                assert!(named, "{mark}, {role:?}: {r:?}");
+            }
+        }
     }
 
     /// SETUP.md writes `templates/kitchen.example.toml` plus one step-template file: both must
@@ -832,30 +866,34 @@ root = "C:/tmp/example"
     #[test]
     fn resolve_without_agent_keys_is_today() {
         use crate::ledger::Role;
-        for text in [
-            T.to_string(),
-            format!(
-                "[defaults]\nagent_cmd = [\"claude\", \"--x\"]\ncook_cmd = [\"lean-claude\"]\n\n{T}"
+        for (text, sous, cook) in [
+            (T.to_string(), words(&["claude"]), words(&["claude"])),
+            (
+                format!(
+                    "[defaults]\nagent_cmd = [\"claude\", \"--x\"]\ncook_cmd = [\"lean-claude\"]\n\n{T}"
+                ),
+                words(&["claude", "--x"]),
+                words(&["lean-claude"]),
             ),
-            format!(
-                "[defaults]\ncook_cmd = [\"lean-claude\"]\n\n{T}cook_cmd = [\"claude\", \"--lean\"]\n"
+            (
+                format!("[defaults]\nagent_cmd = [\"claude\", \"--x\"]\n\n{T}"),
+                words(&["claude", "--x"]),
+                words(&["claude", "--x"]),
+            ),
+            (
+                format!(
+                    "[defaults]\ncook_cmd = [\"lean-claude\"]\n\n{T}cook_cmd = [\"claude\", \"--lean\"]\n"
+                ),
+                words(&["claude"]),
+                words(&["claude", "--lean"]),
             ),
         ] {
             let cfg = loaded(&text);
-            let t = &cfg.tenants[0];
-            let cook = resolved(&cfg, Role::Cook);
-            assert_eq!(
-                (cook.kind.as_str(), cook.cmd.as_slice()),
-                ("claude", t.cook_cmd(&cfg.defaults)),
-                "{text}"
-            );
+            let r = resolved(&cfg, Role::Cook);
+            assert_eq!((r.kind.as_str(), &r.cmd), ("claude", &cook), "{text}");
             for role in [Role::Sous, Role::Chef] {
                 let r = resolved(&cfg, role);
-                assert_eq!(
-                    (r.kind.as_str(), &r.cmd),
-                    ("claude", &cfg.defaults.agent_cmd),
-                    "{text}"
-                );
+                assert_eq!((r.kind.as_str(), &r.cmd), ("claude", &sous), "{text}");
                 assert_eq!((r.model, r.effort), (None, None));
             }
         }

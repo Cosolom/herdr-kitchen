@@ -257,10 +257,11 @@ pub fn read_screen(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
 }
 
 /// The agent's thread for the board: its transcript (found by the session id the bus
-/// recorded) read incrementally through `cache`, turns labeled by the logged prompts.
+/// recorded) read incrementally through `cache`, turns labeled by the logged prompts. An agent
+/// whose kind has no thread shows its pane's screen.
 pub fn read_thread(
     ledger: &Ledger,
-    projects: &Path,
+    lookup: &crate::agent::Lookup,
     cache: &mut HashMap<i64, (String, crate::thread::Thread)>,
     agent: i64,
     api: Option<&dyn HerdrApi>,
@@ -274,8 +275,8 @@ pub fn read_thread(
     let Some(a) = ledger.agent(agent)? else {
         return Ok(none);
     };
-    // Kitchen reads only Claude Code's transcripts; any other agent shows its pane's screen.
-    if a.kind != "claude" {
+    let kind = crate::agent::of(&a);
+    if kind.thread(Default::default()).is_none() {
         let screen = api
             .and_then(|api| api.read_visible(&a.pane_id, PLAIN_LINES).ok())
             .unwrap_or_default();
@@ -294,10 +295,13 @@ pub fn read_thread(
         return Ok(none);
     };
     if cache.get(&agent).is_none_or(|(s, _)| *s != session) {
-        let Some(path) = crate::transcript::find(&session, projects) else {
+        let Some(thread) = kind
+            .session(lookup, &session)
+            .and_then(|s| kind.thread(s.path))
+        else {
             return Ok(none);
         };
-        cache.insert(agent, (session, crate::thread::Thread::new(path)));
+        cache.insert(agent, (session, thread));
     }
     let Some((_, thread)) = cache.get_mut(&agent) else {
         return Ok(none);
@@ -312,6 +316,7 @@ pub fn read_thread(
             turn: l.turn,
             text: l.text,
             at: l.at,
+            detail: l.detail,
         })
         .collect();
     Ok(ThreadView {
@@ -654,7 +659,7 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
                 return;
             }
         };
-        let projects = crate::transcript::default_projects_dir();
+        let lookup = crate::agent::Lookup::default();
         let mut threads = HashMap::new();
         for req in rx {
             // Threads come from files and the ledger; a plain agent's from its pane's screen.
@@ -663,11 +668,11 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
                     .agent(agent)
                     .ok()
                     .flatten()
-                    .filter(|a| a.kind != "claude")
+                    .filter(|a| crate::agent::of(a).thread(Default::default()).is_none())
                     .and_then(|_| Env::api());
                 if let Ok(t) = read_thread(
                     &ledger,
-                    &projects,
+                    &lookup,
                     &mut threads,
                     agent,
                     api.as_ref().map(|a| a as &dyn HerdrApi),
@@ -1117,8 +1122,9 @@ mod tests {
         k.agent(Role::Sous, "ps");
         let cook = k.agent(Role::Cook, "p1");
         let projects = k.dir.path().join("projects");
+        let lookup = crate::agent::Lookup::under(&projects);
         let mut cache = HashMap::new();
-        let none = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
+        let none = read_thread(&k.ledger, &lookup, &mut cache, cook, None).unwrap();
         assert!(!none.found && none.rows.is_empty(), "no session yet");
 
         k.ledger.set_session(cook, "sess-1").unwrap();
@@ -1142,7 +1148,7 @@ mod tests {
         .unwrap();
         crate::commands::log_prompt(&k.ledger, cook, "sous t", "Read brief.md and follow it.")
             .unwrap();
-        let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
+        let t = read_thread(&k.ledger, &lookup, &mut cache, cook, None).unwrap();
         assert!(t.found);
         let who: Vec<_> = t.rows.iter().map(|r| r.who.clone().unwrap()).collect();
         assert_eq!(
@@ -1156,7 +1162,7 @@ mod tests {
             .open(&file)
             .unwrap();
         std::io::Write::write_all(&mut f, user("and the error log").as_bytes()).unwrap();
-        let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
+        let t = read_thread(&k.ledger, &lookup, &mut cache, cook, None).unwrap();
         assert_eq!(t.rows.len(), 3);
         assert_eq!(
             t.rows[2].who.as_deref(),
@@ -1176,23 +1182,72 @@ mod tests {
             .screens
             .borrow_mut()
             .insert("p1".into(), "  $ npm test\n    ✓ 41 passed".into());
-        let projects = k.dir.path().join("projects");
+        let lookup = crate::agent::Lookup::under(&k.dir.path().join("projects"));
         let mut cache = HashMap::new();
-        let t = read_thread(&k.ledger, &projects, &mut cache, cook, Some(&k.api)).unwrap();
+        let t = read_thread(&k.ledger, &lookup, &mut cache, cook, Some(&k.api)).unwrap();
         assert!(t.found && t.rows.is_empty());
         let p = t.plain.expect("plain");
         assert_eq!(p.kind, "opencode");
         assert_eq!(p.screen, "  $ npm test\n    ✓ 41 passed");
         // Without Herdr the screen is unknown, still plain.
-        let t = read_thread(&k.ledger, &projects, &mut cache, cook, None).unwrap();
+        let t = read_thread(&k.ledger, &lookup, &mut cache, cook, None).unwrap();
         assert_eq!(t.plain.map(|p| p.screen), Some(String::new()));
         // A Claude agent keeps its transcript thread.
         let sous = k.agent(Role::Sous, "ps");
         assert!(
-            read_thread(&k.ledger, &projects, &mut cache, sous, Some(&k.api))
+            read_thread(&k.ledger, &lookup, &mut cache, sous, Some(&k.api))
                 .unwrap()
                 .plain
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_codex_thread_is_its_conversation() {
+        use crate::agent::codex_thread::tests as rollout;
+        let k = Kit::new();
+        let cook = k.agent(Role::Cook, "p1");
+        let id = "01a2aaaa-0000-7000-8000-000000000009";
+        k.ledger.set_kind(cook, "codex").unwrap();
+        k.ledger.set_session(cook, id).unwrap();
+        let lookup = crate::agent::Lookup::under(k.dir.path());
+        let mut cache = HashMap::new();
+        // Its rollout is not there yet: the placeholder, not the pane's screen.
+        let t = read_thread(&k.ledger, &lookup, &mut cache, cook, Some(&k.api)).unwrap();
+        assert!(!t.found && t.plain.is_none());
+
+        let dir = lookup.codex_home.join("sessions/2026/12/23");
+        std::fs::create_dir_all(&dir).unwrap();
+        // A brief of several lines, as the sous sends it.
+        let brief = "Fix the login.\n\nThen report.";
+        crate::commands::log_prompt(&k.ledger, cook, "sous t", brief).unwrap();
+        let meta = serde_json::json!({"timestamp": "2026-12-23T10:00:00Z", "type": "session_meta",
+            "payload": {"id": id, "cwd": "/app"}});
+        let lines = [
+            meta.to_string(),
+            rollout::user(brief),
+            rollout::command("npm test", 1, "1 failed\n"),
+            rollout::user("typed by hand"),
+        ];
+        std::fs::write(
+            dir.join(format!("rollout-2026-12-23T10-00-00-{id}.jsonl")),
+            lines.join("\n") + "\n",
+        )
+        .unwrap();
+        let t = read_thread(&k.ledger, &lookup, &mut cache, cook, None).unwrap();
+        assert!(t.found && t.plain.is_none());
+        let got: Vec<_> = t
+            .rows
+            .iter()
+            .map(|r| (r.who.as_deref(), r.text.as_str(), r.detail.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Some("sous t"), brief, None),
+                (None, "Shell · npm test", Some("exit 1\n1 failed")),
+                (Some("you"), "typed by hand", None),
+            ]
         );
     }
 

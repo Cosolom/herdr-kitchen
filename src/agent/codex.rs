@@ -111,6 +111,12 @@ impl AgentKind for Codex {
     fn usage_reader(&self, path: PathBuf) -> Option<Box<dyn UsageReader>> {
         Some(Box::new(super::codex_usage::Reader::of_rollout(&path)?))
     }
+    fn thread(&self, path: PathBuf) -> Option<crate::thread::Thread> {
+        Some(crate::thread::Thread::with(
+            path,
+            super::codex_thread::parse,
+        ))
+    }
     fn command(&self, c: &PaneCommand) -> Option<String> {
         Some(match c {
             PaneCommand::Compact => "/compact".to_string(),

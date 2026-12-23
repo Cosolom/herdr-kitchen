@@ -18,8 +18,9 @@ task. These rules repeat its preamble.
 <!-- agent: other -->
 - Use only `kitchen ask "<question>" --option <a> --option <b>` (`--multi` for several
   answers), then end your turn: the answer comes later as a message `Answer to #N`, and other
-  messages may come first. Never ask in plain text and wait. A question with no options to
-  offer goes without `--option`: the human types the answer.
+  messages may come first. Never ask in plain text and wait, nor with a question tool of your
+  own (it stays in your pane). A question with no options to offer goes without `--option`: the
+  human types the answer.
 <!-- agent: end -->
 - Give 2–4 options. Put the one you recommend first, with "(Recommended)" in its label.
 - The human answers from a queue (the pass), away from your terminal. Make the question

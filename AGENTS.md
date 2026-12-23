@@ -619,8 +619,18 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   - Compact, restart (`/new`, then `1` only when its menu is on the screen), rename; the
     approval menu as a dialog on the pass, "No, …" also with words.
   - Lab test `lab_codex_cook` written, not run (it spends the author's Codex quota). Not yet
-    run live, nor in the lab. No ledger migration beyond v21. Next: the Codex thread on the
-    board (phase 4), `SETUP.md` for Codex (phase 5).
+    run live, nor in the lab. No ledger migration beyond v21.
+- **Any agent, phases 4 and 5** (2026-12-23, canvas `Thread` prop `tools = output`; plan
+  `docs/private/plans/2026-12-23-kitchen-any-agent-phase4.md`):
+  - The Codex thread on the board, from the rollout's `item_completed` items
+    (`src/agent/codex_thread.rs`, `AgentKind::thread`); a command's output (last 40 lines)
+    unfolds under its line on a click (`Target::ToolOutput`). Claude's thread is unchanged.
+  - `SETUP.md` asks which agent kitchen runs (Claude Code, Codex, both); a test loads its
+    Codex blocks. Codex needs a build newer than v0.3.0: `main` has the same version number,
+    so `fetch-or-build` would install the old binary (the next release ends that).
+  - Found by that test: `[defaults] agent = "codex"` with no `agent_cmd` launched `claude`.
+  - Codex's own question tool (`request_user_input_async`) leaves its question in the pane:
+    the role texts forbid it. Not yet checked with a live Codex.
 - **Rebuild and restart** (`scripts\reload.ps1`, action "Kitchen: rebuild & restart";
   `kitchen shutdown`, `ensure --after-maintenance --wait`): spec
   `docs/private/specs/2026-11-26-kitchen-reload-design.md`, plan

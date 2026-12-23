@@ -1,5 +1,6 @@
-//! The conversation of one Claude Code session, read from its JSONL transcript for the
-//! board's agent thread: the turns people and agents wrote, and one line per tool call.
+//! The conversation of one agent session, read from its JSONL file for the board's agent
+//! thread: the turns people and agents wrote, and one line per tool call. The reader is shared;
+//! what a line of the file holds is the agent's (`parse` here is Claude Code's).
 
 use std::path::PathBuf;
 
@@ -22,6 +23,8 @@ pub struct Line {
     pub text: String,
     /// Local `HH:MM`, empty when the transcript has no timestamp.
     pub at: String,
+    /// A tool call's output, shown under its line on a click (Codex's commands; Claude: none).
+    pub detail: Option<String>,
 }
 
 /// Incremental reader of one transcript's conversation. Only complete lines are consumed; a
@@ -33,6 +36,8 @@ pub struct Thread {
     lines: Vec<Line>,
     /// The first read's window from the end, in bytes (see `read_tail`).
     tail: u64,
+    /// The lines one line of the file holds.
+    parse: fn(&[u8]) -> Vec<Line>,
 }
 
 /// The first read's window: transcripts reach 150 MB, and parsing one whole kept the thread
@@ -40,12 +45,18 @@ pub struct Thread {
 const TAIL: u64 = 4 << 20;
 
 impl Thread {
+    /// A Claude Code transcript's.
     pub fn new(path: PathBuf) -> Self {
+        Self::with(path, parse)
+    }
+
+    pub fn with(path: PathBuf, parse: fn(&[u8]) -> Vec<Line>) -> Self {
         Self {
             path,
             offset: 0,
             lines: vec![],
             tail: TAIL,
+            parse,
         }
     }
 
@@ -71,7 +82,7 @@ impl Thread {
                 .map_or(complete, |i| i + 1);
             let mut lines = vec![];
             for raw in buf[first..complete].split(|&b| b == b'\n') {
-                lines.extend(parse(raw));
+                lines.extend((self.parse)(raw));
             }
             if lines.len() >= KEEP {
                 lines.drain(..lines.len() - KEEP);
@@ -92,7 +103,7 @@ impl Thread {
         if len < self.offset {
             *self = Self {
                 tail: self.tail,
-                ..Self::new(self.path.clone())
+                ..Self::with(self.path.clone(), self.parse)
             };
         }
         if self.offset == 0 {
@@ -103,7 +114,7 @@ impl Thread {
         f.read_to_end(&mut buf)?;
         let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
         for raw in buf[..complete].split(|&b| b == b'\n') {
-            self.lines.extend(parse(raw));
+            self.lines.extend((self.parse)(raw));
         }
         self.offset += complete as u64;
         if self.lines.len() > KEEP {
@@ -111,6 +122,21 @@ impl Thread {
         }
         Ok(&self.lines)
     }
+}
+
+/// The local `HH:MM` of a line's `timestamp`, empty without one.
+pub(crate) fn local_time(v: &serde_json::Value) -> String {
+    v.get("timestamp")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+/// The first line of what a tool was given, cut to a readable length.
+pub(crate) fn first_line(s: &str) -> String {
+    let line = s.trim_start().lines().next().unwrap_or("").trim_end();
+    line.chars().take(160).collect()
 }
 
 /// The thread lines one transcript line holds (none for bookkeeping, meta, subagent,
@@ -124,16 +150,12 @@ fn parse(raw: &[u8]) -> Vec<Line> {
     if flag("isSidechain") || flag("isMeta") {
         return vec![];
     }
-    let at = v
-        .get("timestamp")
-        .and_then(Value::as_str)
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default();
+    let at = local_time(&v);
     let line = |turn, text: String| Line {
         turn,
         text,
         at: at.clone(),
+        detail: None,
     };
     let content = v.pointer("/message/content");
     let texts = |content: Option<&Value>| -> Vec<String> {
@@ -527,6 +549,7 @@ mod tests {
             turn: Turn::In,
             text: t.into(),
             at: String::new(),
+            detail: None,
         };
         let lines = vec![
             line("Read C:\\b\\1.md and follow it."),
@@ -534,6 +557,7 @@ mod tests {
                 turn: Turn::Out,
                 text: "ok".into(),
                 at: String::new(),
+                detail: None,
             },
             line("typed in the pane"),
             line("from the board"),

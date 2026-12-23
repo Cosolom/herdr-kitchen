@@ -7,10 +7,10 @@ the files, install, check, and end with a short guide. Read `README.md`,
 questions on the way.
 
 Kitchen is a Herdr plugin: a **chef** (one orchestrator), one **sous** per project ("tenant")
-that hires **cooks** (one Claude Code session per task), and **the pass**, one queue of every
-question an agent waits on. **This guide sets up Claude Code agents**: the user needs Claude Code
-even if you are another agent. Codex agents work too but are new and set by hand afterwards
-(`docs/configuration.md`, "Agents"); say so if the user asks for them.
+that hires **cooks** (one agent session per task), and **the pass**, one queue of every question
+an agent waits on. Its agents run on **Claude Code**, on **Codex**, or on both (the chef and the
+sous on one, the cooks on the other). Which one is the user's choice (step 3), not yours: you may
+be another agent than the ones kitchen will run.
 
 ## How to ask
 
@@ -30,6 +30,11 @@ even if you are another agent. Codex agents work too but are new and set by hand
 
 ## 0. Check the machine
 
+First ask which agent kitchen runs: **Claude Code**, **Codex**, or **both** (then: which one for
+the chef and the sous, which for the cooks). Recommended: the one the user works in; Claude Code
+if they have both, as Codex support is new. Below, "Claude" and "Codex" rows count only for an
+agent they chose.
+
 Run these and report what is missing in one list. Stop until it is fixed (give the fix).
 
 | Check | Command | Needed |
@@ -38,9 +43,15 @@ Run these and report what is missing in one list. Stop until it is fixed (give t
 | Herdr | `herdr --version` | 0.9.4 or newer; install: <https://herdr.dev> |
 | Herdr's Claude integration | `herdr integration status` | `claude: installed` (else `herdr integration install claude`) |
 | Claude Code | `claude --version`, `claude auth status` | on `PATH` and logged in |
+| Herdr's Codex integration | `herdr integration status` | `codex: current` (else `herdr integration install codex`; it adds a hook to `~/.codex`, so ask) |
+| Codex | `codex --version`, `codex login status` | on `PATH` and logged in |
+| Rust, for Codex | `cargo --version` | v0.3.0, the last release, cannot run Codex: kitchen is built from this checkout (<https://rustup.rs>). Not needed once a newer release exists |
 | git | `git --version` | any |
 | Clipboard (Linux only; optional) | `command -v wl-paste xclip` | one of them, for images pasted into the board (Wayland: `wl-clipboard`, X11: `xclip`); not a blocker |
-| jq | `jq --version` | for the cost status line (step 8) |
+| jq (Claude) | `jq --version` | for the cost status line (step 8) |
+
+Codex on Windows: have the user run `codex` once outside kitchen and let it finish its sandbox
+setup (it asks for elevation once).
 
 Also look at the environment: if `KITCHEN_HOME` or `KITCHEN_STATE_DIR` is set, say so and ask
 whether to keep it (it overrides the home chosen below).
@@ -60,13 +71,67 @@ language if it is one of them, else `en`.
 
 ## 3. Models
 
-Two commands, written as `agent_cmd` (chef and sous) and `cook_cmd` (cooks).
+One for the chef and the sous, one for the cooks.
 
-- Chef and sous, recommended: the strongest Claude model the user's account has, effort
-  `medium`.
+- Chef and sous, recommended: the strongest model the user's account has, effort `medium`.
 - Cooks, recommended: the next tier, effort `medium`.
-- Name the model ids you know; the user may type others. Check each id before writing it:
-  `claude --model <id> -p "reply ok"` must answer.
+- Name the model ids you know; the user may type others. Check each id before writing it (it
+  spends a little of the user's quota): `claude --model <id> -p "reply ok"`, or
+  `codex exec --skip-git-repo-check -m <id> "reply ok"`, must answer.
+
+How they are written in step 8, by the agent from step 0:
+
+**Claude Code for all:** `agent_cmd` and `cook_cmd`, as in the template.
+
+**Codex for all.** No `agent_cmd` and no `cook_cmd`: they would start Claude.
+
+<!-- setup: codex -->
+```toml
+[defaults]
+agent = "codex"
+model = "<chef-model>"
+effort = "medium"
+
+[defaults.cook]
+model = "<cook-model>"
+effort = "medium"
+```
+
+**Claude Code for the chef and the sous, Codex for the cooks.** No `cook_cmd`:
+
+<!-- setup: claude + codex cooks -->
+```toml
+[defaults]
+agent_cmd = ["claude", "--model", "<chef-model>", "--effort", "medium"]
+
+[defaults.cook]
+agent = "codex"
+model = "<cook-model>"
+effort = "medium"
+```
+
+**Codex for the chef and the sous, Claude Code for the cooks:**
+
+<!-- setup: codex + claude cooks -->
+```toml
+[defaults]
+agent = "codex"
+model = "<chef-model>"
+effort = "medium"
+
+[defaults.cook]
+agent = "claude"
+model = "<cook-model>"
+effort = "medium"
+```
+
+`[defaults.cook]` goes after every key of `[defaults]` (the language, the autonomy) and before
+the first `[[tenant]]`. One project may differ: `agent` in its `[[tenant]]`.
+
+**Codex prices.** Nothing reports what Codex costs. Ask whether the user wants an estimate on the
+board: then they give (or you look up on OpenAI's page and show) the USD prices per million
+tokens for `[prices."<model>"]`: `input`, `cached_input`, `output`. Without them the cost reads
+`—` and no budget counts Codex agents. Never write a price you did not look up.
 
 ## 4. Autonomy
 
@@ -96,10 +161,11 @@ Ask "add a project?" until the user says no (at least one). For each:
 
 - **Write `max_cooks` and `daily_budget_usd` always**, even at the default (the code's own
   default for `max_cooks` is 3).
-- **A tracker skill** only if it is installed for Claude (look in `~/.claude/skills/` and the
-  project's `.claude/skills/`). If not, say tasks will be given as text and leave it out.
-- **Budgets rest on the cost Herdr shows for a pane.** Without the status line of step 8 that
-  cost is never reported and a budget never stops a hire. Say so here.
+- **A tracker skill** only if it is installed for the sous's agent (Claude: `~/.claude/skills/`
+  and the project's `.claude/skills/`; Codex: `~/.codex/skills/`). If not, say
+  tasks will be given as text and leave it out.
+- **Budgets rest on the agents' cost:** Claude's from the status line of step 8, Codex's from the
+  prices of step 3. Without it a budget never stops a hire. Say so here.
 - **Existing checks:** if `<root>/.kitchen/checks.toml` exists, list its jobs: the bus runs
   them on their schedules once kitchen starts.
 
@@ -122,14 +188,15 @@ First show every file in full and every command, then ask once ("write these?").
 ask for the plugin install (it touches Herdr).
 
 1. **`<home>/kitchen.toml`:** `templates/kitchen.example.toml` filled in: the `[defaults]` from
-   steps 2–4 (replace `<chef-model>`, `<cook-model>`), the example tenants replaced by the
+   steps 2–4 (replace `<chef-model>`, `<cook-model>`; with Codex the block of step 3 instead of
+   the template's `agent_cmd` and `cook_cmd`, and the prices), the example tenants replaced by the
    step-5 tenants (keep the commented fields as help), then the chosen step-template file
    appended as is.
 2. **`<home>/portfolio.md`:** a copy of `templates/portfolio.md`.
 3. **`<home>/.gitignore`:** `.state/`.
 4. **The plugin config:** `<dir>/config.toml` with `home = "<home>"`, where `<dir>` is what
    `herdr plugin config-dir herdr-kitchen` prints.
-5. **The cost status line** (if the user has none in `~/.claude/settings.json`): copy
+5. **The cost status line** (Claude only; if the user has none in `~/.claude/settings.json`): copy
    `templates/statusline-cost.sh` to `~/.claude/statusline-kitchen.sh`, `chmod +x`, and set
    `"statusLine": {"type": "command", "command": "<that path>"}` in `~/.claude/settings.json`
    (merge, keep the rest). If they have one, offer to add its `herdr pane report-metadata` line
@@ -138,12 +205,18 @@ ask for the plugin install (it touches Herdr).
    and its startup hook runs `kitchen ensure` whenever a Herdr server starts):
    - from GitHub: `herdr plugin install --yes --ref v0.3.0 <owner>/herdr-kitchen`;
    - or from this checkout: `sh scripts/fetch-or-build.sh` (Windows:
-     `powershell -File scripts/fetch-or-build.ps1`), then `herdr plugin link <this checkout>`.
+     `powershell -File scripts/fetch-or-build.ps1`), then `herdr plugin link <this checkout>`;
+   - **with Codex:** `cargo build --release` in this checkout, then `herdr plugin link <this
+     checkout>`. Not the two ways above while the last release is v0.3.0: both install its
+     binary, which cannot run Codex.
 
    Kitchen's commands call `herdr`, so it must be on `PATH` for them.
    Find the plugin's folder (the checkout, or where `herdr plugin list` says it was
    installed). From here on run kitchen by its absolute path,
-   `<plugin folder>/target/release/kitchen`, and check `kitchen --version` says `0.3.0`.
+   `<plugin folder>/target/release/kitchen`, and check `kitchen --version` says `0.3.0`. With
+   Codex also check that `kitchen ask --help` answers: the released v0.3.0 has no such command,
+   and a build from this checkout has the same version number. If it does not answer, the
+   released binary took its place: run `cargo build --release` again.
 7. **The state dir:** `kitchen state-dir` must print `<home>/.state`. If it does not, stop: the
    environment points elsewhere (step 0).
 8. **Per tenant:** `kitchen install-skills --tenant <id>`. It writes four skills to
@@ -151,7 +224,9 @@ ask for the plugin install (it touches Herdr).
    into `<root>/.claude/settings.local.json`; check that file is valid JSON first, if it
    exists. Then, in a git repo, add `.claude/skills/kitchen-*` and
    `.claude/settings.local.json` to the file `git -C <root> rev-parse --git-path
-   info/exclude` names (relative to `<root>`; a plain folder: skip).
+   info/exclude` names (relative to `<root>`; a plain folder: skip). A tenant with no Claude role
+   prints `skipped: no Claude role`: a Codex agent gets its role as a file from kitchen.
+   **Codex:** the user opens `codex` once in each tenant's `<root>` and trusts the folder.
 9. **`kitchen` on `PATH`** (ask): a symlink `~/.local/bin/kitchen` → the plugin's binary
    (Windows: add the folder to the user `Path`).
 
@@ -161,8 +236,12 @@ ask for the plugin install (it touches Herdr).
    autonomy shown is the chosen one.
 2. With the user's yes, and Herdr running: `kitchen ensure --wait 60`. It returns once the
    bus beats. The workspace `orcha` has the `bus` and `kitchen` (the board) tabs.
-3. After the first agent has worked a minute: `herdr pane list` shows a `cost` token on its
-   pane. If not, say budgets do not apply until the status line reports it.
+3. After the first Claude agent has worked a minute: `herdr pane list` shows a `cost` token on
+   its pane. If not, say budgets do not apply until the status line reports it.
+4. **Codex:** after the chef starts, it must be able to run `kitchen status` from its own shell.
+   If Codex asks to run it outside its sandbox, the user answers "don't ask again" for commands
+   that start with `kitchen`. If it fails with no question, show the user the error: Codex's
+   sandbox blocks kitchen, and which sandbox mode to use is their choice, never yours.
 
 ## 10. Hand over
 
@@ -177,7 +256,7 @@ A short summary in the user's language, from `docs/GETTING-STARTED.md`:
 - what "done" and "accepted" mean for a cook;
 - where the config is and how to add a tenant later (edit `kitchen.toml`, then
   `kitchen install-skills --tenant <id>`, reopen the board);
-- a first question on the pass may be Claude's folder-trust prompt: `kitchen open <qid>`
+- a first question on the pass may be the agent's folder-trust prompt: `kitchen open <qid>`
   takes the user to that pane to answer it;
 - where to read more: `docs/GETTING-STARTED.md`, then the pages listed in `README.md`.
 

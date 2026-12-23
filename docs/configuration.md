@@ -65,15 +65,17 @@ agent = "claude"                 # this tenant's sous and cooks
   none, under one that does): a `cmd` written for Claude is never handed to another agent.
   `cook_cmd` and `agent_cmd` are the `cmd` of the levels they sit in.
 - **Claude Code** has everything on the board.
-- **Codex** (`agent = "codex"`) has, on the board: tokens, context, model, the session's name,
-  compact, restart (`/new`), resume, and adopting a thread. What differs from Claude:
+- **Codex** (`agent = "codex"`) has, on the board: the thread with its commands' output, tokens,
+  context, model, the session's name, compact, restart (`/new`), resume, and adopting a thread.
+  It needs a kitchen newer than v0.3.0. What differs from Claude:
   - its approval menus go on the pass; "No, and tell Codex what to do differently" is an option
-    that also takes words. Any other question it asks with `kitchen ask`;
+    that also takes words. Any other question it asks with `kitchen ask`: its role tells it
+    not to use Codex's own question tool, whose questions stay in its pane;
   - kitchen adds its home to the folders Codex may write in (`--add-dir`), so `kitchen` works
     inside Codex's sandbox. The approval and sandbox modes stay yours. If Codex still asks for
-    each `kitchen` command, allow them once with "don't ask again";
+    each `kitchen` command, allow them once with "don't ask again". On Windows run Codex once
+    outside kitchen first and let it finish its sandbox setup;
   - its cost is an estimate from [prices](#prices);
-  - the board shows its pane's screen instead of the thread;
   - Herdr must report it: `herdr integration install codex`. Open Codex once in each tenant's
     `root` to trust the folder.
 - **Any other agent** runs as a plain one:

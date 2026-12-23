@@ -239,6 +239,8 @@ pub struct ThreadRow {
     pub turn: crate::thread::Turn,
     pub text: String,
     pub at: String,
+    /// A tool call's output (`thread::Line::detail`).
+    pub detail: Option<String>,
 }
 
 /// The selected agent's thread, as last read by the worker.
@@ -578,6 +580,8 @@ pub enum Target {
     WriteBox,
     /// A run of tool calls in the thread (its `tool_run_key`): a click folds or unfolds it.
     ToolRun(String),
+    /// A tool call with an output (its `tool_run_key`): a click shows or hides the output.
+    ToolOutput(String),
     /// The thread's conversation area (for the wheel).
     ThreadText,
     /// A said turn in the thread, its text as written: a double click copies it (the board
@@ -661,6 +665,8 @@ pub struct App {
     /// (keyed by `tool_run_key` of their first call; cleared with another agent or `f`).
     pub tools_open: bool,
     pub tool_runs: std::collections::HashSet<String>,
+    /// Calls whose output is shown (same key; cleared with another agent).
+    pub tool_outs: std::collections::HashSet<String>,
     /// The right panel's tab the user picked (`None`: the default for the agent) and how far
     /// its subtask list is scrolled. Both reset when another agent is selected.
     pub side: Option<SideTab>,
@@ -1558,6 +1564,7 @@ impl App {
         self.thread_scroll = 0;
         self.thread_max.set(None);
         self.tool_runs.clear();
+        self.tool_outs.clear();
         self.side = None;
         self.sub_scroll = 0;
     }
@@ -1926,7 +1933,12 @@ fn mouse(
             // Over the thread the wheel scrolls the thread, not the brigade's selection.
             if matches!(
                 hits.at(ev.column, ev.row),
-                Some(Target::ThreadText | Target::ToolRun(_) | Target::Turn(_))
+                Some(
+                    Target::ThreadText
+                        | Target::ToolRun(_)
+                        | Target::ToolOutput(_)
+                        | Target::Turn(_)
+                )
             ) {
                 app.scroll_thread(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
                 return None;
@@ -2007,6 +2019,12 @@ fn mouse(
         Target::ToolRun(key) => {
             if !app.tool_runs.remove(&key) {
                 app.tool_runs.insert(key);
+            }
+            None
+        }
+        Target::ToolOutput(key) => {
+            if !app.tool_outs.remove(&key) {
+                app.tool_outs.insert(key);
             }
             None
         }

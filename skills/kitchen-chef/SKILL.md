@@ -42,9 +42,10 @@ offer still goes through it: the human types an answer under "Other".
 <!-- agent: end -->
 <!-- agent: other -->
 Ask every question with `kitchen ask "<question>" --option <a> --option <b>`, never in plain
-text and wait: 2–4 options, the one you recommend first with "(Recommended)" in its label; a
-question with no options to offer goes without `--option`. Then end your turn: the answer
-comes later as a message `Answer to #N`, and other messages may come first.
+text and wait, nor with a question tool of your own (it stays in your pane): 2–4 options, the
+one you recommend first with "(Recommended)" in its label; a question with no options to offer
+goes without `--option`. Then end your turn: the answer comes later as a message
+`Answer to #N`, and other messages may come first.
 <!-- agent: end -->
 
 ## The human says "raise the sous for X" / "start X"

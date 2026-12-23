@@ -69,10 +69,13 @@ markdown is drawn the way Claude Code draws it: `**bold**`, `` `code` `` in cook
 `-` / `1.` items with a hanging indent, fenced blocks behind a guide bar and never reflowed; a
 blank row opens where the speaker changes. Two or more tool calls in a row fold to one line
 (`▸ 4 calls · PowerShell ×4 · last: …`): a click unfolds that run, `f` unfolds or folds them all.
+A Codex agent's command has its own `▸`: a click shows its output (the last 40 lines, the exit
+code first when it failed).
 Select the chef row to talk to the chef. `i` (or `m`) writes to the agent, `t` switches the panel
 between hide / half / full, `PgUp` / `PgDn` scroll. A waiting agent's question and its options sit beside the thread; a cook
 whose task has subtasks gets a `tasks` tab there (`s` switches). The
-thread is read from the agent's Claude transcript; every prompt kitchen sends is logged with its
+thread is read from the agent's session file (Claude Code, Codex; any other agent shows its
+pane's screen there instead); every prompt kitchen sends is logged with its
 sender (`prompt` events) so the turns can be labeled.
 
 **Tenant badges.** Each tenant gets a chip, a three-letter code on its own color, on its sous

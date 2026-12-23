@@ -1463,7 +1463,7 @@ mod tests {
         // adapter, so the chef starts again with its role, in its pane or in a new tab.
         let mut k = Kit::new();
         k.cfg.defaults.agent = Some("opencode".into());
-        k.cfg.defaults.agent_cmd = vec!["opencode".into()];
+        k.cfg.defaults.agent_cmd = Some(vec!["opencode".into()]);
         start_chef(&k.ctx(None)).unwrap();
         let chef = k.ledger.chef().unwrap().unwrap();
         k.ledger.set_session(chef.id, "s-chef").unwrap();

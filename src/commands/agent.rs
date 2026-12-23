@@ -482,7 +482,7 @@ mod tests {
         // its role (a sous) or its task's brief (a cook).
         let mut k = Kit::new();
         k.cfg.defaults.agent = Some("opencode".into());
-        k.cfg.defaults.agent_cmd = vec!["opencode".into()];
+        k.cfg.defaults.agent_cmd = Some(vec!["opencode".into()]);
         let sous = k.agent(Role::Sous, "ps");
         k.ledger.set_kind(sous, "opencode").unwrap();
         assert!(wake(&k.ctx(None), sous).unwrap().contains("already awake"));
@@ -631,7 +631,7 @@ mod tests {
         // No session to resume: without the start the prompt would go into a bare shell.
         let mut k = Kit::new();
         k.cfg.defaults.agent = Some("opencode".into());
-        k.cfg.defaults.agent_cmd = vec!["opencode".into()];
+        k.cfg.defaults.agent_cmd = Some(vec!["opencode".into()]);
         let sous = k.agent(Role::Sous, "ps");
         k.ledger.set_kind(sous, "opencode").unwrap();
         k.api.set_agent("ps", None);

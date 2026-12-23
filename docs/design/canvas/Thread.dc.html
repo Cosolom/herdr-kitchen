@@ -237,7 +237,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["security","orcha","geo","acme"],"default":"security"},"size":{"editor":"enum","options":["half","full","hide"],"default":"half"},"tools":{"editor":"enum","options":["folded","lines"],"default":"folded"},"footer":{"editor":"enum","options":["keys","confirm reload","confirm restart","compact sent","busy"],"default":"keys"},"input":{"editor":"enum","options":["typing","typing + image","typing + stash","typing + paste","draft kept","empty"],"default":"typing"},"plain":{"editor":"enum","options":["off","on"],"default":"off"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["security","orcha","geo","acme"],"default":"security"},"size":{"editor":"enum","options":["half","full","hide"],"default":"half"},"tools":{"editor":"enum","options":["folded","lines","output"],"default":"folded"},"footer":{"editor":"enum","options":["keys","confirm reload","confirm restart","compact sent","busy"],"default":"keys"},"input":{"editor":"enum","options":["typing","typing + image","typing + stash","typing + paste","draft kept","empty"],"default":"typing"},"plain":{"editor":"enum","options":["off","on"],"default":"off"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const st = this.state || {};
@@ -531,14 +531,25 @@ class Component extends DCLogic {
     const open = st.open || {};
     const toggle = (k) => () => this.setState({ open: { ...open, [k]: !open[k] } });
     const flat = [];
-    const src = raw.msgs;
+    // Prop `tools = output` (2026-12-23): a call whose output kitchen can read (Codex's
+    // commands) has its own mark; a click shows the output under it. The open run then has a
+    // head line of its own, which folds it.
+    const outMode = this.props.tools === 'output';
+    const src = outMode ? [
+      you('why does the checkout test fail?', '14:02'),
+      say(raw.name, RC[raw.role], 'I will run it and look at the session code.', '14:02'),
+      { ...tool('Shell · git status --short', '14:02'), out: ' M src/checkout/session.ts' },
+      { ...tool('Shell · npm test -- checkout', '14:03'), shown: true, out: 'exit 1\n… 112 lines above\n  ✓ keeps the cart (12 ms)\n  ✗ redirects after login (31 ms)\n    expected 302, got 200\n\n40 passed · 1 failed' },
+      tool('Search · samesite cookie redirect', '14:03'),
+      say(raw.name, RC[raw.role], 'The session cookie is `SameSite=Strict`: the redirect loses it.', '14:04')
+    ] : raw.msgs;
     for (let i = 0; i < src.length; i++) {
       if (src[i].kind !== 'tool') { flat.push({ ...src[i], lines: md(src[i].text) }); continue; }
       let j = i;
       while (j + 1 < src.length && src[j + 1].kind === 'tool') j++;
       const run = src.slice(i, j + 1);
       const key = sel + ':' + i;
-      if (fold && run.length > 1 && !open[key]) {
+      if (fold && run.length > 1 && !open[key] !== outMode) {
         const names = {};
         run.forEach((t) => { const n = t.text.split(' · ')[0]; names[n] = (names[n] || 0) + 1; });
         const counts = Object.entries(names).map(([n, c]) => c > 1 ? n + ' ×' + c : n).join(' · ');
@@ -547,6 +558,15 @@ class Component extends DCLogic {
           style: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis',
           spans: [{ t: '▸ ' + run.length + ' calls · ' + counts, style: 'color: ' + C.dim + ';' }, { t: last ? '  · last: ' + last : '', style: 'color: #5d6180;' }]
         }] });
+      } else if (run.some((t) => t.out)) {
+        const many = run.length > 1 && fold;
+        if (many) flat.push({ ...run[0], click: toggle(key), cursor: 'pointer', lines: [{ style: '', spans: [{ t: '▾ ' + run.length + ' calls', style: '' }] }] });
+        run.forEach((t, k) => {
+          const ok = key + ':' + k, shown = !!t.out && !!open[ok] !== !!t.shown;
+          const lines = [{ style: '', spans: [{ t: (many ? '  ' : '') + (t.out ? (shown ? '▾ ' : '▸ ') : '  ') + t.text, style: 'white-space: pre-wrap' }] }];
+          if (shown) t.out.split('\n').forEach((l) => lines.push({ style: 'white-space: pre; overflow: hidden; border-left: 2px solid #3a3d54; margin-left: 4ch; padding-left: 1ch; color: #5d6180', spans: [{ t: l || ' ', style: '' }] }));
+          flat.push({ ...t, who: many ? '' : t.who, click: t.out ? toggle(ok) : undefined, cursor: t.out ? 'pointer' : 'default', lines });
+        });
       } else {
         run.forEach((t, k) => flat.push({ ...t, click: run.length > 1 && fold ? toggle(key) : undefined, cursor: run.length > 1 && fold ? 'pointer' : 'default',
           lines: [{ style: '', spans: [{ t: (run.length > 1 && fold && k === 0 ? '▾ ' : '') + t.text, style: '' }] }] }));

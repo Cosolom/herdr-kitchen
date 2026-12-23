@@ -167,7 +167,7 @@ fn draw_body(f: &mut Frame, body: Rect, node: Option<Node>, app: &App, m: &Model
         Some(t) if !t.found => placeholder(
             f,
             talk,
-            "no Claude session yet: the thread shows up once the agent starts",
+            "no session yet: the thread shows up once the agent starts",
         ),
         Some(t) => conversation(f, talk, &node, &t.rows, app, hits),
     }
@@ -429,6 +429,68 @@ impl From<Line<'static>> for Pending<'_> {
     }
 }
 
+/// A run of tool calls some of which have an output (canvas `Thread` prop `tools = output`).
+/// Two or more fold as any run; open, the run has a head line that folds it, and each call
+/// with an output its own `▸` / `▾`: a click shows the output under it.
+fn run_with_outputs(
+    run: &[ThreadRow],
+    app: &App,
+    text_w: usize,
+    out: &mut Vec<(Pending, Option<Target>)>,
+) {
+    use crate::tui::app::tool_run_key;
+    let mut push = |label: &str, body: Vec<Span<'static>>, at: &str, target: Option<Target>| {
+        out.push((
+            talk_row(label, GUIDE, body, at, text_w, None).into(),
+            target,
+        ));
+    };
+    let many = run.len() > 1;
+    if many {
+        let key = tool_run_key(&run[0]);
+        let open = app.tool_run_open(&key);
+        let target = Some(Target::ToolRun(key));
+        if !open {
+            let at = run.last().map_or("", |t| t.at.as_str());
+            return push("tool", folded_run(run, text_w), at, target);
+        }
+        let head = format!("▾ {} calls", run.len());
+        push(
+            "tool",
+            vec![Span::styled(fit_left(&head, text_w), fg(DIM))],
+            &run[0].at,
+            target,
+        );
+    }
+    let indent = if many { "  " } else { "" };
+    for t in run {
+        let key = tool_run_key(t);
+        let shown = t.detail.as_ref().filter(|_| app.tool_outs.contains(&key));
+        let mark = match (&t.detail, shown) {
+            (None, _) => "  ",
+            (_, None) => "▸ ",
+            _ => "▾ ",
+        };
+        let target = t.detail.as_ref().map(|_| Target::ToolOutput(key));
+        let text = format!("{indent}{mark}{}", t.text);
+        push(
+            if many { "" } else { "tool" },
+            vec![Span::styled(fit_left(&text, text_w), fg(DIM))],
+            &t.at,
+            target.clone(),
+        );
+        for l in shown.into_iter().flat_map(|d| d.lines()) {
+            let line = format!("{indent}  │ {l}");
+            push(
+                "",
+                vec![Span::styled(fit_left(&line, text_w), fg(GUIDE))],
+                "",
+                target.clone(),
+            );
+        }
+    }
+}
+
 /// The conversation, newest at the bottom, `scroll` lines up from the newest. A turn keeps
 /// its lines and draws its markdown; a blank row opens where the speaker changes (tool calls
 /// belong to the agent's turn); a run of tool calls folds to one row a click unfolds.
@@ -467,7 +529,9 @@ fn conversation(
                 .map_or(rows.len(), |n| i + n);
             let run = &rows[i..end];
             let one = |text: String| vec![Span::styled(fit_left(&text, text_w), fg(DIM))];
-            if run.len() == 1 {
+            if run.iter().any(|t| t.detail.is_some()) {
+                run_with_outputs(run, app, text_w, &mut out);
+            } else if run.len() == 1 {
                 out.push((
                     talk_row("tool", GUIDE, one(r.text.clone()), &r.at, text_w, None).into(),
                     None,

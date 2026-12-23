@@ -10,6 +10,7 @@ use crate::ledger::Role;
 pub mod claude;
 pub mod codex;
 pub mod codex_dialog;
+pub mod codex_thread;
 pub mod codex_usage;
 pub mod plain;
 
@@ -106,6 +107,10 @@ pub trait AgentKind: Sync {
     /// A live subagent's transcript (commis).
     fn subagent(&self, lk: &Lookup, session: &str, key: &str) -> Option<PathBuf>;
     fn usage_reader(&self, path: PathBuf) -> Option<Box<dyn UsageReader>>;
+    /// The conversation in a session's file; `None`: the board shows the pane's screen.
+    fn thread(&self, _path: PathBuf) -> Option<crate::thread::Thread> {
+        None
+    }
     fn command(&self, c: &PaneCommand) -> Option<String>;
     /// The key that passes the menu its `Clear` command opened, when `screen` shows one.
     fn clear_menu(&self, _screen: &str) -> Option<&'static str> {
@@ -218,7 +223,7 @@ pub fn ask_with(kind_name: &str) -> &'static str {
     if kind_name == "claude" {
         "with `AskUserQuestion`"
     } else {
-        "with `kitchen ask \"<question>\" --option <a> --option <b>` and end your turn (the answer comes as a message `Answer to #N`)"
+        "with `kitchen ask \"<question>\" --option <a> --option <b>`, not a question tool of your own, and end your turn (the answer comes as a message `Answer to #N`)"
     }
 }
 

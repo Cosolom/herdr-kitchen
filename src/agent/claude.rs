@@ -68,6 +68,9 @@ impl AgentKind for Claude {
     fn usage_reader(&self, path: PathBuf) -> Option<Box<dyn UsageReader>> {
         Some(Box::new(crate::transcript::Cursor::new(path)))
     }
+    fn thread(&self, path: PathBuf) -> Option<crate::thread::Thread> {
+        Some(crate::thread::Thread::new(path))
+    }
     fn command(&self, c: &PaneCommand) -> Option<String> {
         Some(match c {
             PaneCommand::Compact => "/compact".to_string(),

@@ -473,6 +473,7 @@ fn thread() -> ThreadView {
         turn,
         text: text.into(),
         at: at.into(),
+        detail: None,
     };
     ThreadView {
         agent: 11,

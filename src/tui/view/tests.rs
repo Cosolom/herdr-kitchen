@@ -2245,6 +2245,7 @@ fn thread_app(size: crate::tui::app::ThreadSize) -> App {
         turn,
         text: text.into(),
         at: "12:31".into(),
+        detail: None,
     };
     let mut a = app(Tab::Brigade, View::Table);
     a.toggles.thread = size;
@@ -2359,6 +2360,7 @@ fn an_incoming_turn_has_a_bar_in_its_senders_color_and_two_in_a_row_a_gap() {
         turn: Turn::In,
         text: "and the password form".into(),
         at: "12:32".into(),
+        detail: None,
     });
     let b = render(&a, &model(), 160, 40);
     let ls = lines(&b);
@@ -2622,6 +2624,7 @@ fn wheel_over_the_thread_scrolls_it_up_to_its_start() {
             turn: crate::thread::Turn::Out,
             text: format!("line {k}"),
             at: "12:40".into(),
+            detail: None,
         });
     }
     let sel = a.sel_brigade.clone();
@@ -2682,6 +2685,7 @@ fn markdown_app() -> App {
         turn,
         text: text.into(),
         at: at.into(),
+        detail: None,
     };
     let mut a = thread_app(crate::tui::app::ThreadSize::Full);
     let t = a.thread.as_mut().unwrap();
@@ -2799,6 +2803,76 @@ fn a_click_unfolds_one_run_and_folds_it_back() {
     assert!(!text(&render(&a, &m, 160, 40)).contains("kitchen stop 7"));
 }
 
+/// Left click on the first `needle` drawn.
+fn click_on(a: &mut App, needle: &str) {
+    use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    let m = model();
+    let (b, h) = render_hits(a, &m, 160, 40);
+    let (column, row) = spot(&b, needle, needle);
+    let ev = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    crate::tui::app::on_mouse(a, &m, &h, ev, std::time::Instant::now());
+}
+
+#[test]
+fn a_click_shows_a_calls_output_and_hides_it() {
+    // Canvas `Thread` prop `tools = output`: a lone call.
+    let mut a = markdown_app();
+    let rows = &mut a.thread.as_mut().unwrap().rows;
+    rows.truncate(rows.len() - 3);
+    let mut call = rows.last().unwrap().clone();
+    call.turn = crate::thread::Turn::Tool;
+    call.text = "Shell · npm test".into();
+    call.detail = Some("exit 1\n1 failed".into());
+    rows.push(call);
+    let shown = |a: &App| text(&render(a, &model(), 160, 40));
+    let t = shown(&a);
+    assert!(
+        t.contains("▸ Shell · npm test") && !t.contains("1 failed"),
+        "{t}"
+    );
+    click_on(&mut a, "npm test");
+    let t = shown(&a);
+    assert!(
+        t.contains("▾ Shell · npm test") && t.contains("│ exit 1") && t.contains("│ 1 failed"),
+        "{t}"
+    );
+    click_on(&mut a, "1 failed");
+    assert!(!shown(&a).contains("1 failed"), "a click on it hides it");
+}
+
+#[test]
+fn an_open_run_with_outputs_has_a_head_line() {
+    let mut a = markdown_app();
+    let rows = &mut a.thread.as_mut().unwrap().rows;
+    let n = rows.len();
+    rows[n - 2].detail = Some("stopped 7".into());
+    let shown = |a: &App| text(&render(a, &model(), 160, 40));
+    assert!(shown(&a).contains("▸ 3 calls · PowerShell ×2 · Read"));
+    click_on(&mut a, "3 calls");
+    let t = shown(&a);
+    assert!(
+        t.contains("▾ 3 calls")
+            && t.contains("  PowerShell · kitchen status")
+            && t.contains("▸ PowerShell · kitchen stop 7")
+            && !t.contains("stopped 7"),
+        "{t}"
+    );
+    // A call's click shows its output and leaves the run open; the head folds the run.
+    click_on(&mut a, "kitchen stop 7");
+    let t = shown(&a);
+    assert!(
+        t.contains("│ stopped 7") && t.contains("Read · README.md"),
+        "{t}"
+    );
+    click_on(&mut a, "3 calls");
+    assert!(!shown(&a).contains("kitchen stop 7"));
+}
+
 #[test]
 fn thread_placeholders() {
     let mut a = thread_app(crate::tui::app::ThreadSize::Half);
@@ -2808,7 +2882,7 @@ fn thread_placeholders() {
         rows: vec![],
         plain: None,
     });
-    assert!(text(&render(&a, &model(), 160, 40)).contains("no Claude session yet"));
+    assert!(text(&render(&a, &model(), 160, 40)).contains("no session yet"));
     a.sel_brigade = Some(NodeKey::Agent(9));
     assert!(text(&render(&a, &model(), 160, 40)).contains("works inside its cook's session"));
     a.sel_brigade = Some(NodeKey::Agent(7));
@@ -5237,6 +5311,7 @@ accept = { "awin.activity" = "UNKNOWN" }
                 turn: crate::thread::Turn::Out,
                 text: "Checking Partner orders now".into(),
                 at: "10:58".into(),
+                detail: None,
             }],
         });
         let t = text(&render(&a, &m, 160, 40));
@@ -6851,6 +6926,7 @@ fn bench_thread_draw() {
             turn,
             text: body.clone(),
             at: "12:31".into(),
+            detail: None,
         });
     }
     let m = model();

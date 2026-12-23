@@ -42,11 +42,11 @@ human types an answer under "Other".
 <!-- agent: end -->
 <!-- agent: other -->
 Ask every question with `kitchen ask "<question>" --option <a> --option <b>`, never in plain
-text and wait: the human answers on the pass, away from your terminal, and a question in plain
-text never reaches it. Give 2–4 options, the one you recommend first with "(Recommended)" in
-its label; one sentence of context, then the decision. A question with no options to offer
-goes without `--option`. Then end your turn: the answer comes later as a message
-`Answer to #N`, and other messages may come first.
+text and wait, nor with a question tool of your own: the human answers on the pass, away from
+your terminal, and only `kitchen ask` reaches it. Give 2–4 options, the one you recommend first
+with "(Recommended)" in its label; one sentence of context, then the decision. A question with
+no options to offer goes without `--option`. Then end your turn: the answer comes later as a
+message `Answer to #N`, and other messages may come first.
 <!-- agent: end -->
 
 ## Autonomy decides what you may start
