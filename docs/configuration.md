@@ -64,8 +64,19 @@ agent = "claude"                 # this tenant's sous and cooks
 - **Its command, model and effort** come from the levels that name the same agent (or name
   none, under one that does): a `cmd` written for Claude is never handed to another agent.
   `cook_cmd` and `agent_cmd` are the `cmd` of the levels they sit in.
-- **What each agent gets.** Claude Code has everything on the board. Any other agent runs as a
-  plain one:
+- **Claude Code** has everything on the board.
+- **Codex** (`agent = "codex"`) has, on the board: tokens, context, model, the session's name,
+  compact, restart (`/new`), resume, and adopting a thread. What differs from Claude:
+  - its approval menus go on the pass; "No, and tell Codex what to do differently" is an option
+    that also takes words. Any other question it asks with `kitchen ask`;
+  - kitchen adds its home to the folders Codex may write in (`--add-dir`), so `kitchen` works
+    inside Codex's sandbox. The approval and sandbox modes stay yours. If Codex still asks for
+    each `kitchen` command, allow them once with "don't ask again";
+  - its cost is an estimate from [prices](#prices);
+  - the board shows its pane's screen instead of the thread;
+  - Herdr must report it: `herdr integration install codex`. Open Codex once in each tenant's
+    `root` to trust the folder.
+- **Any other agent** runs as a plain one:
   - kitchen starts it with its `cmd` and follows its status through Herdr; a blocked screen
     goes on the pass as it is;
   - it asks you with `kitchen ask` and gets your answer as a message (see
@@ -75,14 +86,33 @@ agent = "claude"                 # this tenant's sous and cooks
     Kitchen writes no skills or hooks into a tenant that runs no Claude role;
   - the board shows its pane's screen instead of the thread, `—` for cost and context, and
     compact and restart dimmed;
-  - woken after its pane lost it, it starts anew with its role file or its brief (no resume).
+  - woken after its pane lost it, it starts anew with its role file or its brief (no resume);
+  - it needs a `cmd`, and `model` and `effort` do not reach it: put its flags in the `cmd`.
 
-  The thread, cost, context, compact, restart and the session's name are Claude's only for
-  now, and so are `model` and `effort` (put another agent's flags in its `cmd`). A plain agent
-  needs a `cmd`, except `codex`.
+  The role file, `kitchen ask` and "no skills or hooks" hold for Codex too.
 - **A running agent keeps its agent.** The ledger records each agent's kind when it starts;
   a later change of `agent` applies to the agents started after it. An adopted thread goes on
   in the agent it was made by.
+
+## Prices
+
+Claude Code reports its cost through its status line. Nothing reports Codex's, so kitchen
+estimates it from the session's tokens and the prices you give, in USD per million tokens (look
+them up on the provider's page):
+
+```toml
+[prices."<model>"]               # the model's name as the board shows it
+input = 0.0                      # input that was not cached
+cached_input = 0.0
+output = 0.0
+```
+
+- All three are required. The bus reads a change within a tick.
+- **Without a model's price** the agent's cost is unknown: `—` on the board, no budget counts it,
+  and `kitchen status` names the agent. A session that used two models needs both prices.
+- **Today's spend** counts only today's part: what an adopted or older session had used before is
+  left out, by its share of the tokens.
+- It is an estimate: a ChatGPT plan bills in its own way.
 
 ## Autonomy
 

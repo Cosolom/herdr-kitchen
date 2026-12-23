@@ -76,8 +76,9 @@ Linux x86_64 and Windows; elsewhere it builds with Rust.
 
 ## Status
 
-Used daily by its author on real projects. Agents are Claude Code only for now; other agents
-(Codex first) are planned. Expect rough edges and a changing ledger schema.
+Used daily by its author on real projects, with Claude Code agents. Codex agents are new and not
+yet proven in daily use; any other agent runs in a [plain mode](docs/configuration.md#agents).
+Expect rough edges and a changing ledger schema.
 
 ## License
 

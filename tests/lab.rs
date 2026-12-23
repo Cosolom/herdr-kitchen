@@ -1169,3 +1169,117 @@ fn lab_image_path_in_a_dialog_answer() {
     }
     api.close_tab(&tab).unwrap();
 }
+
+/// A Codex cook end to end (spec: any agent §5.5), launched with the adapter's own line: it
+/// asks with `kitchen ask`, gets the answer, reports `done`; its tokens and context are in the
+/// ledger. Spends the Codex quota of whoever runs it.
+#[test]
+#[ignore]
+fn lab_codex_cook() {
+    use kitchen::agent::AgentKind;
+    use kitchen::ledger::{Ledger, NewAgent, QKind, Role};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let api = lab();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = lab_cfg(&dir.path().join("home"), &lab_cwd());
+    // The pane runs this build's `kitchen` against the throwaway home.
+    let mut env = home_env(&cfg);
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_kitchen"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    env.insert("PATH".into(), path.to_string_lossy().into_owned());
+    let db = cfg.home.join(".state").join("ledger.sqlite");
+    let ledger = Ledger::open(&db).unwrap();
+    let codex = kitchen::agent::codex::Codex;
+    let line = codex
+        .line(
+            &ctx(&api, &ledger, &cfg, None),
+            &kitchen::agent::Launch {
+                role: Role::Cook,
+                tenant: cfg.tenants.first(),
+                cmd: &codex.default_cmd().unwrap(),
+                name: "probe@lab",
+                dir: &lab_cwd(),
+                model: None,
+                effort: Some("low"),
+                resume: None,
+                first: None,
+            },
+        )
+        .unwrap();
+    let (pane, tab) = lab_claude_with(&api, &lab_cwd(), &env, &line);
+    let cook = ledger
+        .register_agent(NewAgent {
+            tenant: Some("lab".into()),
+            role: Some(Role::Cook),
+            pane_id: pane.clone(),
+            name: "probe".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    ledger.set_kind(cook, "codex").unwrap();
+    ledger.create_task("lab", "LAB-1", "probe", cook).unwrap();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let bus = {
+        let (stop, db, lock) = (
+            stop.clone(),
+            db.clone(),
+            cfg.home.join(".state").join("bus.lock"),
+        );
+        std::thread::spawn(move || {
+            let api = HerdrClient::from_env().unwrap();
+            let ledger = Ledger::open(&db).unwrap();
+            let opts = kitchen::bus::BusOpts {
+                tick: Duration::from_secs(1),
+                ..Default::default()
+            };
+            kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
+        })
+    };
+    let wait = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        while !ok() {
+            assert!(
+                Instant::now() < deadline,
+                "{what}:\n{}",
+                api.read_visible(&pane, 40).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    };
+    api.agent_prompt(
+        &pane,
+        "Run this shell command exactly, then end your turn and wait for the answer: \
+         kitchen ask \"Pick a color\" --option red --option blue. When the answer comes, name \
+         the color and run: kitchen done",
+    )
+    .unwrap();
+    let asked = || {
+        let open = ledger.human_queue().unwrap();
+        open.into_iter().find(|q| q.kind == QKind::Ask)
+    };
+    wait("no ask filed", &|| asked().is_some());
+    kitchen::commands::answer::answer(
+        &ctx(&api, &ledger, &cfg, None),
+        asked().unwrap().id,
+        kitchen::commands::answer::Reply::Option(2),
+    )
+    .unwrap();
+    wait("the task is not done", &|| {
+        ledger.task_of(cook).unwrap().unwrap().status == "done"
+    });
+    wait("no tokens in the ledger", &|| {
+        let a = ledger.agent(cook).unwrap().unwrap();
+        a.tokens > Some(0) && a.ctx_peak_k > Some(0) && a.model.is_some()
+    });
+    stop.store(true, Ordering::Relaxed);
+    bus.join().unwrap();
+    api.close_tab(&tab).unwrap();
+}

@@ -92,7 +92,9 @@ Then `kitchen install-skills` for every tenant (the skills change with kitchen),
 
 ## Known gaps
 
-- **Agents are Claude Code only** for now (other agents are planned).
+- **Codex agents are new:** the board shows a Codex agent's screen, not its thread, and its
+  cost only with [prices](configuration.md#prices). Other agents run in a
+  [plain mode](configuration.md#agents).
 - **Budgets need the pane's cost:** a Claude status line that reports it to Herdr
   (`templates/statusline-cost.sh`). Without it the board shows `$—` and a budget never stops a
   hire.

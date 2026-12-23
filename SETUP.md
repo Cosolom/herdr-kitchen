@@ -8,8 +8,9 @@ questions on the way.
 
 Kitchen is a Herdr plugin: a **chef** (one orchestrator), one **sous** per project ("tenant")
 that hires **cooks** (one Claude Code session per task), and **the pass**, one queue of every
-question an agent waits on. **Kitchen's agents are Claude Code sessions** (other agents are
-planned, not there yet): the user needs Claude Code even if you are another agent.
+question an agent waits on. **This guide sets up Claude Code agents**: the user needs Claude Code
+even if you are another agent. Codex agents work too but are new and set by hand afterwards
+(`docs/configuration.md`, "Agents"); say so if the user asks for them.
 
 ## How to ask
 
