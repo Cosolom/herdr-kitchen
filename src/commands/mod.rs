@@ -56,7 +56,8 @@ pub struct Ctx<'a> {
     /// `HERDR_PANE_ID` of the calling pane, if run inside Herdr.
     pub pane_id: Option<String>,
     pub state_dir: PathBuf,
-    pub projects_dir: PathBuf,
+    /// Where the agents' sessions are found.
+    pub lookup: crate::agent::Lookup,
     pub cwd: PathBuf,
     /// Directory of the running `kitchen` binary; prepended to PATH in new panes.
     pub exe_dir: Option<PathBuf>,
@@ -77,7 +78,7 @@ impl<'a> Ctx<'a> {
             cfg,
             pane_id: None,
             state_dir,
-            projects_dir: crate::transcript::default_projects_dir(),
+            lookup: Default::default(),
             cwd: cfg.home.clone(),
             exe_dir: std::env::current_exe()
                 .ok()
@@ -87,13 +88,6 @@ impl<'a> Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// Where the agents' sessions are found.
-    pub fn lookup(&self) -> crate::agent::Lookup {
-        crate::agent::Lookup {
-            claude_projects: self.projects_dir.clone(),
-        }
-    }
-
     /// The live kitchen agent bound to the calling pane.
     pub fn caller(&self) -> anyhow::Result<Option<Agent>> {
         match &self.pane_id {
@@ -385,7 +379,7 @@ pub(crate) mod testkit {
                 cfg: &self.cfg,
                 pane_id: pane.map(String::from),
                 state_dir: self.dir.path().join("state"),
-                projects_dir: self.dir.path().join("projects"),
+                lookup: crate::agent::Lookup::under(&self.dir.path().join("projects")),
                 cwd: self.cfg.tenants[0].root.clone(),
                 exe_dir: None,
             }

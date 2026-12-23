@@ -8,6 +8,8 @@ use crate::commands::Ctx;
 use crate::ledger::Role;
 
 pub mod claude;
+pub mod codex;
+pub mod codex_usage;
 pub mod plain;
 
 /// What a launch line needs. `cmd` is the command resolved from the config for this role.
@@ -108,7 +110,6 @@ pub trait AgentKind: Sync {
     }
 }
 
-/// The adapter for a kind's name: `claude`, else plain.
 /// `text` as an agent of `kind_name` reads it: unmarked lines stay; a block between
 /// `<!-- agent: claude -->` (or `<!-- agent: other -->`) and `<!-- agent: end -->` stays only
 /// for that kind (`other`: every kind but Claude); the marker lines go.
@@ -206,19 +207,18 @@ pub fn ask_with(kind_name: &str) -> &'static str {
     }
 }
 
+/// The adapter for a kind's name: `claude`, `codex`, else plain.
 pub fn kind(name: &str) -> &'static dyn AgentKind {
     match name {
         "claude" => &claude::Claude,
+        "codex" => &codex::Codex,
         _ => &plain::Plain,
     }
 }
 
-/// The command a kind runs when the config names none: its adapter's, else the binary of an
-/// agent kitchen knows by name (`codex` before its adapter exists), else none.
+/// The command a kind runs when the config names none.
 pub fn default_cmd(name: &str) -> Option<Vec<String>> {
-    kind(name)
-        .default_cmd()
-        .or_else(|| ["codex"].contains(&name).then(|| vec![name.to_string()]))
+    kind(name).default_cmd()
 }
 
 /// The adapter of an agent row.
@@ -228,7 +228,9 @@ pub fn of(a: &crate::ledger::Agent) -> &'static dyn AgentKind {
 
 /// A session by id, whichever agent made it (Claude first).
 pub fn session_any(lk: &Lookup, id: &str) -> Option<SessionInfo> {
-    [kind("claude")].into_iter().find_map(|k| k.session(lk, id))
+    [kind("claude"), kind("codex")]
+        .into_iter()
+        .find_map(|k| k.session(lk, id))
 }
 
 /// The usage of an agent's session so far, read whole through its kind's adapter.
@@ -244,6 +246,29 @@ pub fn usage(lk: &Lookup, kind_name: &str, session: &str) -> Option<crate::trans
 pub struct Lookup {
     /// Claude Code's projects dir (`~/.claude/projects`).
     pub claude_projects: PathBuf,
+    /// Codex's home (`$CODEX_HOME`, else `~/.codex`).
+    pub codex_home: PathBuf,
+}
+
+impl Default for Lookup {
+    /// This machine's.
+    fn default() -> Self {
+        Self {
+            claude_projects: crate::transcript::default_projects_dir(),
+            codex_home: codex::default_home(),
+        }
+    }
+}
+
+impl Lookup {
+    /// Claude's sessions right in `dir`, Codex's home in `dir/codex` (tests).
+    #[cfg(test)]
+    pub fn under(dir: &std::path::Path) -> Self {
+        Self {
+            claude_projects: dir.to_path_buf(),
+            codex_home: dir.join("codex"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -289,9 +314,7 @@ mod tests {
         let proj = dir.path().join("C--repo");
         std::fs::create_dir_all(&proj).unwrap();
         std::fs::write(proj.join("s-1.jsonl"), "{\"cwd\":\"C:/repo\"}\n").unwrap();
-        let lk = Lookup {
-            claude_projects: dir.path().to_path_buf(),
-        };
+        let lk = Lookup::under(dir.path());
         let s = session_any(&lk, "s-1").expect("found");
         assert_eq!(
             (s.kind, s.path, s.cwd),
@@ -316,8 +339,25 @@ mod tests {
     }
 
     #[test]
-    fn the_registry_knows_claude_and_falls_back_to_plain() {
+    fn session_any_finds_either_agents_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let lk = Lookup::under(dir.path());
+        let id = codex::tests::ID;
+        assert_eq!(session_any(&lk, id), None);
+        codex::tests::rollout(&lk.codex_home, "2026-12-21", id, codex::tests::ROLLOUT);
+        assert_eq!(session_any(&lk, id).map(|s| s.kind), Some("codex"));
+        let proj = dir.path().join("C--repo");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("s-1.jsonl"), "{\"cwd\":\"C:/repo\"}\n").unwrap();
+        assert_eq!(session_any(&lk, "s-1").map(|s| s.kind), Some("claude"));
+    }
+
+    #[test]
+    fn the_registry_knows_its_agents_and_falls_back_to_plain() {
         assert_eq!(kind("claude").name(), "claude");
+        assert_eq!(kind("codex").name(), "codex");
+        assert_eq!(default_cmd("codex"), Some(vec!["codex".to_string()]));
+        assert!(kind("codex").resumes());
         assert_eq!(kind("opencode").name(), "plain");
         assert_eq!(
             kind("claude").default_cmd(),

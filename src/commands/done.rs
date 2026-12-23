@@ -61,7 +61,7 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
     }
     let usage = session
         .as_deref()
-        .and_then(|s| crate::agent::usage(&ctx.lookup(), &me.kind, s));
+        .and_then(|s| crate::agent::usage(&ctx.lookup, &me.kind, s));
     let recorded = ctx.ledger.retro_recorded(me.id)?;
     if let Some(u) = &usage
         && u.ctx_peak >= u64::from(k) * 1000
@@ -255,6 +255,20 @@ mod tests {
         let t = k.ledger.task_of(a).unwrap().unwrap();
         assert_eq!(t.status, "done");
         assert_eq!(t.retro.as_deref(), Some("✓"));
+    }
+
+    #[test]
+    fn a_codex_cook_over_the_threshold_owes_a_retro() {
+        use crate::agent::codex::tests::{ID, ROLLOUT, rollout};
+        let k = Kit::new();
+        let a = cook_with_task(&k, ID);
+        k.ledger.set_kind(a, "codex").unwrap();
+        let c = k.ctx(Some("p1"));
+        let body = ROLLOUT.replace("\"input_tokens\":3000,", "\"input_tokens\":250000,");
+        rollout(&c.lookup.codex_home, "2026-12-21", ID, &body);
+        let e = done(&c, "done").unwrap_err();
+        assert_eq!(exit_code(&e), Some(RETRO_REQUIRED), "{e}");
+        assert!(e.to_string().contains("250k"), "{e}");
     }
 
     #[test]

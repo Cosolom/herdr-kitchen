@@ -294,15 +294,7 @@ pub fn read_thread(
         return Ok(none);
     };
     if cache.get(&agent).is_none_or(|(s, _)| *s != session) {
-        // The thread is read from Claude Code's transcript; other agents show none yet.
-        let lk = crate::agent::Lookup {
-            claude_projects: projects.to_path_buf(),
-        };
-        let Some(path) = crate::agent::of(&a)
-            .session(&lk, &session)
-            .filter(|s| s.kind == "claude")
-            .map(|s| s.path)
-        else {
+        let Some(path) = crate::transcript::find(&session, projects) else {
             return Ok(none);
         };
         cache.insert(agent, (session, crate::thread::Thread::new(path)));
@@ -565,7 +557,7 @@ impl Env {
                 .ok()
                 .filter(|s| !s.is_empty()),
             state_dir: self.state.clone(),
-            projects_dir: crate::transcript::default_projects_dir(),
+            lookup: Default::default(),
             cwd: self.home.clone(),
             exe_dir: std::env::current_exe()
                 .ok()

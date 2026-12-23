@@ -48,8 +48,8 @@ pub struct BusOpts {
     pub max_backoff: Duration,
     /// Test hook: return after this many (re)subscriptions.
     pub max_cycles: Option<u32>,
-    /// Where Claude Code keeps transcripts (live token sampling).
-    pub projects_dir: std::path::PathBuf,
+    /// Where the agents keep their sessions (live token sampling).
+    pub lookup: crate::agent::Lookup,
     /// The kitchen home: scheduled jobs (inspector) run on every tick. `None`: no jobs.
     pub home: Option<std::path::PathBuf>,
 }
@@ -61,7 +61,7 @@ impl Default for BusOpts {
             settle: SETTLE,
             max_backoff: Duration::from_secs(30),
             max_cycles: None,
-            projects_dir: crate::transcript::default_projects_dir(),
+            lookup: Default::default(),
             home: None,
         }
     }
@@ -781,7 +781,7 @@ pub fn run(
     let initial = Duration::from_secs(1).min(opts.max_backoff);
     let mut backoff = initial;
     let mut stats = RunStats::default();
-    let mut sampler = Sampler::new(opts.projects_dir.clone());
+    let mut sampler = Sampler::new(opts.lookup.clone());
     let mut inspector = opts.home.as_ref().map(|home| {
         crate::inspector::exec::Inspector::new(
             home.clone(),
@@ -1002,11 +1002,9 @@ pub struct Sampler {
 const RENAME_RETRY: Duration = Duration::from_secs(300);
 
 impl Sampler {
-    pub fn new(projects_dir: std::path::PathBuf) -> Self {
+    pub fn new(lookup: crate::agent::Lookup) -> Self {
         Self {
-            lookup: crate::agent::Lookup {
-                claude_projects: projects_dir,
-            },
+            lookup,
             cursors: HashMap::new(),
             titles: HashMap::new(),
             renamed: HashMap::new(),
@@ -1154,14 +1152,15 @@ impl Sampler {
     }
 }
 
+/// A lookup that finds no session.
+#[cfg(test)]
+fn no_sessions() -> crate::agent::Lookup {
+    crate::agent::Lookup::under(&std::env::temp_dir().join("kitchen-no-projects"))
+}
+
 #[cfg(test)]
 fn tick(api: &dyn HerdrApi, ledger: &Ledger, subscribed: &[String]) -> anyhow::Result<bool> {
-    tick_with(
-        api,
-        ledger,
-        subscribed,
-        &mut Sampler::new(std::env::temp_dir().join("kitchen-no-projects")),
-    )
+    tick_with(api, ledger, subscribed, &mut Sampler::new(no_sessions()))
 }
 
 /// Record spend baselines, sample cost/session and transcript usage, notify pending
@@ -1264,7 +1263,7 @@ mod tests {
             settle: Duration::from_millis(5),
             max_backoff: Duration::from_millis(5),
             max_cycles: Some(2),
-            projects_dir: std::env::temp_dir().join("kitchen-no-projects"),
+            lookup: no_sessions(),
             home: None,
         }
     }
@@ -1865,7 +1864,7 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let a = add(&l, Role::Cook, "t", "p1");
         l.set_session(a, "s1").unwrap();
-        let mut s = Sampler::new(dir.path().to_path_buf());
+        let mut s = Sampler::new(crate::agent::Lookup::under(dir.path()));
         tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
         let ag = l.agent(a).unwrap().unwrap();
         assert_eq!(ag.tokens, Some(130_000));
@@ -1887,7 +1886,7 @@ mod tests {
         let other = add(&l, Role::Cook, "t", "p2");
         l.set_kind(other, "opencode").unwrap();
         l.set_session(other, "s2").unwrap();
-        let mut s = Sampler::new(dir.path().to_path_buf());
+        let mut s = Sampler::new(crate::agent::Lookup::under(dir.path()));
         tick_with(&f, &l, &["p1".to_string(), "p2".to_string()], &mut s).unwrap();
         assert_eq!(l.agent(claude).unwrap().unwrap().tokens, Some(40_000));
         assert_eq!(l.agent(other).unwrap().unwrap().tokens, None);
@@ -1922,7 +1921,7 @@ mod tests {
         l.set_session(a, "s1").unwrap();
         let cook = l.agent(a).unwrap().unwrap();
         let c = l.commis_start(&cook, "k1", "Explore").unwrap();
-        let mut s = Sampler::new(dir.path().to_path_buf());
+        let mut s = Sampler::new(crate::agent::Lookup::under(dir.path()));
         tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
         let me = |id| {
             let ag = l.agent(id).unwrap().unwrap();
@@ -1973,7 +1972,7 @@ mod tests {
         let sous = add(&l, Role::Sous, "t", "p2");
         l.set_session(sous, "s2").unwrap();
         let panes = ["p1".to_string(), "p2".to_string()];
-        let mut s = Sampler::new(dir.path().to_path_buf());
+        let mut s = Sampler::new(crate::agent::Lookup::under(dir.path()));
         tick_with(&f, &l, &panes, &mut s).unwrap();
         assert_eq!(
             f.count("agent_prompt"),
@@ -2004,6 +2003,64 @@ mod tests {
     }
 
     #[test]
+    fn the_sampler_reads_a_codex_agent() {
+        use crate::agent::codex::tests::{ID, ROLLOUT, rollout};
+        let dir = tempfile::tempdir().unwrap();
+        let lk = crate::agent::Lookup::under(dir.path());
+        rollout(&lk.codex_home, "2026-12-21", ID, ROLLOUT);
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Working);
+        let l = Ledger::open_memory().unwrap();
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.set_kind(cook, "codex").unwrap();
+        l.set_session(cook, ID).unwrap();
+        let mut s = Sampler::new(lk);
+        tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
+        let a = l.agent(cook).unwrap().unwrap();
+        assert_eq!(a.tokens, Some(5060));
+        assert_eq!(a.ctx_window, Some(258_400));
+        assert_eq!(
+            (a.model.as_deref(), a.effort.as_deref()),
+            (Some("gpt-6.3-astra"), Some("low"))
+        );
+    }
+
+    #[test]
+    fn a_codex_session_named_otherwise_gets_rename() {
+        use crate::agent::codex::tests::{ID, ROLLOUT, rollout};
+        let dir = tempfile::tempdir().unwrap();
+        let lk = crate::agent::Lookup::under(dir.path());
+        rollout(&lk.codex_home, "2026-12-21", ID, ROLLOUT);
+        let index = lk.codex_home.join("session_index.jsonl");
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Idle);
+        let l = Ledger::open_memory().unwrap();
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.set_kind(cook, "codex").unwrap();
+        l.set_session(cook, ID).unwrap();
+        let mut s = Sampler::new(lk);
+        for _ in 0..2 {
+            tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
+        }
+        let sent = |f: &FakeHerdr| -> Vec<String> {
+            f.calls()
+                .into_iter()
+                .filter(|c| c.starts_with("agent_prompt"))
+                .collect()
+        };
+        assert_eq!(sent(&f), vec!["agent_prompt p1 /rename cook-p1@t"]);
+        // Codex wrote the name into its index: nothing more to send.
+        std::fs::write(
+            &index,
+            format!("{{\"id\":\"{ID}\",\"thread_name\":\"cook-p1@t\"}}\n"),
+        )
+        .unwrap();
+        s.renamed.clear();
+        tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
+        assert_eq!(sent(&f).len(), 1);
+    }
+
+    #[test]
     fn rename_skips_an_agent_without_rename() {
         let f = FakeHerdr::new();
         f.add_pane("p1", "w1", AgentStatus::Idle);
@@ -2011,7 +2068,7 @@ mod tests {
         let cook = add(&l, Role::Cook, "t", "p1");
         l.set_kind(cook, "opencode").unwrap();
         let a = l.agent(cook).unwrap().unwrap();
-        let mut s = Sampler::new(std::env::temp_dir().join("kitchen-no-projects"));
+        let mut s = Sampler::new(no_sessions());
         s.titles.insert(cook, Some("old@t".into()));
         s.rename_stale(&f, &f.snapshot().unwrap(), &[a]);
         assert_eq!(f.count("agent_prompt"), 0, "{:?}", f.calls());
@@ -2027,7 +2084,7 @@ mod tests {
         let a = add(&l, Role::Cook, "t", "p1");
         l.set_session(a, "s1").unwrap();
         for _ in 0..2 {
-            let mut s = Sampler::new(dir.path().to_path_buf());
+            let mut s = Sampler::new(crate::agent::Lookup::under(dir.path()));
             tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
             tick_with(&f, &l, &["p1".to_string()], &mut s).unwrap();
         }

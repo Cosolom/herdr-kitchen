@@ -470,9 +470,10 @@ mod tests {
         // An agent kitchen has no adapter for has no session to resume: it starts again with
         // its role (a sous) or its task's brief (a cook).
         let mut k = Kit::new();
-        k.cfg.tenants[0].agent = Some("codex".into());
+        k.cfg.defaults.agent = Some("opencode".into());
+        k.cfg.defaults.agent_cmd = vec!["opencode".into()];
         let sous = k.agent(Role::Sous, "ps");
-        k.ledger.set_kind(sous, "codex").unwrap();
+        k.ledger.set_kind(sous, "opencode").unwrap();
         assert!(wake(&k.ctx(None), sous).unwrap().contains("already awake"));
         k.api.set_agent("ps", None);
         let out = wake(&k.ctx(None), sous).unwrap();
@@ -484,13 +485,13 @@ mod tests {
             .find(|c| c.starts_with("send_text ps"))
             .expect("launched");
         assert!(
-            line.contains("codex") && line.contains("Read ") && line.contains("sous.md"),
+            line.contains("opencode") && line.contains("Read ") && line.contains("sous.md"),
             "{line}"
         );
         assert!(!line.contains("resume"), "{line}");
 
         let cook = k.agent(Role::Cook, "p1");
-        k.ledger.set_kind(cook, "codex").unwrap();
+        k.ledger.set_kind(cook, "opencode").unwrap();
         let briefs = k.ctx(None).state_dir.join("briefs");
         std::fs::create_dir_all(&briefs).unwrap();
         let old = briefs.join(format!("{cook}-t-t-1-20261221-1000.md"));
@@ -539,7 +540,7 @@ mod tests {
 
         // A cook never given a brief (an adopted thread) has nothing to start from.
         let bare = k.agent(Role::Cook, "p2");
-        k.ledger.set_kind(bare, "codex").unwrap();
+        k.ledger.set_kind(bare, "opencode").unwrap();
         std::fs::write(
             briefs.join(format!("{bare}-t-t-2-20261221-1300.md")),
             "stale",
@@ -551,6 +552,28 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("no brief")
+        );
+    }
+
+    #[test]
+    fn an_asleep_codex_cook_resumes_its_session() {
+        let mut k = Kit::new();
+        k.cfg.tenants[0].agent = Some("codex".into());
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.set_kind(cook, "codex").unwrap();
+        k.ledger.set_session(cook, "s-1").unwrap();
+        k.api.set_agent("p1", None);
+        let out = wake(&k.ctx(None), cook).unwrap();
+        assert!(out.contains("woke") && out.contains("s-1"), "{out}");
+        let line = k
+            .api
+            .calls()
+            .into_iter()
+            .find(|c| c.starts_with("send_text p1"))
+            .expect("resumed");
+        assert!(
+            line.contains("codex resume 's-1' --add-dir ") && !line.contains("Read "),
+            "{line}"
         );
     }
 
@@ -596,15 +619,16 @@ mod tests {
     fn a_prompt_to_an_asleep_plain_sous_starts_it_first() {
         // No session to resume: without the start the prompt would go into a bare shell.
         let mut k = Kit::new();
-        k.cfg.tenants[0].agent = Some("codex".into());
+        k.cfg.defaults.agent = Some("opencode".into());
+        k.cfg.defaults.agent_cmd = vec!["opencode".into()];
         let sous = k.agent(Role::Sous, "ps");
-        k.ledger.set_kind(sous, "codex").unwrap();
+        k.ledger.set_kind(sous, "opencode").unwrap();
         k.api.set_agent("ps", None);
         crate::commands::assign::assign(&k.ctx(None), "t", "T-9", None).unwrap();
         let calls = k.api.calls();
         let start = calls
             .iter()
-            .position(|c| c.starts_with("send_text ps") && c.contains("codex"))
+            .position(|c| c.starts_with("send_text ps") && c.contains("opencode"))
             .expect("started");
         let prompt = calls
             .iter()

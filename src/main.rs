@@ -484,7 +484,7 @@ fn ctx(e: &Env) -> anyhow::Result<Ctx<'_>> {
             .ok()
             .filter(|s| !s.is_empty()),
         state_dir: e.state.clone(),
-        projects_dir: kitchen::transcript::default_projects_dir(),
+        lookup: Default::default(),
         cwd: std::env::current_dir()?,
         exe_dir: std::env::current_exe()
             .ok()

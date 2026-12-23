@@ -857,7 +857,9 @@ mod tests {
             .find(|c| c.starts_with("send_text"))
             .unwrap();
         assert!(
-            launch.contains(" codex 'Read ") && !launch.contains("--settings"),
+            launch.contains(" codex --add-dir ")
+                && launch.contains(" 'Read ")
+                && !launch.contains("--settings"),
             "{launch}"
         );
     }

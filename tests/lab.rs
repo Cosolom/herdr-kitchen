@@ -493,7 +493,7 @@ fn ctx<'a>(
         cfg,
         pane_id: pane.map(String::from),
         state_dir: cfg.home.join(".state"),
-        projects_dir: kitchen::transcript::default_projects_dir(),
+        lookup: Default::default(),
         cwd: cfg.home.clone(),
         exe_dir: None,
     }

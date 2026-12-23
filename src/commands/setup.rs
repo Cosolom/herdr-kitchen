@@ -1462,8 +1462,8 @@ mod tests {
         // Herdr may report a session for any agent; kitchen cannot resume one without an
         // adapter, so the chef starts again with its role, in its pane or in a new tab.
         let mut k = Kit::new();
-        k.cfg.defaults.agent = Some("codex".into());
-        k.cfg.defaults.agent_cmd = vec!["codex".into()];
+        k.cfg.defaults.agent = Some("opencode".into());
+        k.cfg.defaults.agent_cmd = vec!["opencode".into()];
         start_chef(&k.ctx(None)).unwrap();
         let chef = k.ledger.chef().unwrap().unwrap();
         k.ledger.set_session(chef.id, "s-chef").unwrap();
@@ -1476,7 +1476,7 @@ mod tests {
             .rfind(|c| c.starts_with("send_text"))
             .unwrap();
         assert!(
-            last.contains("codex") && last.contains("Read ") && last.contains("chef.md"),
+            last.contains("opencode") && last.contains("Read ") && last.contains("chef.md"),
             "{last}"
         );
 

@@ -199,9 +199,9 @@ impl HerdrApi for FakeHerdr {
             self.set_agent(pane_id, Some("claude"));
             self.set_status(pane_id, AgentStatus::Idle);
         }
-        // Starting Codex in the pane, likewise.
-        if text.split_whitespace().next() == Some("codex") {
-            self.set_agent(pane_id, Some("codex"));
+        // Starting (or resuming) Codex or another agent in the pane, likewise.
+        if let Some(agent @ ("codex" | "opencode")) = text.split_whitespace().next() {
+            self.set_agent(pane_id, Some(agent));
             self.set_status(pane_id, AgentStatus::Idle);
         }
         Ok(())

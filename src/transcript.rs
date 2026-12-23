@@ -20,6 +20,58 @@ pub struct Usage {
     /// The model's context window in tokens, when the transcript reports it (Claude Code's
     /// does not).
     pub window: Option<u64>,
+    /// Tokens per model, for agents whose cost kitchen estimates (`[prices]`); empty for
+    /// Claude Code, whose cost Herdr reports.
+    pub by_model: std::collections::BTreeMap<String, ModelTokens>,
+}
+
+/// Tokens a session spent on one model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ModelTokens {
+    /// Input without its cached part; cache writes count here.
+    pub input: u64,
+    pub cached: u64,
+    pub output: u64,
+}
+
+/// What a JSONL file gained since `offset`.
+pub(crate) struct Gained {
+    buf: Vec<u8>,
+    /// Where the last complete line ends.
+    complete: usize,
+    /// The file is shorter than what was already read: it is read from the start again.
+    pub restarted: bool,
+}
+
+impl Gained {
+    /// The complete lines.
+    pub fn lines(&self) -> impl Iterator<Item = &[u8]> {
+        self.buf[..self.complete].split(|&b| b == b'\n')
+    }
+    /// The half-written last line; empty without one.
+    pub fn tail(&self) -> &[u8] {
+        &self.buf[self.complete..]
+    }
+}
+
+/// Read what `path` gained since `offset` and move `offset` past its complete lines.
+pub(crate) fn gained(path: &Path, offset: &mut u64) -> std::io::Result<Gained> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    let restarted = f.metadata()?.len() < *offset;
+    if restarted {
+        *offset = 0;
+    }
+    f.seek(SeekFrom::Start(*offset))?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)?;
+    let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    *offset += complete as u64;
+    Ok(Gained {
+        buf,
+        complete,
+        restarted,
+    })
 }
 
 /// Default location of Claude Code transcripts.
@@ -108,22 +160,16 @@ impl Cursor {
     }
 
     fn read(&mut self, include_tail: bool) -> std::io::Result<Usage> {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut f = std::fs::File::open(&self.path)?;
-        let len = f.metadata()?.len();
-        if len < self.offset {
-            *self = Self::new(self.path.clone());
+        let g = gained(&self.path, &mut self.offset)?;
+        if g.restarted {
+            self.seen.clear();
+            self.usage = Usage::default();
         }
-        f.seek(SeekFrom::Start(self.offset))?;
-        let mut buf = Vec::new();
-        f.read_to_end(&mut buf)?;
-        let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        for line in buf[..complete].split(|&b| b == b'\n') {
+        for line in g.lines() {
             self.count(line);
         }
-        self.offset += complete as u64;
-        if include_tail && complete < buf.len() {
-            self.count(&buf[complete..]);
+        if include_tail {
+            self.count(g.tail());
         }
         Ok(self.usage.clone())
     }

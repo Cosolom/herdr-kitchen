@@ -1,4 +1,4 @@
-//! Adopting an existing Claude session as a cook: the checks `kitchen assign --session` and
+//! Adopting an existing session (Claude Code's or Codex's) as a cook: the checks `kitchen assign --session` and
 //! `kitchen spawn --resume` share.
 
 use std::path::{Path, PathBuf};
@@ -25,10 +25,11 @@ pub fn locate(ctx: &Ctx, session_id: &str) -> anyhow::Result<Session> {
     {
         anyhow::bail!("invalid session id {session_id:?}");
     }
-    let s = crate::agent::session_any(&ctx.lookup(), session_id).ok_or_else(|| {
+    let s = crate::agent::session_any(&ctx.lookup, session_id).ok_or_else(|| {
         anyhow::anyhow!(
-            "no transcript for session {session_id} under {}",
-            ctx.projects_dir.display()
+            "no transcript for session {session_id} under {} (Claude Code) or {} (Codex)",
+            ctx.lookup.claude_projects.display(),
+            ctx.lookup.codex_home.join("sessions").display()
         )
     })?;
     let cwd = s
@@ -160,6 +161,58 @@ mod tests {
             (s.id.as_str(), s.transcript.as_path(), s.cwd.as_path()),
             ("s-1", path.as_path(), root.as_path())
         );
+    }
+
+    #[test]
+    fn a_codex_thread_is_adopted_as_codex() {
+        use crate::agent::codex::tests::{ID, ROLLOUT, rollout};
+        let k = Kit::new();
+        k.agent(Role::Sous, "ps");
+        let c = k.ctx(None);
+        let root = k.cfg.tenants[0].root.to_string_lossy().replace('\\', "/");
+        let body = ROLLOUT.replace("C:/work/repo-t", &root);
+        let path = rollout(&c.lookup.codex_home, "2026-12-21", ID, &body);
+        let s = locate(&c, ID).unwrap();
+        assert_eq!((s.kind, s.transcript), ("codex", path));
+        crate::commands::assign::assign_with(
+            &c,
+            &crate::commands::assign::AssignArgs {
+                tenant: Some("t"),
+                task: "T-9",
+                note: None,
+                session: Some(ID),
+                short: Some("umbrella"),
+                r#ref: None,
+            },
+        )
+        .unwrap();
+        let a = k.ledger.session_assignment("t", "T-9").unwrap().unwrap();
+        assert_eq!(a.kind, "codex");
+        crate::commands::spawn::spawn(
+            &k.ctx(Some("ps")),
+            &crate::commands::spawn::SpawnArgs {
+                tenant: "t".into(),
+                task: "T-9".into(),
+                title: "Umbrella".into(),
+                r#ref: None,
+                short: String::new(),
+                steps: None,
+                prompt_file: None,
+                worktree: false,
+                model: None,
+                allow_commis: false,
+                force: false,
+                resume: true,
+                to: None,
+            },
+        )
+        .unwrap();
+        let cook = k
+            .ledger
+            .live_agent_by_session(ID)
+            .unwrap()
+            .expect("the cook holds the session");
+        assert_eq!(cook.kind, "codex");
     }
 
     #[test]
