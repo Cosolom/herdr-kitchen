@@ -68,10 +68,10 @@ Linux x86_64 and Windows; elsewhere it builds with Rust.
 | [Getting started](docs/GETTING-STARTED.md) | the roles, a first day, the keys that matter |
 | [Install](docs/install.md) | manual install, the kitchen home, requirements |
 | [Configuration](docs/configuration.md) | `kitchen.toml`: tenants, autonomy, language, agent settings, lean cooks, worktrees |
-| [The board](docs/board.md) | tabs, keys, mouse, the thread, what needs you |
+| [The board](docs/board.md) | tabs, keys, mouse, the thread, what needs you, notices |
 | [Cooks](docs/cooks.md) | names, steps, tracker subtasks, commis, staffing plans |
 | [Scheduled checks](docs/inspector.md) | jobs, verdicts, the reaction ladder, triage |
-| [Commands](docs/commands.md) | every `kitchen` command |
+| [Commands](docs/commands.md) | every `kitchen` command, `kitchen notice` (information for you, with a read receipt) among them |
 | [Development](docs/development.md) | tests, the lab session, rebuild and restart, releases |
 
 ## Status

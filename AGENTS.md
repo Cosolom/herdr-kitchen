@@ -428,15 +428,15 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   lines go into Claude's dialog whole (seen in `kitchen-lab`), to other agents joined. Found
   live: Shift+Enter made a space. Not yet seen live on the board (no ledger migration; reload
   is the author's call).
-- **Notices** (2026-12-23, canvas `PassNotice`, draft): `kitchen notice` puts information in
-  front of the author and tells its sender when it was read or answered (`notice read` /
-  `answer`, human only; through `outbox`; a closed sender's sous hears instead). `notice list
-  [--unread]`, `UNREAD NOTICES` in `kitchen status`, `notice_remind` (4h). Ledger v22
-  `notices`. Spec `docs/private/specs/2026-12-23-kitchen-notice-design.md`. Done: the CLI, the
-  ledger, the delivery. Next, once the author has seen the canvas: the board, then the sous
-  skill (post a notice after a chat request) and the chef skill (unread ones at day start);
-  until then no skill names the command, the board does not show a notice. Not yet run live
-  (reload migrates the live ledger to v22: author's call).
+- **Notices** (2026-12-23, canvas `PassNotice`): `kitchen notice` puts information in front of the
+  author and tells its sender when it was read or answered (`notice read` / `answer`, human only;
+  through `outbox`; a closed sender's sous hears instead). `notice list [--unread]`, `UNREAD
+  NOTICES` in `kitchen status`, `notice_remind` (4h). Ledger v22 `notices`. Spec
+  `docs/private/specs/2026-12-23-kitchen-notice-design.md`. Since 2026-12-24 on the board
+  (`view::notice`, `Model::pass_items`: overdue ones, questions, the others newest first; the tab
+  reads `the pass 3 ◇2`) and in the skills: the sous posts one after a chat request, the chef lists
+  the unread ones at day start. Not yet run live (reload migrates the live ledger to v22: author's
+  call; tenants need `install-skills`).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

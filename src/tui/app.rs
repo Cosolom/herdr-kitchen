@@ -10,7 +10,7 @@ use ratatui::crossterm::event::{
 use serde::{Deserialize, Serialize};
 
 pub use super::editor::Editor;
-use super::model::{Disp, Model, Node, NodeKey, NodeRole};
+use super::model::{Disp, Model, Node, NodeKey, NodeRole, NoticeRow, PassItem};
 use crate::commands::answer::Reply;
 use crate::config::Autonomy;
 use crate::ledger::QKind;
@@ -309,6 +309,11 @@ pub enum Input {
         qid: i64,
         text: Editor,
     },
+    /// The human's own words on a notice with options.
+    Notice {
+        id: i64,
+        text: Editor,
+    },
     /// Why a WARN is ok (or a fail): the reason the board shows.
     Triage {
         tenant: String,
@@ -325,6 +330,7 @@ impl Input {
     pub fn editor(&self) -> Option<&Editor> {
         match self {
             Input::Answer { text, .. }
+            | Input::Notice { text, .. }
             | Input::Message { text, .. }
             | Input::Chef(text)
             | Input::Assign { text, .. }
@@ -343,6 +349,7 @@ impl Input {
             Input::Chef(_) => DraftKey::Chef,
             Input::Assign { tenant, .. } => DraftKey::Assign(tenant.clone()),
             Input::Comment { qid, .. } => DraftKey::Comment(*qid),
+            Input::Notice { id, .. } => DraftKey::Notice(*id),
             Input::Triage {
                 tenant,
                 job,
@@ -357,6 +364,7 @@ impl Input {
     fn editor_mut(&mut self) -> Option<&mut Editor> {
         match self {
             Input::Answer { text, .. }
+            | Input::Notice { text, .. }
             | Input::Message { text, .. }
             | Input::Chef(text)
             | Input::Assign { text, .. }
@@ -380,6 +388,7 @@ pub enum DraftKey {
     Comment(i64),
     /// `tenant/job/check` and ok or fail.
     Triage(String, bool),
+    Notice(i64),
 }
 
 impl DraftKey {
@@ -402,6 +411,13 @@ pub enum Act {
     ResendAsk(i64),
     DropAsk(i64),
     Snooze(i64),
+    /// The human read a notice; or chose an option of it, wrote a text, or both.
+    NoticeRead(i64),
+    NoticeAnswer {
+        id: i64,
+        option: Option<u8>,
+        text: Option<String>,
+    },
     Message {
         agent: i64,
         text: String,
@@ -550,6 +566,15 @@ pub enum Target {
         qid: i64,
         n: u8,
     },
+    /// A notice in the pass list, one of its options (1-based), and its text (for the wheel).
+    NoticeRow(i64),
+    NoticeOption {
+        id: i64,
+        n: u8,
+    },
+    NoticeBody,
+    /// A link: a click opens it in the browser.
+    Url(String),
     /// The pass's buttons and its answer line, acting on the selected item as their key
     /// (`i`, `o`, `s`, `z`, `⏎`).
     PassKey(char),
@@ -679,6 +704,14 @@ impl Act {
         }
     }
 
+    /// The item of the pass this act settles: one act at a time goes for each.
+    pub fn settles(&self) -> Option<PassItem> {
+        match self {
+            Act::NoticeRead(id) | Act::NoticeAnswer { id, .. } => Some(PassItem::Notice(*id)),
+            _ => self.decides().map(PassItem::Question),
+        }
+    }
+
     /// A decision in the words of the pass: the option's key and label, the typed text.
     fn said(&self, q: &crate::ledger::Question) -> String {
         let option = |n: &u8| {
@@ -716,6 +749,13 @@ impl App {
     /// About to send `act`. False when a decision on the same question is still on its way:
     /// this one must not go (a second click).
     pub fn mark_sent(&mut self, act: &Act, m: &Model) -> bool {
+        if let Some(PassItem::Notice(id)) = act.settles() {
+            if self.notices_sent.contains_key(&id) {
+                return false;
+            }
+            self.notices_sent.insert(id, None);
+            return true;
+        }
         let Some(qid) = act.decides() else {
             return true;
         };
@@ -750,10 +790,68 @@ impl App {
         }
     }
 
+    /// The human's word on notice `id` is on its way.
+    pub fn notice_sent(&self, id: i64) -> bool {
+        self.notices_sent.contains_key(&id)
+    }
+
+    /// `settle_sent` for a notice.
+    pub fn settle_notice(&mut self, id: i64, at: chrono::DateTime<chrono::Utc>) {
+        if let Some(s) = self.notices_sent.get_mut(&id) {
+            *s = Some(at);
+        }
+    }
+
+    /// The selected item of the pass.
+    pub fn pass_at(&self) -> Option<PassItem> {
+        self.sel_pass
+            .map(PassItem::Question)
+            .or(self.sel_notice.map(PassItem::Notice))
+    }
+
+    fn pick_pass(&mut self, item: Option<PassItem>) {
+        (self.sel_pass, self.sel_notice) = match item {
+            Some(PassItem::Question(q)) => (Some(q), None),
+            Some(PassItem::Notice(n)) => (None, Some(n)),
+            None => (None, None),
+        };
+    }
+
+    /// The selected notice, when the pass's selection is one.
+    pub fn notice<'a>(&self, m: &'a Model) -> Option<&'a NoticeRow> {
+        let Some(PassItem::Notice(id)) = self.pass_at() else {
+            return None;
+        };
+        m.notices.iter().find(|n| n.notice.id == id)
+    }
+
+    /// How far the selected notice's text is scrolled: another notice starts at its top.
+    pub fn notice_scroll(&self) -> usize {
+        match (self.sel_notice, self.notice_scroll) {
+            (Some(id), (of, by)) if id == of => by,
+            _ => 0,
+        }
+    }
+
+    fn scroll_notice(&mut self, up: bool, by: usize) {
+        let Some(id) = self.sel_notice else { return };
+        let max = self.notice_max.get();
+        let cur = self.notice_scroll().min(max);
+        let to = if up {
+            cur.saturating_sub(by)
+        } else {
+            (cur + by).min(max)
+        };
+        self.notice_scroll = (id, to);
+    }
+
     /// Before a new model is shown: let go of the decisions whose outcome it knows, put the
     /// rows of the others back. A question gone while selected hands the selection to its
     /// agent's next one (a multi-question dialog's next tab).
     pub fn hold_sent(&mut self, m: &mut Model) {
+        // A settled notice is gone from the model (or, after an error, unread again).
+        self.notices_sent
+            .retain(|_, at| at.is_none_or(|t| m.now < t));
         let mut over: Vec<(i64, i64)> = vec![];
         self.sent.retain(|qid, s| {
             let known = s.settled.is_some_and(|t| m.now >= t);
@@ -824,7 +922,14 @@ pub struct App {
     /// Where the mouse is (column, row), from the terminal's motion events.
     pub hover: Option<(u16, u16)>,
     pub sel_brigade: Option<NodeKey>,
+    /// The question selected on the pass; it goes before `sel_notice` (`pass_at`), so setting
+    /// it alone selects it.
     pub sel_pass: Option<i64>,
+    pub sel_notice: Option<i64>,
+    /// How far a notice's text is scrolled (its number, rows), and how far it can be in the
+    /// last drawn frame (set by the view).
+    notice_scroll: (i64, usize),
+    pub notice_max: std::cell::Cell<usize>,
     pub sel_history: usize,
     /// Inspector: the selected tenant and row of its job table.
     pub sel_insp_tenant: Option<String>,
@@ -849,6 +954,8 @@ pub struct App {
     pub multi_on: HashMap<i64, BTreeSet<u8>>,
     /// Decisions on their way, by question.
     sent: HashMap<i64, Sent>,
+    /// Notices whose reading or answer is on its way, and when that act was over.
+    notices_sent: HashMap<i64, Option<chrono::DateTime<chrono::Utc>>>,
     pub input: Input,
     /// Text of boxes closed with Esc, by addressee; the open box holds its own.
     drafts: HashMap<DraftKey, Editor>,
@@ -1290,6 +1397,9 @@ impl App {
             Act::PlanReturn { qid, comment } => {
                 (DraftKey::Comment(*qid), Editor::with_text(true, comment))
             }
+            Act::NoticeAnswer {
+                id, text: Some(t), ..
+            } => (DraftKey::Notice(*id), Editor::with_text(true, t)),
             Act::Triage {
                 tenant,
                 job,
@@ -1470,11 +1580,16 @@ impl App {
                 self.reset_thread_view();
             }
         }
-        match m.pass.iter().position(|r| Some(r.qid) == self.sel_pass) {
-            Some(i) => self.last_pass_idx = i,
+        let items = m.pass_items();
+        let at = self.pass_at();
+        match items.iter().position(|i| Some(*i) == at) {
+            Some(i) => {
+                self.last_pass_idx = i;
+                self.pick_pass(at);
+            }
             None => {
-                let i = self.last_pass_idx.min(m.pass.len().saturating_sub(1));
-                self.sel_pass = m.pass.get(i).map(|r| r.qid);
+                let i = self.last_pass_idx.min(items.len().saturating_sub(1));
+                self.pick_pass(items.get(i).copied());
             }
         }
         self.sel_history = self.sel_history.min(m.history.len().saturating_sub(1));
@@ -1732,21 +1847,19 @@ impl App {
     }
 
     fn move_pass(&mut self, m: &Model, delta: isize, wrap: bool) {
-        if m.pass.is_empty() {
+        let items = m.pass_items();
+        if items.is_empty() {
             return;
         }
-        let n = m.pass.len() as isize;
-        let cur = m
-            .pass
-            .iter()
-            .position(|r| Some(r.qid) == self.sel_pass)
-            .unwrap_or(0) as isize;
+        let n = items.len() as isize;
+        let at = self.pass_at();
+        let cur = items.iter().position(|i| Some(*i) == at).unwrap_or(0) as isize;
         let i = if wrap {
             (cur + delta).rem_euclid(n)
         } else {
             (cur + delta).clamp(0, n - 1)
         } as usize;
-        self.sel_pass = Some(m.pass[i].qid);
+        self.pick_pass(Some(items[i]));
         self.last_pass_idx = i;
     }
 
@@ -2091,6 +2204,14 @@ fn mouse(
                 app.scroll_thread(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
                 return None;
             }
+            // Over a notice's text the wheel scrolls it.
+            if matches!(
+                hits.at(ev.column, ev.row),
+                Some(Target::NoticeBody | Target::Url(_))
+            ) {
+                app.scroll_notice(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
+                return None;
+            }
             let code = if ev.kind == MouseEventKind::ScrollDown {
                 KeyCode::Down
             } else {
@@ -2201,6 +2322,21 @@ fn mouse(
             (app.sel_pass == Some(qid))
                 .then(|| on_pass(app, m, plain(KeyCode::Char((b'0' + n) as char))))?
         }
+        Target::NoticeRow(id) => {
+            app.toggles.tab = Tab::Pass;
+            app.pick_pass(Some(PassItem::Notice(id)));
+            app.sync(m);
+            let n = app.notice(m)?;
+            (double && n.notice.id == id).then_some(Act::Focus(n.notice.agent_id))
+        }
+        Target::NoticeOption { id, n } => {
+            app.pick_pass(Some(PassItem::Notice(id)));
+            app.sync(m);
+            (app.sel_notice == Some(id))
+                .then(|| on_pass(app, m, plain(KeyCode::Char((b'0' + n) as char))))?
+        }
+        Target::NoticeBody => None,
+        Target::Url(url) => crate::subtasks::is_web_url(&url).then_some(Act::OpenUrl(url)),
         Target::PassKey(c) => on_pass(
             app,
             m,
@@ -2401,6 +2537,11 @@ fn send(app: &mut App, input: Input) -> Option<Act> {
             Some(Act::Assign { tenant, task, note })
         }
         Input::Comment { qid, .. } => Some(Act::PlanReturn { qid, comment: t }),
+        Input::Notice { id, .. } => Some(Act::NoticeAnswer {
+            id,
+            option: None,
+            text: Some(t),
+        }),
         Input::Triage {
             tenant,
             job,
@@ -2970,6 +3111,46 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     }
 }
 
+/// Keys on a selected notice (canvas `PassNotice`): ⏎ reads one without options, a digit or
+/// a text answers one with them. No snooze and nothing to hand to the sous.
+fn on_notice(app: &mut App, n: &NoticeRow, k: KeyEvent) -> Option<Act> {
+    match k.code {
+        KeyCode::PageUp | KeyCode::PageDown => {
+            app.scroll_notice(k.code == KeyCode::PageUp, THREAD_PAGE);
+            return None;
+        }
+        KeyCode::Char('o') => return Some(Act::Focus(n.notice.agent_id)),
+        _ => {}
+    }
+    let id = n.notice.id;
+    if app.notice_sent(id) {
+        return None;
+    }
+    let options = n.notice.options.len();
+    match k.code {
+        KeyCode::Enter if options == 0 => Some(Act::NoticeRead(id)),
+        KeyCode::Enter => {
+            app.status = "pick an option with its digit or a click, or i to type".into();
+            None
+        }
+        KeyCode::Char(c @ '1'..='9') if usize::from(c as u8 - b'0') <= options => {
+            Some(Act::NoticeAnswer {
+                id,
+                option: Some(c as u8 - b'0'),
+                text: None,
+            })
+        }
+        KeyCode::Char('i') if options > 0 => {
+            app.open(Input::Notice {
+                id,
+                text: Editor::new(true),
+            });
+            None
+        }
+        _ => None,
+    }
+}
+
 fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     match k.code {
         KeyCode::Up | KeyCode::Char('k') => {
@@ -2985,6 +3166,9 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             return None;
         }
         _ => {}
+    }
+    if let Some(n) = app.notice(m) {
+        return on_notice(app, n, k);
     }
     let qid = app.sel_pass?;
     let row = m.pass.iter().find(|r| r.qid == qid)?;

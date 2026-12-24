@@ -14,7 +14,7 @@ even when the bus is not running.
 | Tab | What |
 |---|---|
 | brigade | chef → tenants (sous) → cooks → commis, as a table with tree lines; all levels, or one level at a time like folders. `$` and tokens as own / subtree. What needs you stands out (below). The top bar's segments switch levels (`tree │ one level`), focus (`all │ needs you`); the settings (`,`) show or hide columns (`progress ctx model $ tok`); kept in `.state/tui.toml`. |
-| the pass | every question waiting for you as a card, by tenant priority then age: the question with its own line breaks, what the asker's terminal showed before it, options and buttons to click, staffing plans with checkboxes. On a low screen the terminal gives way first, then the frames, then the question's end; every option stays. |
+| the pass | every question waiting for you as a card, by tenant priority then age: the question with its own line breaks, what the asker's terminal showed before it, options and buttons to click, staffing plans with checkboxes. On a low screen the terminal gives way first, then the frames, then the question's end; every option stays. After the questions, the unread notices from `kitchen notice` (`◇`): information nobody waits on, so the tab counts them apart (`the pass 3 ◇2`). The text is markdown, a click opens a link; one button `Got it`, or the options it came with. Unread for `notice_remind` (4h), a notice turns amber and goes to the top. |
 | history | tasks newest first: status, $, tokens, context peak, retro, duration. |
 | inspector | scheduled jobs per tenant: tenants with check counts (`✓ ▲ ✕ ?`), each job's kind, schedule, last and next run, verdict and the ladder step it reached, checks expanded under a job with several; the selected row's message, last runs, ladder, log, or its cook's thread. |
 
@@ -28,7 +28,8 @@ On the pass: `1-9` pick an option, `i` type an answer, `o` open in Herdr, `s` le
 `z` snooze 30 min, `n` next; on a plan `1-9` toggle an item, space toggles all, `⏎` approves the
 checked ones, `e` returns it with a comment, `x` rejects it. While your answer is on its way,
 `◌ sending…` with the answer stands in place of the options; if it did not arrive, they come
-back and the status line says why. On the inspector: `↑↓` job or
+back and the status line says why. On a notice: `⏎` got it, or `1-9` / `i` when it has options,
+`PgUp` / `PgDn` scroll its text, `o` opens the sender. On the inspector: `↑↓` job or
 check, `←→` tenant, `r` run now, `p` pause / resume the job or the check, `P` the tenant, `a` ack
 (stop paging), `⏎` open the run directory in Herdr. Its buttons do the same by mouse:
 - `[‖ pause all]` (no key) stops every tenant and the chef;

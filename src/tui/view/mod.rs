@@ -7,6 +7,7 @@ mod help;
 mod history;
 mod input_box;
 mod inspector;
+mod notice;
 mod pass;
 mod settings;
 mod table;
@@ -131,6 +132,9 @@ fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
         Target::PassRow(_)
             | Target::PassOption { .. }
             | Target::PassKey(_)
+            | Target::NoticeRow(_)
+            | Target::NoticeOption { .. }
+            | Target::Url(_)
             | Target::PlanItem { .. }
     ) {
         return;

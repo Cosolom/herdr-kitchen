@@ -38,6 +38,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         &[
             "↑↓ move · n next · 1-9 answer with that option · i type your own answer",
             "o (or a double click on a question) open the asker in herdr · s let sous decide · z snooze 30m",
+            "◇ a notice, nobody waits: ⏎ got it (or 1-9 / i) · PgUp PgDn or wheel scroll · click a link",
         ],
     ),
     (
@@ -51,8 +52,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         &[
             "the box wraps and grows · ⏎ send · ←→↑↓ Home End move · ctrl+←→ by word",
             "esc keeps the text as a draft for that addressee (✎ on its row): answer the pass, then i continues it; a failed send comes back as one",
-            "shift+⏎, alt+⏎ or ctrl+j: a new line, in every box but assign",
-            "before Herdr 0.9.5 shift+⏎ and ctrl+j may arrive as a plain ⏎ and send: use alt+⏎ there",
+            "shift+⏎, alt+⏎ or ctrl+j: a new line, in every box but assign (before Herdr 0.9.5 only alt+⏎)",
             "ctrl+z undo · ctrl+y redo · a paste lands whole · ctrl+s stash (⇣): another goes first, then it's back",
             "alt+v (or an empty paste) in any box: the clipboard's image is saved to a file and [image: <path>] goes into the text; the agent reads it",
         ],

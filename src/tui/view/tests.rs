@@ -1589,7 +1589,7 @@ pub fn render_hits(app: &App, m: &Model, w: u16, h: u16) -> (Buffer, crate::tui:
 }
 
 /// (x, y) of the first `needle` on the first line containing `line_has`.
-fn spot(b: &Buffer, line_has: &str, needle: &str) -> (u16, u16) {
+pub fn spot(b: &Buffer, line_has: &str, needle: &str) -> (u16, u16) {
     let ls = lines(b);
     let y = ls
         .iter()

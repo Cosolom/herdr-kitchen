@@ -91,6 +91,26 @@ The human may write to you directly ("look at X", "fix Y"), with no assignment. 
 - In `auto` mode no proposal is needed: hire within `max_cooks` and the budget. In `plan`
   mode put it in a staffing plan instead (a `human` assignment does not count there).
 
+### What the human must read: a notice
+
+After you finish a chat request whose result the human must read or act on (a finding, a draft
+sent, a reply received), also post it with `kitchen notice` (options for the likely next steps,
+or no options for a plain "read" button). Decisions still go to the pass as questions (see
+"Asking the human").
+
+```
+kitchen notice --task <ID or slug> --title "<one line: the finding itself>" --body-file <md> \
+  [--option "<next step>"]... [--link <url>]...
+```
+
+- The body is markdown, short, and readable without your terminal: what was asked, what you
+  found, what follows from it. Put the source (a thread, a task) in `--link`.
+- Nobody waits on a notice: go on with your work. The answer comes later as a message: `The
+  human read notice #N` needs nothing more; a chosen option or a text is a request, handle it
+  like any other task from chat.
+- `kitchen notice list --unread` shows what the human has not read yet. Do not post it again:
+  kitchen moves an old one to the top of the pass.
+
 ## Staffing plans (`plan` mode)
 
 At day start, and whenever kitchen tells you a cook slot is free, propose who to hire:

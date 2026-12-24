@@ -15,7 +15,7 @@ agent_cmd = ["claude"]          # sous and chef
 retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked above this
 autonomy = "command"             # command | plan | auto
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
-# notice_remind = "4h"           # a notice unread this long counts as overdue
+# notice_remind = "4h"           # a notice unread this long goes to the top of the pass
 
 [[tenant]]
 id = "example-tenant"

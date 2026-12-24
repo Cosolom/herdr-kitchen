@@ -14,7 +14,7 @@ use super::app::{
     thread_agent,
 };
 use super::burst::{Burst, classify};
-use super::model::{Inputs, Model, TenantView, build_model};
+use super::model::{Inputs, Model, PassItem, TenantView, build_model};
 use super::presence;
 use crate::commands::{self, Ctx};
 use crate::config::Config;
@@ -39,6 +39,10 @@ pub fn execute(ctx: &Ctx, act: &Act) -> anyhow::Result<String> {
         Act::ResendAsk(qid) => commands::ask::resend(ctx, *qid),
         Act::DropAsk(qid) => commands::ask::drop_answer(ctx, *qid),
         Act::Snooze(qid) => pass::snooze(ctx, *qid, 30),
+        Act::NoticeRead(id) => commands::notice::read(ctx, *id),
+        Act::NoticeAnswer { id, option, text } => {
+            commands::notice::answer(ctx, *id, *option, text.as_deref())
+        }
         Act::Message { agent: id, text } => agent::message(ctx, *id, text),
         Act::SaveImage(_) => {
             crate::clipboard::save_image(&crate::clipboard::images_dir(&ctx.state_dir))
@@ -400,6 +404,15 @@ pub fn load_inputs_seen(
         {
             i.plan_items.insert(q.id, ledger.plan_items(q.id)?);
         }
+        for notice in ledger.notices(None, true)? {
+            i.notices.push(super::model::NoticeIn {
+                who: ledger
+                    .agent(notice.agent_id)?
+                    .map_or_else(|| "?".into(), |a| a.name),
+                lang: cfg.lang(&notice.tenant),
+                notice,
+            });
+        }
         for q in ledger.queued_prompts(None)? {
             *i.queued.entry(q.agent_id).or_default() += 1;
         }
@@ -527,8 +540,8 @@ pub enum Done {
     Err(String),
     /// An act that failed: a sent text goes back to its draft.
     Failed(Act, String),
-    /// The act that decided this pass question is over, well or not (`App::settle_sent`).
-    Settled(i64, chrono::DateTime<chrono::Utc>),
+    /// The act that decided this item of the pass is over, well or not (`App::settle_sent`).
+    Settled(PassItem, chrono::DateTime<chrono::Utc>),
     Screen(i64, String),
     Thread(ThreadView),
     /// The clipboard's image saved for a box (`Act::SaveImage`).
@@ -685,12 +698,12 @@ fn spawn_worker(env: std::sync::Arc<Env>, rx: Receiver<Req>, tx: Sender<Done>, p
                 continue;
             }
             let decided = match &req {
-                Req::Act(a) => a.decides(),
+                Req::Act(a) => a.settles(),
                 _ => None,
             };
             let settle = || {
-                if let Some(qid) = decided {
-                    let _ = tx.send(Done::Settled(qid, chrono::Utc::now()));
+                if let Some(item) = decided {
+                    let _ = tx.send(Done::Settled(item, chrono::Utc::now()));
                 }
             };
             let Some(api) = Env::api() else {
@@ -896,7 +909,8 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                         };
                         app.status = format!("error: {e}{kept}");
                     }
-                    Done::Settled(qid, at) => app.settle_sent(qid, at),
+                    Done::Settled(PassItem::Question(qid), at) => app.settle_sent(qid, at),
+                    Done::Settled(PassItem::Notice(id), at) => app.settle_notice(id, at),
                     Done::Screen(q, s) => app.screen = Some((q, s)),
                     Done::Thread(t) => app.thread = Some(t),
                     Done::ImageSaved { key, path } => {
@@ -1074,6 +1088,53 @@ mod tests {
         .unwrap();
         assert!(out.contains("answered"), "{out}");
         assert!(k.api.calls().contains(&"send_keys p1 2".to_string()));
+    }
+
+    #[test]
+    fn a_notice_reaches_the_board_and_its_answer_the_sender() {
+        let mut k = Kit::new();
+        k.cfg.tenants[0].language = Some(crate::lang::Lang::Ru);
+        let sous = k.agent(Role::Sous, "ps");
+        let post = |title: &str| {
+            k.ledger
+                .add_notice(&crate::ledger::NewNotice {
+                    tenant: "t".into(),
+                    agent_id: sous,
+                    task_id: "T-1".into(),
+                    title: title.into(),
+                    body: "b".into(),
+                    options: vec!["Wait".into()],
+                    links: vec![],
+                    remind_after: Duration::from_secs(60),
+                })
+                .unwrap()
+        };
+        let (a, b) = (post("one"), post("two"));
+        let shown = || {
+            let (i, _) = load_inputs(&k.ledger, &k.cfg, None);
+            assert!(i.human.is_empty(), "no question");
+            i.notices
+        };
+        let n = shown();
+        assert_eq!((n[0].notice.id, n[1].notice.id), (b, a), "newest first");
+        assert_eq!(n[0].lang, crate::lang::Lang::Ru);
+        assert_eq!(n[0].who, k.ledger.agent(sous).unwrap().unwrap().name);
+        let c = k.ctx(None);
+        execute(&c, &Act::NoticeRead(a)).unwrap();
+        execute(
+            &c,
+            &Act::NoticeAnswer {
+                id: b,
+                option: Some(1),
+                text: None,
+            },
+        )
+        .unwrap();
+        assert!(shown().is_empty());
+        let told = k.ledger.queued_prompts(None).unwrap();
+        assert_eq!(told.len(), 2);
+        assert!(told.iter().all(|t| t.agent_id == sous));
+        assert!(told[1].text.contains("chose 'Wait'"), "{}", told[1].text);
     }
 
     #[test]

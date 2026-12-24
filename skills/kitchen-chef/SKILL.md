@@ -18,6 +18,9 @@ work yourself and never read tenant repositories: each tenant has its own **sous
 - **Started bare**: run `kitchen status` (if it says you are not registered, run `kitchen
   register --role chef`) and give the human a short summary: which tenants have a sous, active
   cooks, the pass.
+- **At the start of the day** (a bare start, or the human's first message of the day, such as
+  "good morning"): also run `kitchen notice list --unread` and list the unread notices, one line
+  each: tenant, number, title, age. They wait on the board's pass; only the human marks one read.
 - A restarted chef usually continues its old conversation (kitchen resumes the session): just go
   on from there.
 

@@ -259,6 +259,8 @@ pub struct Inputs {
     pub snoozed: u32,
     /// Items of every plan shown on the pass, by question id.
     pub plan_items: HashMap<i64, Vec<crate::ledger::PlanItem>>,
+    /// Unread notices (`kitchen notice`), newest first.
+    pub notices: Vec<NoticeIn>,
     /// Newest tasks first (history tab).
     pub history: Vec<TaskRow>,
     /// Subtask lists of live cooks' tasks, by (tenant, task id).
@@ -283,6 +285,34 @@ pub struct PassRow {
     pub delegated: bool,
     /// A decided plan whose decision did not reach the sous.
     pub undelivered: bool,
+}
+
+/// An unread notice as the refresh read it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoticeIn {
+    pub notice: crate::ledger::Notice,
+    /// Its sender's name, kept when the sender has closed since.
+    pub who: String,
+    /// The tenant's language: the button's label.
+    pub lang: crate::lang::Lang,
+}
+
+/// An unread notice on the pass (canvas `PassNotice`): nobody waits on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoticeRow {
+    pub notice: crate::ledger::Notice,
+    pub who: String,
+    pub lang: crate::lang::Lang,
+    pub age: String,
+    /// Unread past the tenant's `notice_remind`: on top of the pass, amber.
+    pub overdue: bool,
+}
+
+/// What the pass lists: a question (its qid) or a notice (its own number).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassItem {
+    Question(i64),
+    Notice(i64),
 }
 
 /// One line of the history tab.
@@ -707,6 +737,8 @@ pub struct Model {
     pub tree: Node,
     pub pass: Vec<PassRow>,
     pub delegated: Vec<PassRow>,
+    /// Unread notices, newest first. Apart from `pass`: nothing counts them as questions.
+    pub notices: Vec<NoticeRow>,
     pub history: Vec<HistRow>,
     pub totals: Totals,
     pub snoozed: u32,
@@ -798,6 +830,17 @@ pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Dura
         tree: build_tree(i),
         pass,
         delegated,
+        notices: i
+            .notices
+            .iter()
+            .map(|n| NoticeRow {
+                age: age(&n.notice.created_at, i.now),
+                overdue: n.notice.overdue(i.now),
+                notice: n.notice.clone(),
+                who: n.who.clone(),
+                lang: n.lang,
+            })
+            .collect(),
         history: history_rows(&i.history, i.now),
         totals: totals(i),
         snoozed: i.snoozed,
@@ -831,6 +874,20 @@ pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Dura
 }
 
 impl Model {
+    /// The pass in the order it is listed: overdue notices, the questions, other notices.
+    pub fn pass_items(&self) -> Vec<PassItem> {
+        let notices = |overdue: bool| {
+            self.notices
+                .iter()
+                .filter(move |n| n.overdue == overdue)
+                .map(|n| PassItem::Notice(n.notice.id))
+        };
+        notices(true)
+            .chain(self.pass.iter().map(|r| PassItem::Question(r.qid)))
+            .chain(notices(false))
+            .collect()
+    }
+
     /// The group `tenant` belongs to, if any.
     pub fn group_of(&self, tenant: &str) -> Option<&str> {
         self.groups

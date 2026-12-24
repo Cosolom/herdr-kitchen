@@ -265,6 +265,14 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
                 t.on_pass.to_string(),
                 lit(fg(if t.on_pass > 0 { RED } else { DIM })),
             ));
+            // Unread notices, apart from the questions: amber once one is overdue.
+            if !m.notices.is_empty() {
+                let late = m.notices.iter().any(|n| n.overdue);
+                row.push(Span::styled(
+                    format!(" ◇{}", m.notices.len()),
+                    lit(fg(if late { AMBER } else { BLUE })),
+                ));
+            }
         }
         // Inspector: what needs a look (WARN, FAIL, UNKNOWN, a job file error), as the rows
         // count it; nothing when all is well.
@@ -458,6 +466,7 @@ pub fn status_line(app: &App, w: u16) -> Line<'static> {
         Input::Filter(t) => typed(" / ".into(), t),
         // The box shows what you type; the status line keeps the status.
         Input::Answer { .. }
+        | Input::Notice { .. }
         | Input::Message { .. }
         | Input::Chef(_)
         | Input::Assign { .. }
@@ -508,6 +517,26 @@ pub fn footer(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Line<'static
             ("/", "filter"),
             ("q", "quit"),
         ],
+        Tab::Pass if let Some(n) = app.notice(m) => {
+            if n.notice.options.is_empty() {
+                &[
+                    ("↑↓", "move"),
+                    ("⏎", "got it"),
+                    ("PgUp PgDn", "scroll"),
+                    ("o", "open"),
+                    ("n", "next"),
+                ]
+            } else {
+                &[
+                    ("↑↓", "move"),
+                    ("1-9", "answer"),
+                    ("i", "type"),
+                    ("PgUp PgDn", "scroll"),
+                    ("o", "open"),
+                    ("n", "next"),
+                ]
+            }
+        }
         Tab::Pass => &[
             ("↑↓", "move"),
             ("1-9", "answer"),

@@ -45,6 +45,15 @@ impl Lang {
         }
     }
 
+    /// The button of a notice with no options (`kitchen notice`).
+    pub fn notice_read(self) -> &'static str {
+        if self.ru() {
+            "Ознакомлен"
+        } else {
+            "Got it"
+        }
+    }
+
     /// Options of a sous report question: ack, with a fix also ack + assign and assign alone,
     /// and last a run of the job now.
     pub fn report_options(self, fix: bool) -> Vec<String> {

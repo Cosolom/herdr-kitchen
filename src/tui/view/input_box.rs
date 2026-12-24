@@ -159,6 +159,7 @@ pub fn draw(
 pub fn bottom_title(app: &App, m: &Model) -> Option<String> {
     match &app.input {
         Input::Answer { qid, .. } => Some(format!("answer #{qid}")),
+        Input::Notice { id, .. } => Some(format!("answer notice #{id}")),
         Input::Message { agent, .. } => Some(
             match app.selected_node(m).filter(|n| n.agent_id == Some(*agent)) {
                 Some(n) => to(&n),

@@ -12,14 +12,15 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::inspector::envelope::Verdict;
 use crate::ledger::{Phase, Purpose, QKind, RunRow};
-use crate::tui::app::{App, Hits, Target};
+use crate::tui::app::{App, DraftKey, Hits, Target};
 use crate::tui::inspector::clock;
-use crate::tui::model::{Model, Node, NodeKey, PassRow};
+use crate::tui::model::{Model, Node, NodeKey, PassItem, PassRow};
 use crate::tui::theme::{
     self, AMBER, BORDER, COOK, DIM, GREEN, PANEL_BG, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit,
 };
 
 use super::inspector::{Btn, button, buttons_left};
+use super::notice;
 
 fn fg(c: Color) -> St {
     St::default().fg(c)
@@ -130,6 +131,46 @@ fn card_text(r: &PassRow, w: usize, m: &Model) -> Vec<String> {
     rows
 }
 
+/// One card of the queue: its head line and at most two rows of text.
+struct Card {
+    item: PassItem,
+    lines: Vec<Line<'static>>,
+    /// Its frame when selected.
+    color: Color,
+    /// Decided, on its way.
+    sent: bool,
+}
+
+fn card(item: PassItem, w: usize, app: &App, m: &Model) -> Option<Card> {
+    Some(match item {
+        PassItem::Question(qid) => {
+            let i = m.pass.iter().position(|r| r.qid == qid)?;
+            let r = &m.pass[i];
+            let mut lines = vec![card_head(r, i + 1, w, app, m)];
+            lines.extend(
+                card_text(r, w, m)
+                    .into_iter()
+                    .map(|t| Line::styled(t, fg(TEXT))),
+            );
+            Card {
+                item,
+                lines,
+                color: RED,
+                sent: app.sent(qid).is_some(),
+            }
+        }
+        PassItem::Notice(id) => {
+            let n = m.notices.iter().find(|n| n.notice.id == id)?;
+            Card {
+                item,
+                lines: notice::card(n, w, app, m),
+                color: notice::color(n),
+                sent: app.notice_sent(id),
+            }
+        }
+    })
+}
+
 /// The queue. Cards in frames; when they do not all fit, two plain lines each.
 fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let block = Block::default()
@@ -182,17 +223,28 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
         y = put(f, y, vec![Line::styled(" nothing waits for you", fg(DIM))]);
     }
     let text_w = w.saturating_sub(6);
-    let texts: Vec<Vec<String>> = m.pass.iter().map(|r| card_text(r, text_w, m)).collect();
-    let framed = texts.iter().map(|t| t.len() + 3).sum::<usize>() + foot.len()
-        <= usize::from(inner.bottom().saturating_sub(y));
-    for (i, (r, text)) in m.pass.iter().zip(texts).enumerate() {
-        let selected = Some(r.qid) == app.sel_pass;
+    let cards: Vec<Card> = m
+        .pass_items()
+        .into_iter()
+        .filter_map(|item| card(item, text_w, app, m))
+        .collect();
+    let room = usize::from(inner.bottom().saturating_sub(y));
+    let framed = cards.iter().map(|c| c.lines.len() + 2).sum::<usize>() + foot.len() <= room;
+    let selected = |c: &Card| app.pass_at() == Some(c.item);
+    // Two rows each now: past the screen's end the list starts further down, so the selected
+    // card is on it.
+    let skip = match cards.iter().position(selected) {
+        Some(i) if !framed => (i + 1).saturating_sub(room / 2),
+        _ => 0,
+    };
+    for c in cards.into_iter().skip(skip) {
+        let selected = selected(&c);
         let h =
-            if framed { text.len() as u16 + 3 } else { 2 }.min(inner.bottom().saturating_sub(y));
+            if framed { c.lines.len() as u16 + 2 } else { 2 }.min(inner.bottom().saturating_sub(y));
         if h == 0 {
             break;
         }
-        let card = Rect {
+        let area = Rect {
             x: inner.x + 1,
             y,
             width: inner.width.saturating_sub(2),
@@ -212,24 +264,32 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
             block = block
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(fg(if app.sent(r.qid).is_some() {
+                .border_style(fg(if c.sent {
                     SOUS
                 } else if selected {
-                    RED
+                    c.color
                 } else {
                     BORDER
                 }));
         }
-        let body = block.inner(card);
-        let mut lines = vec![card_head(r, i + 1, body.width as usize, app, m)];
-        lines.extend(
-            text.into_iter()
-                .take(if framed { 2 } else { 1 })
-                .map(|t| Line::styled(t, fg(if framed { TEXT } else { DIM }))),
-        );
-        f.render_widget(block, card);
+        let body = block.inner(area);
+        let mut lines = c.lines;
+        if !framed {
+            lines.truncate(2);
+            // Plain rows: the text dim, the head as it is.
+            if let Some(t) = lines.get_mut(1) {
+                t.style = fg(DIM);
+            }
+        }
+        f.render_widget(block, area);
         f.render_widget(Paragraph::new(lines), body);
-        hits.add(card, Target::PassRow(r.qid));
+        hits.add(
+            area,
+            match c.item {
+                PassItem::Question(q) => Target::PassRow(q),
+                PassItem::Notice(n) => Target::NoticeRow(n),
+            },
+        );
         y += h;
     }
     put(f, y, foot);
@@ -255,6 +315,10 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         width: right.width.saturating_sub(2),
         ..right
     };
+    if let Some(n) = app.notice(m) {
+        notice::draw(f, inner, n, app, m, hits);
+        return;
+    }
     let Some(r) = m.pass.iter().find(|r| Some(r.qid) == app.sel_pass) else {
         return;
     };
@@ -351,7 +415,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
 }
 
 /// `rows` in a rounded frame `w` wide, on `bg`; `title` on its top border.
-fn framed(
+pub(super) fn framed(
     out: &mut Rows,
     title: &str,
     rows: Vec<Vec<Span<'static>>>,
@@ -416,16 +480,16 @@ fn text_rows(text: &str, w: usize) -> Vec<String> {
 }
 
 /// One option: its key, `box` for a multi question, the label and, dim, its description.
-struct Opt<'a> {
-    n: u8,
-    text: &'a str,
+pub(super) struct Opt<'a> {
+    pub n: u8,
+    pub text: &'a str,
     /// A multi question's checkbox.
-    checked: Option<bool>,
+    pub checked: Option<bool>,
     /// The run-now option's run (`◌ requested`).
-    note: &'a str,
+    pub note: &'a str,
 }
 
-fn option(out: &mut Rows, o: Opt, w: usize, compact: bool, target: Option<Target>) {
+pub(super) fn option(out: &mut Rows, o: Opt, w: usize, compact: bool, target: Option<Target>) {
     let mut lead = vec![Span::styled(
         format!("{}  ", o.n),
         fg(SOUS).add_modifier(Modifier::BOLD),
@@ -489,10 +553,15 @@ fn option(out: &mut Rows, o: Opt, w: usize, compact: bool, target: Option<Target
 }
 
 /// The answer line: a click or `i` opens the box; a draft kept with Esc shows.
-fn answer_line(out: &mut Rows, app: &App, qid: i64, hint: &str, w: usize, compact: bool) {
-    let draft = app
-        .draft(&crate::tui::app::DraftKey::Answer(qid))
-        .map(|e| e.text());
+pub(super) fn answer_line(
+    out: &mut Rows,
+    app: &App,
+    key: &DraftKey,
+    hint: &str,
+    w: usize,
+    compact: bool,
+) {
+    let draft = app.draft(key).map(|e| e.text());
     let (text, color) = match &draft {
         Some(d) => (format!("✎ {}", d.lines().next().unwrap_or_default()), SOUS),
         None => (hint.to_string(), DIM),
@@ -518,7 +587,7 @@ struct Detail {
 }
 
 /// Wrap `text` into rows of `style`, the first after `lead` and the rest indented as wide.
-fn wrapped(
+pub(super) fn wrapped(
     out: &mut Rows,
     lead: Option<Span<'static>>,
     text: &str,
@@ -542,7 +611,7 @@ fn wrapped(
     }
 }
 
-type Rows = Vec<(Line<'static>, Option<Target>)>;
+pub(super) type Rows = Vec<(Line<'static>, Option<Target>)>;
 
 /// Where a check question's job is since the question was asked (canvas `Pass`, prop `run`).
 enum QRun<'a> {
@@ -650,21 +719,29 @@ fn run_strip(out: &mut Rows, r: &QRun, now: chrono::DateTime<chrono::Utc>, w: us
     out.push((Line::raw(""), None));
 }
 
-fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
+/// Who asks, from the chef down, and the task; its node while the agent lives. `who` names a
+/// closed one.
+pub(super) fn crumbs<'a>(
+    out: &mut Rows,
+    m: &'a Model,
+    tenant: &str,
+    agent: i64,
+    who: Option<&str>,
+    w: usize,
+) -> Option<&'a Node> {
     let plain = |l: Line<'static>| (l, None);
-    let mut out: Rows = vec![];
-    let asker = find(&m.tree, &NodeKey::Agent(r.agent_id));
+    let asker = find(&m.tree, &NodeKey::Agent(agent));
     let sous = m
         .tree
         .children
         .iter()
-        .find(|t| t.tenant.as_deref() == Some(r.tenant.as_str()));
+        .find(|t| t.tenant.as_deref() == Some(tenant));
     let sep = || Span::styled(" › ", fg(DIM));
     let mut crumbs = vec![
         Span::styled(format!("chef {}", m.tree.name), fg(theme::CHEF)),
         sep(),
     ];
-    crumbs.extend(theme::chip(m.badges.get(&r.tenant)));
+    crumbs.extend(theme::chip(m.badges.get(tenant)));
     if let Some(s) = sous {
         crumbs.push(Span::styled(format!("sous {}", s.name), fg(SOUS)));
     }
@@ -677,6 +754,10 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
             fg(theme::role_color(a.role)),
         ));
     }
+    if let (None, Some(who)) = (asker, who) {
+        crumbs.push(sep());
+        crumbs.push(Span::styled(format!("{who} (closed)"), fg(DIM)));
+    }
     // The task beside the names where it fits, else under them.
     let task = asker.and_then(|a| a.task_id.as_ref().map(|t| format!("{t} · {}", a.title)));
     let used: usize = crumbs.iter().map(|s| s.content.width()).sum();
@@ -688,10 +769,17 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
         t => {
             out.push(plain(Line::from(crumbs)));
             if let Some(t) = t {
-                wrapped(&mut out, None, &t, fg(DIM), w, None);
+                wrapped(out, None, &t, fg(DIM), w, None);
             }
         }
     }
+    asker
+}
+
+fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
+    let plain = |l: Line<'static>| (l, None);
+    let mut out: Rows = vec![];
+    let asker = crumbs(&mut out, m, &r.tenant, r.agent_id, None, w);
     if let Some(a) = asker {
         let ctx = a.ctx_k.map(|k| format!(" · ctx {k}k")).unwrap_or_default();
         let money = theme::pair(&theme::money(a.cost_own), &theme::money(a.cost_tree));
@@ -921,7 +1009,7 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
                 answer_line(
                     &mut out,
                     app,
-                    r.qid,
+                    &DraftKey::Answer(r.qid),
                     "type your own answer",
                     w,
                     fit_to.compact,
@@ -964,7 +1052,7 @@ fn detail(r: &PassRow, app: &App, m: &Model, w: usize, fit_to: Fit) -> Detail {
                 answer_line(
                     &mut out,
                     app,
-                    r.qid,
+                    &DraftKey::Answer(r.qid),
                     "add a text: it goes with the checked ones",
                     w,
                     fit_to.compact,
