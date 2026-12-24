@@ -20,6 +20,8 @@ pub struct Dialog {
     /// The free-text field is focused with a draft in it (footer `enter to submit`): digits
     /// type into the draft, so an answer first leaves the field (`up`) or clears it.
     pub editing: bool,
+    /// Screen rows that draft takes.
+    pub draft_rows: usize,
     /// A multiSelect AskUserQuestion: each row a checkbox (`[ ]` / `[✔]`), a digit toggles
     /// its row without moving the cursor, an unnumbered `Submit` row sends the checked ones.
     pub multi: bool,
@@ -259,10 +261,12 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
         let draft_row = footer.filter(|f| is_editing_footer(f)).and(focused);
         let mut options = Vec::new();
         let mut type_option = None;
+        let mut draft_rows = 0;
         for e in entries {
             if Some(e.n) == draft_row {
                 type_option = Some(e.n);
                 if !e.label.starts_with("Type something") {
+                    draft_rows = 1 + e.extra.len();
                     let draft =
                         std::iter::once(e.label.as_str()).chain(e.extra.iter().map(String::as_str));
                     let note = format!("{DRAFT_NOTE}{}", draft.collect::<Vec<_>>().join(" "));
@@ -288,6 +292,7 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
             options,
             type_option,
             editing: draft_row.is_some(),
+            draft_rows,
             ready_to_submit: submit_step && all_tabs_answered(before[ti]),
             ..Default::default()
         });

@@ -423,6 +423,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 - **The send button of a multi question is filled** (2026-12-23, canvas `Pass`): cream once
   something is checked, a plain button at `Send 0 checked`. Found live: the author did not see
   it at once. Not yet seen live (no ledger migration; reload is the author's call).
+- **An answer on the pass takes line breaks** (2026-12-24; spec: the input box design, "New
+  line"): Shift+Enter (Herdr 0.9.5 passes it), Alt+Enter, Ctrl+J; every box but assign. The
+  lines go into Claude's dialog whole (seen in `kitchen-lab`), to other agents joined. Found
+  live: Shift+Enter made a space. Not yet seen live on the board (no ledger migration; reload
+  is the author's call).
 - **Notices** (2026-12-23, canvas `PassNotice`, draft): `kitchen notice` puts information in
   front of the author and tells its sender when it was read or answered (`notice read` /
   `answer`, human only; through `outbox`; a closed sender's sous hears instead). `notice list

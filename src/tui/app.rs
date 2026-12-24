@@ -285,8 +285,7 @@ pub enum Pending {
 }
 
 /// A text box (or confirm) owning the keyboard. Every box but the filter edits through an
-/// `Editor`: multi-line for a message, the chef and a plan comment; one line for an answer
-/// (typed into a Claude dialog, where Enter submits) and an assign.
+/// `Editor`: multi-line but for an assign (`DraftKey::multiline`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Input {
     #[default]
@@ -381,6 +380,13 @@ pub enum DraftKey {
     Comment(i64),
     /// `tenant/job/check` and ok or fail.
     Triage(String, bool),
+}
+
+impl DraftKey {
+    /// Its box keeps line breaks; only an assign (a task id and a note) is one line.
+    pub fn multiline(&self) -> bool {
+        !matches!(self, DraftKey::Assign(_))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1266,7 +1272,7 @@ impl App {
             Act::Answer {
                 qid,
                 reply: Reply::Text(t),
-            } => (DraftKey::Answer(*qid), Editor::with_text(false, t)),
+            } => (DraftKey::Answer(*qid), Editor::with_text(true, t)),
             Act::Message { agent, text } => {
                 (DraftKey::Message(*agent), Editor::with_text(true, text))
             }
@@ -1339,7 +1345,7 @@ impl App {
             e.paste(&format!("{}{r}", gap(&t)));
             return;
         }
-        let multiline = !matches!(k, DraftKey::Answer(_) | DraftKey::Assign(_));
+        let multiline = k.multiline();
         // The draft's editor itself, so its paste tokens stay.
         let d = self
             .drafts
@@ -1373,7 +1379,7 @@ impl App {
     /// A restarted board takes back the drafts and stashes `drafts_snapshot` wrote.
     pub fn restore_drafts(&mut self, d: super::drafts::Drafts) {
         for k in d.kept {
-            let e = Editor::with_text(k.multiline, &k.text);
+            let e = Editor::with_text(k.key.multiline(), &k.text);
             if k.stash {
                 self.stashes.insert(k.key, e);
             } else {
@@ -3092,7 +3098,7 @@ fn on_pass(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         KeyCode::Char('i') if dialog && q.type_option.is_some() => {
             app.open(Input::Answer {
                 qid,
-                text: Editor::new(false),
+                text: Editor::new(true),
             });
             None
         }
@@ -3902,7 +3908,7 @@ mod tests {
             app.input,
             Input::Answer {
                 qid: 2,
-                text: Editor::new(false)
+                text: Editor::new(true)
             }
         );
         for c in "ok go".chars() {
@@ -4071,7 +4077,7 @@ mod tests {
             app.input,
             Input::Answer {
                 qid: 1,
-                text: Editor::new(false)
+                text: Editor::new(true)
             }
         );
     }
@@ -4110,7 +4116,7 @@ mod tests {
             app.input,
             Input::Answer {
                 qid: 1,
-                text: Editor::new(false)
+                text: Editor::new(true)
             }
         );
     }
@@ -5550,18 +5556,39 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_stays_one_line() {
-        let (mut app, m) = typing(Input::Answer {
-            qid: 1,
-            text: Editor::new(false),
+    fn an_answer_keeps_its_line_breaks() {
+        // A draft an older board kept as one line opens with line breaks too.
+        let m = model(vec![q(1, 7, QKind::Dialog, Some(3))]);
+        let mut app = App::new(Toggles {
+            tab: Tab::Pass,
+            ..Default::default()
         });
-        on_paste(&mut app, "yes\nplease");
+        app.sync(&m);
+        app.restore_drafts(crate::tui::drafts::Drafts {
+            kept: vec![crate::tui::drafts::Kept {
+                key: DraftKey::Answer(1),
+                stash: false,
+                multiline: false,
+                text: "yes".into(),
+            }],
+        });
+        on_key(&mut app, &m, ch('i'));
+        let shift_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT);
+        assert_eq!(on_key(&mut app, &m, shift_enter), None);
+        on_paste(&mut app, "but\nlater");
+        let act = on_key(&mut app, &m, key(KeyCode::Enter)).unwrap();
         assert_eq!(
-            on_key(&mut app, &m, key(KeyCode::Enter)),
-            Some(Act::Answer {
+            act,
+            Act::Answer {
                 qid: 1,
-                reply: Reply::Text("yes please".into())
-            })
+                reply: Reply::Text("yes\nbut\nlater".into())
+            }
+        );
+        // A failed send gives them back.
+        assert!(app.keep_unsent(&act));
+        assert_eq!(
+            app.draft(&DraftKey::Answer(1)).map(Editor::text).as_deref(),
+            Some("yes\nbut\nlater")
         );
     }
 

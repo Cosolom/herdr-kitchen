@@ -51,8 +51,8 @@ const SECTIONS: &[(&str, &[&str])] = &[
         &[
             "the box wraps and grows · ⏎ send · ←→↑↓ Home End move · ctrl+←→ by word",
             "esc keeps the text as a draft for that addressee (✎ on its row): answer the pass, then i continues it; a failed send comes back as one",
-            "alt+⏎ new line: in a message and a plan comment; an answer and assign stay one line",
-            "shift+⏎ and ctrl+j make a new line only where the terminal reports them; through Herdr they send",
+            "shift+⏎, alt+⏎ or ctrl+j: a new line, in every box but assign",
+            "before Herdr 0.9.5 shift+⏎ and ctrl+j may arrive as a plain ⏎ and send: use alt+⏎ there",
             "ctrl+z undo · ctrl+y redo · a paste lands whole · ctrl+s stash (⇣): another goes first, then it's back",
             "alt+v (or an empty paste) in any box: the clipboard's image is saved to a file and [image: <path>] goes into the text; the agent reads it",
         ],

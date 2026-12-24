@@ -45,11 +45,10 @@ restarts kitchen through the plugin's reload action. **`F1` shows every key.**
 Writing: a message, an answer, an assign and a plan comment open a box that word-wraps and grows
 up to 8 rows (then scrolls). The thread ends in it; elsewhere it sits above the status line. `⏎`
 sends, `Esc` cancels, the arrows, `Home`/`End` and `Ctrl+←→` move the cursor, `Ctrl+Z`/`Ctrl+Y`
-undo and redo. `Alt+⏎` starts a new line in a message to an agent or the chef and in a plan
-comment; an answer (typed into a Claude dialog, where Enter submits) and an assign stay one line,
-so a new line there becomes a space. `Shift+⏎` and `Ctrl+J` do the same only where the terminal
-reports them: through Herdr they arrive as a plain `⏎` and send. A paste lands whole, with the
-same rule. The filter `/` stays a one-line input in the status line.
+undo and redo. `Shift+⏎`, `Alt+⏎` or `Ctrl+J` starts a new line in every box but an assign, where
+it becomes a space (before Herdr 0.9.5 `Shift+⏎` and `Ctrl+J` may arrive as a plain `⏎` and send:
+use `Alt+⏎` there). A dialog of an agent other than Claude Code gets the answer on one line. A
+paste lands whole, with the same rule. The filter `/` stays a one-line input in the status line.
 
 An image: `Alt+V` (or a paste with no text) in any box saves the clipboard's image under
 `.state/images/` and puts `[image: <path>]` into the text; the agent reads the file. Saved images

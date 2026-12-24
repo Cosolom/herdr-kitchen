@@ -36,10 +36,16 @@ const PASTE_SETTLE_MS: u64 = if cfg!(test) { 0 } else { 500 };
 
 /// The dialog's free-text field is focused with a draft in it (an earlier answer's Enter
 /// became a new line). An unreadable screen counts as no draft.
-fn field_has_draft(ctx: &Ctx, agent: &crate::ledger::Agent) -> bool {
-    ctx.api.read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES).is_ok_and(
-        |s| matches!(crate::agent::parse_screen(&agent.kind, &s), crate::dialog::Parsed::Dialog(d) if d.editing),
-    )
+/// Else the screen rows the draft takes.
+fn field_draft(ctx: &Ctx, agent: &crate::ledger::Agent) -> Option<usize> {
+    let s = ctx
+        .api
+        .read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES)
+        .ok()?;
+    match crate::agent::parse_screen(&agent.kind, &s) {
+        crate::dialog::Parsed::Dialog(d) if d.editing => Some(d.draft_rows),
+        _ => None,
+    }
 }
 
 /// The pane shows another dialog than the one `q` was read from (the agent moved on, or the
@@ -235,25 +241,45 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
     // Claim the question first so a second answer is refused before any key is sent.
     ctx.ledger.mark_answered(qid, &desc)?;
     let pane = &agent.pane_id;
-    let editing = q.kind == QKind::Dialog && field_has_draft(ctx, &agent);
+    let draft = (q.kind == QKind::Dialog)
+        .then(|| field_draft(ctx, &agent))
+        .flatten();
+    // Claude Code's field takes a line break in a typed text for one (seen in the lab,
+    // 2026-12-24); in another agent's it could send the answer half way.
+    let typed = |t: &str| {
+        let t = t.replace("\r\n", "\n");
+        if agent.kind == "claude" {
+            t
+        } else {
+            t.replace('\n', " ")
+        }
+    };
     let sent = match &reply {
-        Reply::Many { options, text } => submit_multi(ctx, pane, &q, options, text.as_deref()),
+        Reply::Many { options, text } => submit_multi(
+            ctx,
+            pane,
+            &q,
+            options,
+            text.as_deref().map(typed).as_deref(),
+        ),
         // Digits type into a focused text field: leave it first.
-        Reply::Option(n) if editing => ctx
+        Reply::Option(n) if draft.is_some() => ctx
             .api
             .send_keys(pane, &["up"])
             .and_then(|_| ctx.api.send_keys(pane, &[&n.to_string()])),
         Reply::Option(n) => ctx.api.send_keys(pane, &[&n.to_string()]),
         Reply::Text(t) => {
-            let into_field = if editing {
-                // The field is focused with a draft: clear it and type in place.
-                (0..3).try_for_each(|_| ctx.api.send_keys(pane, &["ctrl+u"]))
+            let into_field = if let Some(rows) = draft {
+                // The field is focused with a draft: clear it and type in place. One ctrl+u
+                // empties a line, the next joins it to the line above.
+                let presses = (rows * 2).saturating_sub(1).max(3);
+                (0..presses).try_for_each(|_| ctx.api.send_keys(pane, &["ctrl+u"]))
             } else {
                 ctx.api
                     .send_keys(pane, &[&q.type_option.unwrap_or_default().to_string()])
             };
             into_field
-                .and_then(|_| ctx.api.send_text(pane, t))
+                .and_then(|_| ctx.api.send_text(pane, &typed(t)))
                 .and_then(|_| {
                     // Enter right behind a long text is taken for part of a paste: a new line.
                     std::thread::sleep(std::time::Duration::from_millis(PASTE_SETTLE_MS));
@@ -655,6 +681,30 @@ mod tests {
                 "send_keys p1 enter"
             ]
         );
+    }
+
+    #[test]
+    fn a_draft_of_several_lines_is_cleared_whole_and_a_text_keeps_its_lines() {
+        let editing = include_str!("../../tests/fixtures/dialog_editing.txt")
+            .replace("       33\n", "       33\n       34\n       35\n");
+        let k = Kit::new();
+        let a = k.agent(Role::Cook, "p1");
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), editing.clone());
+        let q = k
+            .ledger
+            .open_question(crate::bus::new_question(
+                "t".into(),
+                a,
+                &crate::dialog::parse(&editing),
+            ))
+            .unwrap();
+        answer(&k.ctx(None), q, Reply::Text("one\r\n\ntwo".into())).unwrap();
+        let s = sent(&k);
+        assert_eq!(s.iter().filter(|c| c.ends_with("ctrl+u")).count(), 7);
+        assert!(s.contains(&"send_text p1 one\n\ntwo".to_string()), "{s:?}");
     }
 
     #[test]

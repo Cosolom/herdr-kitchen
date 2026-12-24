@@ -76,7 +76,7 @@ mod tests {
         app.park();
         app.open(Input::Answer {
             qid: 3,
-            text: Editor::with_text(false, "typing"),
+            text: Editor::with_text(true, "typing"),
         });
         let mut saved = Drafts::load(dir.path());
         assert!(app.drafts_snapshot().save_changed(dir.path(), &mut saved));

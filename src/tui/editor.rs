@@ -21,7 +21,7 @@ const PASTE_CHARS: usize = 800;
 const TOKEN_RE: &str = r"\[Pasted text #\d+ \+\d+ (?:lines|chars)\]";
 
 /// What you type in a box. `multiline` says whether a new line stays a new line (a message,
-/// a plan comment) or becomes a space (an answer typed into a Claude dialog, an assign).
+/// an answer, a plan comment) or becomes a space (an assign).
 #[derive(Clone, Debug)]
 pub struct Editor {
     ta: TextArea<'static>,
@@ -75,8 +75,7 @@ impl Editor {
     }
 
     /// The text as sent, each token's paste in its place. A one-line box joins with spaces
-    /// whatever made a line break in it (the crate's own shortcuts such as Ctrl+M, a paste),
-    /// so an answer never submits a dialog early.
+    /// whatever made a line break in it (the crate's own shortcuts such as Ctrl+M, a paste).
     pub fn text(&self) -> String {
         let sep = if self.multiline { "\n" } else { " " };
         let mut t = self.ta.lines().join(sep);
