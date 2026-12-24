@@ -423,6 +423,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 - **The send button of a multi question is filled** (2026-12-23, canvas `Pass`): cream once
   something is checked, a plain button at `Send 0 checked`. Found live: the author did not see
   it at once. Not yet seen live (no ledger migration; reload is the author's call).
+  Since 2026-12-24 the fill stays inside a rounded cream frame, as large as its neighbours' (a
+  notice's `Got it` too). Found live: a square block among rounded buttons. Not yet seen live.
 - **An answer on the pass takes line breaks** (2026-12-24; spec: the input box design, "New
   line"): Shift+Enter (Herdr 0.9.5 passes it), Alt+Enter, Ctrl+J; every box but assign. The
   lines go into Claude's dialog whole (seen in `kitchen-lab`), to other agents joined. Found

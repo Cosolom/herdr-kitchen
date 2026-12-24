@@ -1508,6 +1508,13 @@ fn the_send_button_is_filled_once_something_is_checked() {
     let filled = (theme::BG, theme::SOUS);
     assert_eq!(colors(&b, "Send 1 checked"), filled);
     assert_ne!(colors(&b, "Snooze 30m").1, theme::SOUS);
+    // The fill stays inside: the frame is a rounded cream line, as its neighbours' are.
+    let (x, y) = spot(&b, "Send 1 checked", "Send 1 checked");
+    for (at, sym) in [((x - 2, y - 1), "╭"), ((x - 2, y), "│"), ((x, y + 1), "─")] {
+        let c = &b[at];
+        assert_eq!((c.symbol(), c.fg), (sym, theme::SOUS));
+        assert_ne!(c.bg, theme::SOUS, "{sym} is not filled");
+    }
     a.hover = Some(spot(&b, "Send 1 checked", "Send"));
     let b = render(&a, &m, 140, 40);
     assert_eq!(colors(&b, "Send 1 checked"), filled, "under the mouse");

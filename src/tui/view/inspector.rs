@@ -132,7 +132,8 @@ pub(super) struct Btn {
 }
 
 impl Btn {
-    /// Fill it cream, frame and all: the main action (canvas `Pass`, `Send to cook`).
+    /// Fill it cream inside a cream frame: the main action (canvas `Pass`, `Send to cook`). The
+    /// frame's own cells stay unfilled: a filled cell is a square, the rounded corner is lost.
     pub(super) fn fill(&mut self) {
         self.filled = true;
         for s in &mut self.inner {
@@ -192,7 +193,7 @@ fn button_rows(
         }
         let w = b.width();
         let line = if b.filled {
-            fg(SOUS).bg(SOUS)
+            fg(SOUS)
         } else {
             fg(if b.held { HOLD_BORDER } else { BORDER })
         };
