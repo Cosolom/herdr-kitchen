@@ -349,6 +349,9 @@ enum WtCmd {
         /// Start point (default `origin/<default branch>`).
         #[arg(long)]
         base: Option<String>,
+        /// Take over the worktree an earlier cook of this task left, with the work in it.
+        #[arg(long)]
+        reuse: bool,
     },
     /// Every worktree of the tenants' repos with its state (local refs unless --fetch).
     List {
@@ -777,9 +780,12 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
             PlanCmd::Deliver { qid } => commands::plan::deliver(&c, qid),
         },
         Cmd::Wt { cmd } => match cmd {
-            WtCmd::Add { repo, suffix, base } => {
-                commands::wt::add(&c, &repo, suffix.as_deref(), base.as_deref())
-            }
+            WtCmd::Add {
+                repo,
+                suffix,
+                base,
+                reuse,
+            } => commands::wt::add(&c, &repo, suffix.as_deref(), base.as_deref(), reuse),
             WtCmd::List { tenant, fetch } => commands::wt::list(
                 &c,
                 tenant.as_deref(),

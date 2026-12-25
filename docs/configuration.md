@@ -212,7 +212,9 @@ lists those git repos; a trailing `/*` takes every direct subdirectory that is a
   prompt names them on the cook's line.
 - **Ownership:** a worktree is kitchen's while its recorded row matches: same path, same repo,
   still on the branch kitchen made. A switched branch, a detached HEAD or a folder re-made by
-  hand makes it unowned. A cook re-hired on the same task takes over the task's worktree.
+  hand makes it unowned. A cook re-hired on the same task takes over the task's worktree. If an
+  earlier cook left commits that are not on the base or uncommitted changes in it, `wt add`
+  refuses and lists them: `--reuse` continues that work, `--suffix S` makes a fresh worktree.
 - **Cleanup:** `kitchen wt gc --apply` removes a worktree only when kitchen owns it, it is not in
   use (its task ended; one the cook's pane starts in also needs the cook closed), it has no
   changes or untracked files (ignored build output does not count, its number is shown; nor do
@@ -221,7 +223,9 @@ lists those git repos; a trailing `/*` takes every direct subdirectory that is a
   merge or rebase is in progress, and it is merged: its HEAD is on `origin/<default>` after a
   fetch, or `gh` shows a MERGED PR with exactly that head. A CLOSED PR never counts. Its branch
   goes with `update-ref -d` against the checked OID. A worktree that holds another registered
-  worktree inside it is skipped (git would delete both). Kitchen's settings copy is dropped
+  worktree inside it is skipped (git would delete both). On Windows `gc` and `rm` first remove
+  the junctions and directory symlinks in the worktree, only the links: git would delete what
+  they point to (a `vendor` linked to the main checkout). Kitchen's settings copy is dropped
   before removal only when untracked, a plain file and identical to its source; it is put back
   if git refuses. Unowned and misplaced worktrees are only listed; `kitchen wt rm` removes one
   on the human's or the chef's word (refused when dirty, busy, missing, in use, or detached on a

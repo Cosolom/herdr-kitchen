@@ -571,6 +571,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   and market and the weekly chef job `worktrees` (Mon 10:00); the reload that migrates the live
   ledger to v13 is the author's. Seven acme-shop site repos have no `origin/HEAD` (their
   worktrees stay `unknown` until `git remote set-head origin -a`).
+  Since 2026-12-25 `wt rm` / `wt gc` unlink junctions and directory symlinks before `git
+  worktree remove` (on Windows git deletes through them), and `wt add` refuses a worktree with
+  an earlier cook's work unless `--reuse`. Found live: a raw `git worktree remove` emptied
+  `vendor` of a main checkout; a reused task id got an old task's worktree. `spawn --worktree`
+  still reuses without the check. Not yet seen live (reload is the author's call).
 - **The ladder's `sous` step** (2026-12-05, canvas `Inspector` prop `escalation`): `ladder = {
   1 = "sous", 2 = "escalate" }` hands a job's bad checks to the sous without the author, with a
   `fix-<job>` assignment (the source the tenant's autonomy needs); the inspector reads `→ sous`,

@@ -55,7 +55,7 @@ until the cook records a retro (`kitchen retro --file`).
 | `kitchen done [--status done\|failed\|canceled]` | cook | Finishes the task. Exit 5 while a required step is open (`done` only), exit 3 when a retro is required. |
 | `kitchen retro --file F \| --template` | cook | Records or prints a retro (the cook follows the tenant's retro skill, else `kitchen-retro`). |
 | `kitchen status` | anyone | Brigade per tenant, the pass and the unread notices. |
-| `kitchen wt add REPO [--suffix S] [--base B]` | cook | A worktree of one of the tenant's repos for its task, recorded as its own; prints the path. |
+| `kitchen wt add REPO [--suffix S] [--base B] [--reuse]` | cook | A worktree of one of the tenant's repos for its task, recorded as its own; prints the path. Refuses one that holds an earlier cook's work unless `--reuse`. |
 | `kitchen wt list [--tenant T] [--fetch]` | sous / you / chef | Every worktree of the tenants' repos: state (`merged`, `unmerged`, `dirty`, `in-use`, `busy`, `unknown`, `missing`), owner, `misplaced`, age, leftovers. A sous sees its own tenant. |
 | `kitchen wt gc [--tenant T] [--apply]` | sous / you / chef | Fetch and classify; `--apply` removes owned merged worktrees and empty leftovers (see [worktrees](configuration.md#worktrees)). |
 | `kitchen wt rm PATH [--branch]` | you / chef | Remove one worktree (refused when dirty, busy or in use); `--branch` also drops its branch when its HEAD is on a remote ref. |

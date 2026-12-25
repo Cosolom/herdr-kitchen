@@ -86,6 +86,19 @@ pub(crate) fn ensure_excluded(repo: &Repo) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `<slug(task)>[-suffix]`: a worktree's folder, and its branch under `kitchen/`.
+fn worktree_name(task: &str, suffix: Option<&str>) -> String {
+    let name = super::spawn::slug(task);
+    match suffix.filter(|s| !s.is_empty()) {
+        Some(s) => format!("{name}-{}", super::spawn::slug(s)),
+        None => name,
+    }
+}
+
+fn worktree_path(repo: &Repo, name: &str) -> PathBuf {
+    repo.dir().join(".claude").join("worktrees").join(name)
+}
+
 /// `<repo>/.claude/worktrees/<slug(task)>[-suffix]` on branch `kitchen/<same>`, from `base`
 /// (None: the repo's current HEAD), recorded for the task. An existing path is reused only
 /// when it is this task's recorded worktree of this repo.
@@ -100,11 +113,8 @@ pub(crate) fn make_worktree(
     agent_id: i64,
     is_cwd: bool,
 ) -> anyhow::Result<PathBuf> {
-    let mut name = super::spawn::slug(task);
-    if let Some(s) = suffix.filter(|s| !s.is_empty()) {
-        name = format!("{name}-{}", super::spawn::slug(s));
-    }
-    let path = repo.dir().join(".claude").join("worktrees").join(&name);
+    let name = worktree_name(task, suffix);
+    let path = worktree_path(repo, &name);
     if path.exists() {
         let own = ctx.ledger.worktree_at(&path.to_string_lossy())?;
         let registered = crate::worktrees::scan::index(std::slice::from_ref(repo))
@@ -151,13 +161,64 @@ pub(crate) fn make_worktree(
     Ok(path)
 }
 
-/// `kitchen wt add <repo> [--suffix S] [--base B]`: a worktree of one of the tenant's repos
-/// for the calling cook's open task, from `origin/<default>` unless `--base` is given.
+/// A task id may come back for new work while the worktree of its earlier run is still there:
+/// refuse to hand it to another cook when it holds commits that are not on `base` or
+/// uncommitted changes. An unknown worktree is `make_worktree`'s to refuse.
+fn refuse_earlier_work(
+    ctx: &Ctx,
+    tenant: &Tenant,
+    repo: &Repo,
+    task: &str,
+    suffix: Option<&str>,
+    base: &str,
+    agent_id: i64,
+) -> anyhow::Result<()> {
+    let path = worktree_path(repo, &worktree_name(task, suffix));
+    let Some(w) = ctx.ledger.worktree_at(&path.to_string_lossy())? else {
+        return Ok(());
+    };
+    if w.agent_id == agent_id || !path.exists() {
+        return Ok(());
+    }
+    let commits = git(
+        &path,
+        &["log", "--format=%h %s", &format!("{base}..HEAD")],
+        None,
+    )?;
+    let src = tenant.root.join(".claude").join("settings.local.json");
+    let dirty = scan::dirty(&path, Some(&src))?;
+    if commits.is_empty() && !dirty {
+        return Ok(());
+    }
+    let mut what = Vec::new();
+    if !commits.is_empty() {
+        let n = commits.lines().count();
+        let mut shown: Vec<&str> = commits.lines().take(5).collect();
+        if n > shown.len() {
+            shown.push("...");
+        }
+        what.push(format!("{n} commits not on {base} ({})", shown.join("; ")));
+    }
+    if dirty {
+        what.push("uncommitted changes".to_string());
+    }
+    anyhow::bail!(
+        "{} holds work of an earlier cook of {task}: {}. New work: `--suffix <S>` makes a fresh \
+         worktree. Continuing that work: `--reuse`",
+        path.display(),
+        what.join(" and ")
+    )
+}
+
+/// `kitchen wt add <repo> [--suffix S] [--base B] [--reuse]`: a worktree of one of the
+/// tenant's repos for the calling cook's open task, from `origin/<default>` unless `--base` is
+/// given. `reuse`: take over an earlier cook's worktree of this task with the work in it.
 pub fn add(
     ctx: &Ctx,
     repo: &str,
     suffix: Option<&str>,
     base: Option<&str>,
+    reuse: bool,
 ) -> anyhow::Result<String> {
     let me = ctx
         .caller()?
@@ -193,6 +254,9 @@ pub fn add(
                 format!("origin/{d}")
             }
         };
+        if !reuse {
+            refuse_earlier_work(ctx, tenant, &repo, &task, suffix, &base, me.id)?;
+        }
         let path = make_worktree(ctx, tenant, &repo, &task, suffix, Some(&base), me.id, false)?;
         Ok(path.display().to_string())
     })
@@ -501,6 +565,37 @@ fn held_worktree(ctx: &Ctx, path: &Path) -> anyhow::Result<Option<PathBuf>> {
         .find(|p| normalize(&crate::worktrees::repos::canonical(p)).starts_with(&prefix)))
 }
 
+/// Remove the junctions and directory symlinks under `dir` (the links, never what they point
+/// to): on Windows `git worktree remove` deletes through them, e.g. an ignored `vendor` linked
+/// to the main checkout. Any error stops the removal.
+#[cfg(windows)]
+fn unlink_dir_links(dir: &Path) -> anyhow::Result<()> {
+    use std::os::windows::fs::FileTypeExt;
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        let entries =
+            std::fs::read_dir(&d).map_err(|e| anyhow::anyhow!("read {}: {e}", d.display()))?;
+        for entry in entries {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let path = entry.path();
+            if kind.is_symlink_dir() {
+                std::fs::remove_dir(&path)
+                    .map_err(|e| anyhow::anyhow!("unlink {}: {e}", path.display()))?;
+            } else if kind.is_dir() {
+                todo.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Elsewhere git removes a symlink itself.
+#[cfg(not(windows))]
+fn unlink_dir_links(_: &Path) -> anyhow::Result<()> {
+    Ok(())
+}
+
 /// Remove one worktree whose HEAD must still be `reg.head`, then its branch when no other
 /// worktree has it checked out (`update-ref -d` with the checked OID). Returns what was done.
 pub(crate) fn remove_one(
@@ -528,6 +623,8 @@ pub(crate) fn remove_one(
     if scan::dirty(&reg.path, settings_src)? {
         anyhow::bail!("{} is dirty; not removed", reg.path.display());
     }
+    unlink_dir_links(&reg.path)
+        .map_err(|e| anyhow::anyhow!("{}: {e:#}; not removed", reg.path.display()))?;
     let dropped = drop_settings_copy(&reg.path, settings_src);
     let p = reg.path.to_string_lossy().into_owned();
     // `--force` only past line-ending noise: the dirty check above just passed, and git
@@ -1007,6 +1104,119 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("only a cook"), "{e}");
+    }
+
+    /// `add` without `--reuse`.
+    fn add(
+        ctx: &Ctx,
+        repo: &str,
+        suffix: Option<&str>,
+        base: Option<&str>,
+    ) -> anyhow::Result<String> {
+        super::add(ctx, repo, suffix, base, false)
+    }
+
+    /// The first cook of T-1 is gone; `p2` is hired on the same task id.
+    fn second_cook(k: &Kit) -> i64 {
+        let p1 = k.ledger.agent_by_pane("p1").unwrap().unwrap().id;
+        k.ledger.finish_task(p1, "done", None, None, "—").unwrap();
+        k.ledger.close_agent(p1, "test").unwrap();
+        let p2 = k.agent(Role::Cook, "p2");
+        k.ledger.create_task("t", "T-1", "again", p2).unwrap();
+        p2
+    }
+
+    #[test]
+    fn add_refuses_commits_of_an_earlier_cook_unless_told_to_reuse() {
+        let (k, _code) = kit();
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        crate::worktrees::testgit::commit(Path::new(&p), "old-work");
+        let p1 = k.ledger.worktree_at(&p).unwrap().unwrap().agent_id;
+        let p2 = second_cook(&k);
+        let e = add(&k.ctx(Some("p2")), "clone", None, None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("old-work") && e.contains("--reuse") && e.contains("--suffix"),
+            "{e}"
+        );
+        let w = k.ledger.worktree_at(&p).unwrap().unwrap();
+        assert_eq!(w.agent_id, p1, "a refusal does not take it over");
+        let other = add(&k.ctx(Some("p2")), "clone", Some("new"), None).unwrap();
+        assert!(!Path::new(&other).join("old-work").exists(), "{other}");
+        let same = super::add(&k.ctx(Some("p2")), "clone", None, None, true).unwrap();
+        assert_eq!(same, p);
+        let w = k.ledger.worktree_at(&p).unwrap().unwrap();
+        assert_eq!(w.agent_id, p2);
+        add(&k.ctx(Some("p2")), "clone", None, None).expect("its own from now on");
+    }
+
+    #[test]
+    fn add_refuses_uncommitted_work_of_an_earlier_cook() {
+        let (k, _code) = kit();
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        std::fs::write(Path::new(&p).join("note.txt"), "x").unwrap();
+        second_cook(&k);
+        let e = add(&k.ctx(Some("p2")), "clone", None, None)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("uncommitted") && e.contains("--reuse"), "{e}");
+    }
+
+    #[test]
+    fn add_hands_over_a_worktree_with_nothing_of_its_own() {
+        let (k, _code) = kit();
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        second_cook(&k);
+        assert_eq!(add(&k.ctx(Some("p2")), "clone", None, None).unwrap(), p);
+    }
+
+    /// Junctions `vendor` and `deps/core` (both ignored) in worktree `wt`, to folders of the
+    /// main checkout `code`. Returns the files behind them.
+    #[cfg(windows)]
+    fn junctions(code: &Path, wt: &Path) -> [PathBuf; 2] {
+        let exclude = code.join(".git").join("info").join("exclude");
+        let old = std::fs::read_to_string(&exclude).unwrap_or_default();
+        std::fs::write(&exclude, format!("{old}\nvendor\ndeps\n")).unwrap();
+        ["vendor", "deps/core"].map(|rel| {
+            let target = code.join(rel);
+            std::fs::create_dir_all(target.join("sub")).unwrap();
+            let file = target.join("sub").join("lib.txt");
+            std::fs::write(&file, "x").unwrap();
+            let link = wt.join(rel);
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+            let out = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(link.to_string_lossy().replace('/', "\\"))
+                .arg(target.to_string_lossy().replace('/', "\\"))
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            assert!(link.join("sub").join("lib.txt").exists());
+            file
+        })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rm_does_not_delete_through_junctions() {
+        let (k, code) = kit();
+        let p = crate::worktrees::testgit::add_wt(&code, "manual");
+        let files = junctions(&code, &p);
+        let out = rm(&k.ctx(None), &p, false, &NoGh).unwrap();
+        assert!(!p.exists(), "{out}");
+        assert!(files.iter().all(|f| f.exists()), "{files:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn gc_does_not_delete_through_junctions() {
+        let (k, code) = kit();
+        let p = merged_owned(&k);
+        let files = junctions(&code, &p);
+        let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
+        assert!(!p.exists(), "{out}");
+        assert!(files.iter().all(|f| f.exists()), "{files:?}");
     }
 
     // --- final review fixes ---
