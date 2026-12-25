@@ -247,7 +247,7 @@ fn load_insp(ledger: &Ledger, cfg: &Config) -> anyhow::Result<super::model::Insp
     Ok(d)
 }
 
-/// The asker's last terminal lines, for the pass detail.
+/// The asker's visible screen, for the pass detail.
 pub fn read_screen(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     let q = commands::answer::load_question(ctx, qid)?;
     let a = ctx
@@ -257,7 +257,7 @@ pub fn read_screen(ctx: &Ctx, qid: i64) -> anyhow::Result<String> {
     if a.role == Role::Commis || matches!(q.kind, QKind::Plan | QKind::Proposal) {
         return Ok(String::new());
     }
-    ctx.api.read_visible(&a.pane_id, 30)
+    ctx.api.read_visible(&a.pane_id, crate::bus::CAPTURE_LINES)
 }
 
 /// The agent's thread for the board: its transcript (found by the session id the bus
@@ -1348,6 +1348,23 @@ mod tests {
             .insert("p1".into(), "› tail of the log".into());
         let qid = ask(&k, cook);
         assert_eq!(read_screen(&k.ctx(None), qid).unwrap(), "› tail of the log");
+    }
+
+    /// The pass cuts the dialog off the screen by its header, so the screen must hold it.
+    #[test]
+    fn read_screen_holds_a_tall_dialog() {
+        let k = Kit::new();
+        let cook = k.agent(Role::Cook, "p1");
+        k.api.screens.borrow_mut().insert(
+            "p1".into(),
+            include_str!("../../tests/fixtures/dialog_ask_v3_tall.txt").into(),
+        );
+        let qid = ask(&k, cook);
+        let screen = read_screen(&k.ctx(None), qid).unwrap();
+        assert_eq!(
+            crate::agent::above_dialog(&screen),
+            ["● Bash(cat summary.md)", "  ⎿  87 lines"]
+        );
     }
 
     #[test]

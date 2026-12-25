@@ -70,8 +70,9 @@ impl Default for BusOpts {
 /// How often the bus removes old saved clipboard images (`clipboard::KEEP`).
 const PRUNE_IMAGES: Duration = Duration::from_secs(3600);
 
-/// Lines of screen kept when a pane blocks.
-pub const CAPTURE_LINES: u32 = 30;
+/// Lines asked of a pane's screen: more than any pane has, so the whole visible screen comes.
+/// A dialog is known by its header, and a long question pushes that far up.
+pub const CAPTURE_LINES: u32 = 1000;
 
 /// Hold this for the lifetime of the bus; a second bus fails to acquire it.
 pub fn acquire_lock(path: &Path) -> anyhow::Result<std::fs::File> {
@@ -2499,6 +2500,28 @@ mod tests {
         let before = open[0].text.clone();
         reconcile(&f, &l).unwrap();
         assert_eq!(l.human_queue().unwrap()[0].text, before);
+    }
+
+    /// Found live: a long question pushed its `Ask · Title` header out of the 30 lines read, and
+    /// the pass said "not a dialog".
+    #[test]
+    fn a_tall_dialog_is_read_with_its_header() {
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Blocked);
+        let l = Ledger::open_memory().unwrap();
+        add(&l, Role::Cook, "t", "p1");
+        f.screens.borrow_mut().insert(
+            "p1".into(),
+            include_str!("../../tests/fixtures/dialog_ask_v3_tall.txt").into(),
+        );
+        reconcile(&f, &l).unwrap();
+        let q = l.human_queue().unwrap().remove(0);
+        assert_eq!(q.kind, QKind::Dialog);
+        assert!(q.text.starts_with("Adam"), "{}", q.text);
+        assert!(q.text.contains("Do we send this to Adam"), "{}", q.text);
+        assert!(q.text.ends_with("3) The certificate."), "{}", q.text);
+        assert_eq!(q.options.len(), 3, "{:?}", q.options);
+        assert_eq!(q.type_option, Some(4));
     }
 
     /// Found live (a sous, 14 minutes "not a dialog"): only a resubscription read the screen

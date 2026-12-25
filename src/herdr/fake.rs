@@ -228,19 +228,18 @@ impl HerdrApi for FakeHerdr {
         Ok(())
     }
 
-    fn read_visible(&self, pane_id: &str, _lines: u32) -> anyhow::Result<String> {
+    /// As Herdr does: the last `lines` lines of the screen.
+    fn read_visible(&self, pane_id: &str, lines: u32) -> anyhow::Result<String> {
         self.log(format!("read_visible {pane_id}"));
         if self.text_sent.get()
             && let Some(s) = self.after_text.borrow_mut().pop_front()
         {
             return Ok(s);
         }
-        Ok(self
-            .screens
-            .borrow()
-            .get(pane_id)
-            .cloned()
-            .unwrap_or_default())
+        let screens = self.screens.borrow();
+        let screen = screens.get(pane_id).map_or("", String::as_str);
+        let rows: Vec<&str> = screen.split_inclusive('\n').collect();
+        Ok(rows[rows.len().saturating_sub(lines as usize)..].concat())
     }
 
     fn report_metadata(&self, meta: &PaneMeta) -> anyhow::Result<()> {

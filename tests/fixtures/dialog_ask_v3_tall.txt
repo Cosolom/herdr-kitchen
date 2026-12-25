@@ -1,0 +1,40 @@
+● Bash(cat summary.md)
+  ⎿  87 lines
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask · Adam
+
+ │ Fixed: Calm and Fresh are allowed now, so I dropped item 4. Do we send this to Adam in the thread?
+ │
+ │ ---
+ │ Adam, a summary: what we may write on the pictures and the boxes, and what we may not.
+ │
+ │ *Allowed*
+ │ • Calm, Fresh, Light, Bright
+ │ • Strong as one word
+ │ • Size: Very large
+ │ • Classic, Advanced, Blue
+ │ • reviews on the feedback page stay as they are
+ │
+ │ *Not allowed*
+ │ • promises of a result, in reviews too
+ │ • other brands on boxes, pictures and video
+ │ • photos of people
+ │ • rounded weights: the name carries the exact sum (235g, not 200g)
+ │ • different contents on the pictures and on the label
+ │ • a barcode of another product on the back
+ │
+ │ *Still open for Max and Salt*
+ │ 1) How many grams in a piece? The pictures say 100g, the label says 90g. They must agree.
+ │ 2) How does Max differ from Salt, except for the form?
+ │ 3) The certificate.
+ │ ---
+ ❯ 1. Send (Recommended)
+      This text goes out.
+   2. Correct it
+      Write the corrections in Other; I will show a new version.
+   3. Do not send
+      The page stays in the docs, no answer goes out.
+   4. Type something else
+
+ ↑/↓ to navigate · enter to select · esc to cancel

@@ -353,6 +353,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   compares the whole text but for white space. Found live: a letter with a bullet list read as
   one paragraph. Not yet seen live (no ledger migration; a question already open keeps its
   joined text; reload is the author's call).
+  Since 2026-12-26 the whole visible screen is read (`bus::CAPTURE_LINES`), not its last 30
+  lines: a long question pushed the `Ask · Title` header out of them. Found live: a cook's
+  letter draft on the pass as "not a dialog". A dialog taller than its pane is still raw. Not
+  yet seen live (no ledger migration; a raw question still open is read again by the bus's
+  tick; reload is the author's call).
 - **Several answers to one question** (2026-12-15, canvas `Pass` prop `multi`): a multiSelect
   `AskUserQuestion` (`[ ]` rows, `space to toggle`, an unnumbered `Submit` / `Next` row) is a
   `multi` question (`☑` on the pass; stored as `dialog` with `raw = "multi-select"`, no
