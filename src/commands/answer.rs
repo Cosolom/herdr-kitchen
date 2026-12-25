@@ -34,6 +34,51 @@ pub const UNDELIVERED: i32 = 2;
 /// with a 90-character Russian answer; 500 ms submits it).
 const PASTE_SETTLE_MS: u64 = if cfg!(test) { 0 } else { 500 };
 
+/// One wait for a typed text to appear on the screen, and how many of them at most (3 s).
+const SHOWN_POLL_MS: u64 = if cfg!(test) { 0 } else { 100 };
+const SHOWN_POLLS: usize = 30;
+
+/// How many times Enter is pressed at most for one typed answer.
+const MAX_ENTERS: usize = 3;
+
+/// Wait until the agent has drawn the text just typed, then `PASTE_SETTLE_MS` more: a busy
+/// Claude Code may draw a long text only after a second, and an Enter sent before that is a new
+/// line in the field (found live; seen in the lab with a 220-character answer). A text never
+/// seen (the agent folds it) ends the wait too.
+fn settle_typed(ctx: &Ctx, pane: &str, text: &str) {
+    let bare = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<Vec<char>>()
+    };
+    // The end of the text, without white space: the screen wraps it anywhere.
+    let all = bare(text);
+    let tail: String = all[all.len().saturating_sub(20)..].iter().collect();
+    for _ in 0..SHOWN_POLLS {
+        let shown = ctx
+            .api
+            .read_visible(pane, crate::bus::CAPTURE_LINES)
+            .is_ok_and(|s| bare(&s).iter().collect::<String>().contains(&tail));
+        if shown {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(SHOWN_POLL_MS));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(PASTE_SETTLE_MS));
+}
+
+/// The new lines at the end of the draft in the dialog's text field.
+fn draft_breaks(ctx: &Ctx, agent: &crate::ledger::Agent) -> usize {
+    let screen = ctx
+        .api
+        .read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES)
+        .unwrap_or_default();
+    match crate::agent::parse_screen(&agent.kind, &screen) {
+        crate::dialog::Parsed::Dialog(d) => d.draft_breaks,
+        crate::dialog::Parsed::Raw(_) => 0,
+    }
+}
+
 /// The dialog's free-text field is focused with a draft in it (an earlier answer's Enter
 /// became a new line). An unreadable screen counts as no draft.
 /// Else the screen rows the draft takes.
@@ -254,6 +299,8 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
             t.replace('\n', " ")
         }
     };
+    // For a text typed into a field: the new lines at its end before Enter.
+    let mut breaks = None;
     let sent = match &reply {
         Reply::Many { options, text } => submit_multi(
             ctx,
@@ -282,7 +329,8 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
                 .and_then(|_| ctx.api.send_text(pane, &typed(t)))
                 .and_then(|_| {
                     // Enter right behind a long text is taken for part of a paste: a new line.
-                    std::thread::sleep(std::time::Duration::from_millis(PASTE_SETTLE_MS));
+                    settle_typed(ctx, pane, t);
+                    breaks = Some(draft_breaks(ctx, &agent));
                     ctx.api.send_keys(pane, &["enter"])
                 })
         }
@@ -294,7 +342,7 @@ pub fn answer(ctx: &Ctx, qid: i64, reply: Reply) -> anyhow::Result<String> {
             format!("could not send the answer: {e:#}"),
         ));
     }
-    match wait_taken(ctx, &agent, &q) {
+    match wait_taken(ctx, &agent, &q, breaks) {
         Ok(_) => Ok(format!("answered #{qid} ({desc})")),
         Err(_) if submit_answers(ctx, &agent, &q) => Ok(format!(
             "answered #{qid} ({desc}); all answers submitted to {}",
@@ -345,18 +393,24 @@ fn submit_answers(ctx: &Ctx, agent: &crate::ledger::Agent, q: &crate::ledger::Qu
         type_option: None,
         ..q.clone()
     };
-    wait_taken(ctx, agent, &step).is_ok()
+    wait_taken(ctx, agent, &step, None).is_ok()
 }
 
 /// Wait until the agent took the answer to `q`: `Ok` once its pane leaves `blocked`. A
 /// multi-question dialog stays blocked on its next tab, so the screen is read between short
 /// waits: another dialog on it, the same on two reads (not one half drawn), ends the wait
 /// early. `Err`: still blocked, there or after `DELIVERY_TIMEOUT_MS`; the caller reads which.
+///
+/// `breaks`: a text was typed and Enter pressed once, with that many new lines at the text's
+/// end before it. One more on the screen is that Enter taken for text, so it is pressed again;
+/// without that sign it is not (it could answer the next tab).
 fn wait_taken(
     ctx: &Ctx,
     agent: &crate::ledger::Agent,
     q: &crate::ledger::Question,
+    breaks: Option<usize>,
 ) -> anyhow::Result<()> {
+    let mut enters = 1;
     let until = [AgentStatus::Idle, AgentStatus::Working, AgentStatus::Done];
     let slice = std::time::Duration::from_millis(DELIVERY_POLL_MS);
     let started = std::time::Instant::now();
@@ -385,8 +439,19 @@ fn wait_taken(
                 .read_visible(&agent.pane_id, crate::bus::CAPTURE_LINES)
                 .ok()?;
             let parsed = d.parse(&screen);
-            (matches!(parsed, crate::dialog::Parsed::Dialog(_)) && !d.still(&screen, q))
-                .then_some(parsed)
+            let crate::dialog::Parsed::Dialog(shown) = &parsed else {
+                return None;
+            };
+            if !d.still(&screen, q) {
+                return Some(parsed);
+            }
+            if breaks.is_some_and(|b| shown.editing && shown.draft_breaks >= b + enters)
+                && enters < MAX_ENTERS
+                && ctx.api.send_keys(&agent.pane_id, &["enter"]).is_ok()
+            {
+                enters += 1;
+            }
+            None
         });
         if now.is_some() && now == seen {
             return Err(e);
@@ -429,7 +494,7 @@ fn submit_multi(
     let mut cursor = d.cursor.unwrap_or(1);
     if let Some(t) = text {
         ctx.api.send_text(pane, t)?;
-        std::thread::sleep(std::time::Duration::from_millis(PASTE_SETTLE_MS));
+        settle_typed(ctx, pane, t);
         cursor = q.type_option.unwrap_or(cursor);
     }
     let submit = d.submit_row.unwrap_or(q.options.len() as u8 + 2);
@@ -705,6 +770,95 @@ mod tests {
         let s = sent(&k);
         assert_eq!(s.iter().filter(|c| c.ends_with("ctrl+u")).count(), 7);
         assert!(s.contains(&"send_text p1 one\n\ntwo".to_string()), "{s:?}");
+    }
+
+    const EDITING: &str = include_str!("../../tests/fixtures/dialog_editing.txt");
+    /// What the fixture's field holds.
+    const EDITING_TEXT: &str = "надо исследовать почему на проде dev пакеты и разобраться. такого по хорошему быть не должно 33";
+
+    /// `p1` asks the fixture's question, its field still empty: (question, screen).
+    fn empty_field(k: &Kit) -> (i64, String) {
+        let (head, _) = EDITING.split_once("  ❯ 3.").unwrap();
+        let empty = format!(
+            "{head}    3. Type something else\n\n  ↑/↓ to navigate · enter to select · esc to cancel\n"
+        );
+        let a = k.agent(Role::Cook, "p1");
+        k.api
+            .screens
+            .borrow_mut()
+            .insert("p1".into(), empty.clone());
+        *k.api.wait_result.borrow_mut() = Some(AgentStatus::Blocked);
+        let q = k
+            .ledger
+            .open_question(crate::bus::new_question(
+                "t".into(),
+                a,
+                &crate::dialog::parse(&empty),
+            ))
+            .unwrap();
+        (q, empty)
+    }
+
+    fn enters(k: &Kit) -> usize {
+        k.api.count("send_keys p1 enter")
+    }
+
+    /// Claude Code may take a while to draw a long text; an Enter sent before that is a new
+    /// line in the field.
+    #[test]
+    fn enter_waits_until_the_typed_text_is_on_the_screen() {
+        let k = Kit::new();
+        let (q, empty) = empty_field(&k);
+        *k.api.after_text.borrow_mut() = [empty.clone(), empty, EDITING.into()].into();
+        k.api
+            .status_after_keys
+            .borrow_mut()
+            .insert(("p1".into(), "enter".into()), AgentStatus::Working);
+        answer(&k.ctx(None), q, Reply::Text(EDITING_TEXT.into())).unwrap();
+        let calls = k.api.calls();
+        let at = |p: &str| calls.iter().position(|c| c.starts_with(p)).unwrap();
+        let reads = calls[at("send_text p1")..at("send_keys p1 enter")]
+            .iter()
+            .filter(|c| c.starts_with("read_visible"))
+            .count();
+        assert!((3..=4).contains(&reads), "{calls:?}");
+        assert_eq!(enters(&k), 1);
+    }
+
+    /// The Enter became a new line in the field all the same: it is pressed again, once.
+    #[test]
+    fn an_enter_that_became_a_new_line_is_pressed_again() {
+        let k = Kit::new();
+        let (q, _) = empty_field(&k);
+        let broken = EDITING.replace("       33\n", "       33\n\n");
+        assert_ne!(broken, EDITING);
+        // Shown, read again after the pause, then with the new line.
+        *k.api.after_text.borrow_mut() = [EDITING.into(), EDITING.into(), broken].into();
+        k.api.after_keys.borrow_mut().insert(
+            ("p1".into(), "enter".into()),
+            include_str!("../../tests/fixtures/dialog_tabs_3.txt").into(),
+        );
+        let out = answer(&k.ctx(None), q, Reply::Text(EDITING_TEXT.into())).unwrap();
+        assert!(out.contains("asks next"), "{out}");
+        assert_eq!(enters(&k), 2);
+    }
+
+    /// The same question with the answer left in its field is no next question: the answer did
+    /// not arrive, and the pass says so on the question itself.
+    #[test]
+    fn a_draft_left_in_the_field_is_an_undelivered_answer() {
+        let k = Kit::new();
+        let (q, _) = empty_field(&k);
+        k.api
+            .after_keys
+            .borrow_mut()
+            .insert(("p1".into(), "3".into()), EDITING.into());
+        let e = answer(&k.ctx(None), q, Reply::Text(EDITING_TEXT.into())).unwrap_err();
+        assert_eq!(exit_code(&e), Some(UNDELIVERED));
+        let open = k.ledger.open_questions().unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].id, q);
+        assert_eq!(enters(&k), 1, "no new line seen, no second Enter");
     }
 
     #[test]

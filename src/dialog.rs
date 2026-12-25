@@ -22,6 +22,9 @@ pub struct Dialog {
     pub editing: bool,
     /// Screen rows that draft takes.
     pub draft_rows: usize,
+    /// Empty rows between that draft and the key hints beyond the one always there: new lines
+    /// at the draft's end (or the cursor wrapped onto a row of its own).
+    pub draft_breaks: usize,
     /// A multiSelect AskUserQuestion: each row a checkbox (`[ ]` / `[✔]`), a digit toggles
     /// its row without moving the cursor, an unnumbered `Submit` row sends the checked ones.
     pub multi: bool,
@@ -193,12 +196,19 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
     let mut footer = None;
     let mut focused = None;
     let mut submit_focused = false;
+    // Empty rows right above the footer.
+    let mut empty = 0usize;
     for line in &lines[first..] {
         if is_footer(line) {
             footer = Some(*line);
             break;
         }
-        if is_separator(line) || line.trim().is_empty() {
+        if line.trim().is_empty() {
+            empty += 1;
+            continue;
+        }
+        empty = 0;
+        if is_separator(line) {
             continue;
         }
         let bare = line.trim().trim_start_matches('❯').trim();
@@ -293,6 +303,11 @@ fn parse_dialog(lines: &[&str]) -> Option<Dialog> {
             type_option,
             editing: draft_row.is_some(),
             draft_rows,
+            draft_breaks: if draft_rows > 0 {
+                empty.saturating_sub(1)
+            } else {
+                0
+            },
             ready_to_submit: submit_step && all_tabs_answered(before[ti]),
             ..Default::default()
         });

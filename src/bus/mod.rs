@@ -282,7 +282,8 @@ fn reread_raw(api: &dyn HerdrApi, ledger: &Ledger, a: &crate::ledger::Agent) -> 
 /// The pane still waits after an answer. A multi-question dialog moves to its next tab and
 /// stays blocked, so a waiting pane does not prove the answer was lost: when the screen now
 /// shows another dialog, the answer arrived. Then the answered question is closed and the
-/// new one goes on the pass; returns its id. The same dialog (or no dialog) returns None.
+/// new one goes on the pass; returns its id. The same dialog (or no dialog) returns None, also
+/// with the answer left as a draft in its text field: that answer did not arrive.
 pub fn next_question(
     api: &dyn HerdrApi,
     ledger: &Ledger,
@@ -295,7 +296,10 @@ pub fn next_question(
         return Ok(None);
     }
     let next = new_question(answered.tenant.clone(), agent.id, &parsed);
-    if crate::dialog::same_text(&next.text, &answered.text) && next.options == answered.options {
+    use crate::dialog::{same_text, without_draft};
+    if same_text(&without_draft(&next.text), &without_draft(&answered.text))
+        && next.options == answered.options
+    {
         return Ok(None);
     }
     ledger.close_answered(answered.id, "next_question")?;

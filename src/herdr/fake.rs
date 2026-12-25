@@ -33,6 +33,10 @@ pub struct FakeHerdr {
     pub after_keys: RefCell<HashMap<(String, String), String>>,
     /// `(pane, key)` → what `wait_status` returns (`wait_result`) once that key was sent.
     pub status_after_keys: RefCell<HashMap<(String, String), AgentStatus>>,
+    /// Screens `read_visible` returns before the pane's own, one per read, once a text was sent
+    /// (an agent slow to draw it).
+    pub after_text: RefCell<VecDeque<String>>,
+    text_sent: Cell<bool>,
     next: Cell<u32>,
 }
 
@@ -196,6 +200,7 @@ impl HerdrApi for FakeHerdr {
     fn send_text(&self, pane_id: &str, text: &str) -> anyhow::Result<()> {
         self.log(format!("send_text {pane_id} {text}"));
         self.check("send_text")?;
+        self.text_sent.set(true);
         // Resuming a session starts Claude in the pane: Herdr then detects it, idle.
         if text.contains(" --resume ") {
             self.set_agent(pane_id, Some("claude"));
@@ -225,6 +230,11 @@ impl HerdrApi for FakeHerdr {
 
     fn read_visible(&self, pane_id: &str, _lines: u32) -> anyhow::Result<String> {
         self.log(format!("read_visible {pane_id}"));
+        if self.text_sent.get()
+            && let Some(s) = self.after_text.borrow_mut().pop_front()
+        {
+            return Ok(s);
+        }
         Ok(self
             .screens
             .borrow()

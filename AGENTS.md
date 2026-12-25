@@ -371,6 +371,15 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   then its digit, a text clears the draft (`ctrl+u`) and types in place. Found live: nova
   secaudit's answer stuck as option 3, a click typed `3` into it. Lab test
   `lab_text_answer_and_a_draft_in_the_field`. Not yet seen live (reload is the author's call).
+  Since 2026-12-25 the 500 ms start once the text is on the screen (`answer::settle_typed`, at
+  most 3 s: Claude Code may draw its first long text later than that); an Enter that became a
+  new line all the same (`Dialog::draft_breaks`) is pressed again, at most 3 times in all; and
+  an answer left in the field is undelivered, no longer "moved on" with a new question. Found
+  live: a cook's third tab back on the pass with the answer as `✎ typed, not sent`. Not yet
+  seen live (no ledger migration; reload is the author's call).
+- **A tenant's chip keeps its color under the mouse** (2026-12-25): the hover light on the pass
+  leaves the chip's cells alone (`view::light_hover`). Found live. Not yet seen live (reload is
+  the author's call).
 - **Tables in the thread** (2026-12-10, canvas `ThreadText`, sous acme's last turn): a markdown
   table is drawn as Claude Code draws it, a grid in guide lines with a rule under every row,
   columns as wide as their text, the header centered; too wide, the widest column gives way

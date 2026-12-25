@@ -276,14 +276,16 @@ fn lab_text_answer_and_a_draft_in_the_field() {
     let q = ledger
         .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
         .unwrap();
-    let text = "надо исследовать почему на проде dev пакеты и разобраться. такого по хорошему быть не должно";
+    // Long, and the first text this Claude draws: it takes longer than the pause before Enter.
+    let text = "надо исследовать почему на проде dev пакеты и разобраться. такого по хорошему быть не должно. \
+                у обычных людей будет другая структура и мы не должны ориентироваться что директория импорта будет определенной структуры";
     let out = answer(&ctx(&api, &ledger, &cfg, None), q, Reply::Text(text.into())).unwrap();
     assert!(out.contains("asks next"), "{out} (first tab: {})", d.title);
 
-    // The old way: Enter right behind the text leaves a draft in the field.
+    // A draft left in the field. No Enter: whether one right behind the text becomes a new line
+    // or submits depends on how fast Claude Code draws.
     api.send_keys(&pane, &["3"]).unwrap();
     api.send_text(&pane, text).unwrap();
-    api.send_keys(&pane, &["enter"]).unwrap();
     let (s, d) = screen_dialog(&|d| d.editing);
     assert!(d.body.contains("typed, not sent"), "{d:?}");
     for q in ledger.open_questions().unwrap() {
@@ -293,12 +295,22 @@ fn lab_text_answer_and_a_draft_in_the_field() {
         .open_question(kitchen::bus::new_question("lab".into(), cook, &parse(&s)))
         .unwrap();
     let out = answer(&ctx(&api, &ledger, &cfg, None), q, Reply::Option(1)).unwrap();
-    assert!(out.contains("asks next"), "{out}");
-    let (_, d) = screen_dialog(&|d| d.title == "Submit answers?");
-    assert!(
-        d.body.contains(text) && d.body.lines().count() >= 2,
-        "{d:?}"
-    );
+    // Every tab answered: kitchen presses the Submit step itself.
+    assert!(out.contains("all answers submitted"), "{out}");
+    let bare = |s: &str| s.split_whitespace().collect::<String>();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        // The answers as Claude Code lists them, the typed one whole.
+        let s = api.read_visible(&pane, 60).unwrap();
+        if bare(&s).contains(&bare(text)) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the text is not in the answers:\n{s}"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
     api.close_tab(&tab).unwrap();
 }
 /// A session started with `--name` is named in its transcript; `/rename` typed through

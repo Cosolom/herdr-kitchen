@@ -116,7 +116,7 @@ pub fn draw(f: &mut Frame, app: &App, m: &Model) -> Hits {
 }
 
 /// Light the pass item, option or plan item under the mouse: what a click there picks. The
-/// selected item and a filled button (dark text) keep their own background.
+/// selected item, a filled button and a tenant's chip (dark text) keep their own background.
 fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
     let Some((x, y)) = app
         .hover
@@ -144,6 +144,7 @@ fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
         if let Some(cell) = buf.cell_mut(p)
             && cell.bg != theme::SELECTED_BG
             && cell.bg != theme::SOUS
+            && cell.fg != theme::BG
         {
             cell.set_bg(theme::HOVER_BG);
         }

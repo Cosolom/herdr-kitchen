@@ -1799,6 +1799,23 @@ fn the_mouse_lights_what_a_click_picks_on_the_pass() {
         "the selected row stays selected"
     );
 
+    // The tenant's chip keeps its color under the mouse, selected or not.
+    a.hover = None;
+    let calm = render(&a, &m, 140, 40);
+    for (cx, cy) in [(sx, sy), (ox, oy)] {
+        a.hover = Some((cx, cy));
+        let lit = render(&a, &m, 140, 40);
+        let chip = |b: &ratatui::buffer::Buffer| -> Vec<Color> {
+            (cx - 6..cx - 1).map(|x| b[(x, cy)].bg).collect()
+        };
+        assert!(
+            chip(&calm).contains(&theme::PALETTE[0]),
+            "{:?}",
+            chip(&calm)
+        );
+        assert_eq!(chip(&lit), chip(&calm));
+    }
+
     // Nothing clickable on the pass under the mouse: no light.
     a.hover = Some((0, 0));
     let b = render(&a, &m, 140, 40);
