@@ -523,6 +523,10 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   pass through `AskUserQuestion` (the "Cooks finished" prompt and the sous skill). Found
   live: market's sous held MRK-529 for a button check it asked for in its chat only. Not yet
   seen live (tenants need `install-skills`).
+  Since 2026-12-25 an agent's own chat answer that waits for the human (a draft before "send",
+  a choice, a go-ahead) goes to the pass in the same turn (the sous and cook skills). Found
+  live: a sous's draft waited a day in its chat, scrolled away by kitchen's prompts. Not yet
+  seen live (reload is the author's call; tenants need `install-skills`).
 - **A link or text instead of a task id** (2026-12-12): `kitchen assign` (the board's `A`,
   the chef) records a link, a phrase or a bare number with no `task_prefix` as task
   `intake-N`; the sous finds out what it is, makes a tracker task and hires with `--ref

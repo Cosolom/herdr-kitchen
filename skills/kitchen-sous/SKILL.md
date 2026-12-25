@@ -49,6 +49,11 @@ no options to offer goes without `--option`. Then end your turn: the answer come
 message `Answer to #N`, and other messages may come first.
 <!-- agent: end -->
 
+Your own chat answer that ends in something the human must decide (a draft that waits for
+"send", a choice, a go-ahead) is a question too: ask it as above in the same turn, with the
+draft's text in it and options that fit (for a draft: send, edit, do not send). Never leave it
+only in the chat: other messages scroll it away and it waits unseen.
+
 ## Autonomy decides what you may start
 
 | Mode | You may hire a cook for… |

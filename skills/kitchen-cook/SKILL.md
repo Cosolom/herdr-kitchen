@@ -25,6 +25,10 @@ task. These rules repeat its preamble.
 - Give 2–4 options. Put the one you recommend first, with "(Recommended)" in its label.
 - The human answers from a queue (the pass), away from your terminal. Make the question
   self-contained: one sentence of context, then the decision.
+- A chat answer of yours that ends in something the human must decide (a draft that waits for
+  "send", a choice, a go-ahead) is a question too: ask it as above in the same turn, with the
+  draft's text in it and options that fit (for a draft: send, edit, do not send). Never leave
+  it only in the chat.
 - Ask early, before spending effort on a branch that the answer could invalidate.
 - Write questions, options and summaries in the language your brief's **Language** rule names.
 
