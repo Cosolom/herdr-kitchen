@@ -415,6 +415,10 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   500-turn thread: 65 ms a frame → 3.5 ms (`bench_thread_draw`, ignored). Found live: the
   board used ~10 % of a core idle. The model's reload (~9 ms a second on the live ledger) is
   left as it is. Not yet seen live (reload is the author's call).
+- **A sous in a dialog hears of finished cooks after it** (2026-12-26): the "Cooks finished"
+  prompt waits while the sous's pane is blocked; it used to be sent and refused every tick. Found
+  live: 5767 refused `agent.prompt` in a day. Not yet seen live (no ledger migration of its own;
+  reload is the author's call).
 - **Repeated reads use indexes** (2026-12-26): the board's reload (each second) and the bus's
   tick read questions, tasks and prompt events through indexes, not from end to end; ledger v23
   (indexes only). Tests `a_refresh_reads_no_history_table_whole`,

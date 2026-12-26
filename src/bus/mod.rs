@@ -553,6 +553,13 @@ fn report_finished(
         let Some(sous) = ledger.sous_of(&tenant)? else {
             continue;
         };
+        // Herdr refuses a prompt to a pane in a dialog; its end brings the next tick forward.
+        if snap
+            .pane(&sous.pane_id)
+            .is_some_and(|p| p.agent_status == AgentStatus::Blocked)
+        {
+            continue;
+        }
         let lines: Vec<String> = done
             .iter()
             .map(|f| {
@@ -2849,6 +2856,26 @@ mod tests {
         );
         tick(&f, &l, &subscribed(&l)).unwrap();
         assert_eq!(told(&f), 1, "told once");
+    }
+
+    /// Found live: 5767 refused prompts in a day, one a tick, to souses waiting on a dialog.
+    #[test]
+    fn a_sous_in_a_dialog_hears_of_finished_cooks_after_it() {
+        let f = FakeHerdr::new();
+        f.add_pane("ps", "w1", AgentStatus::Blocked);
+        f.add_pane("p1", "w1", AgentStatus::Idle);
+        let l = Ledger::open_memory().unwrap();
+        add(&l, Role::Sous, "t", "ps");
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.create_task("t", "T-1", "one", cook).unwrap();
+        l.finish_task(cook, "done", None, None, "—").unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        assert_eq!(f.count("agent_prompt ps"), 0, "{:#?}", f.calls());
+        f.set_status("ps", AgentStatus::Idle);
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        assert_eq!(f.count("agent_prompt ps Cooks finished"), 1, "told once");
     }
 
     #[test]
