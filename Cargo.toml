@@ -35,4 +35,5 @@ ratatui-textarea = { version = "0.9", features = ["search"] }
 unicode-width = "0.2.3"
 
 [dev-dependencies]
+rusqlite = { version = "0.32", features = ["trace"] }
 tempfile = "3"

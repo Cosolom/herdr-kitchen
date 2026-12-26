@@ -415,6 +415,12 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   500-turn thread: 65 ms a frame → 3.5 ms (`bench_thread_draw`, ignored). Found live: the
   board used ~10 % of a core idle. The model's reload (~9 ms a second on the live ledger) is
   left as it is. Not yet seen live (reload is the author's call).
+- **Repeated reads use indexes** (2026-12-26): the board's reload (each second) and the bus's
+  tick read questions, tasks and prompt events through indexes, not from end to end; ledger v23
+  (indexes only). Tests `a_refresh_reads_no_history_table_whole`,
+  `a_tick_reads_no_history_table_whole` (`Ledger::full_scans`); `bench_refresh` (ignored) runs on
+  a copy of a ledger. Found live: the board read ~12 MB/s from the ledger. Not yet seen live
+  (reload migrates the live ledger to v23: author's call).
 - **A failed tick does not end the bus** (2026-12-21): an error of the bus's tick (the ledger
   held past the 5 s busy timeout by another process: `database is locked`) is logged (`tick:
   …`) and the next tick tries again; it used to end the bus. Found live: the bus died at

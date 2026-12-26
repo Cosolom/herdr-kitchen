@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 22;
+pub const SCHEMA_VERSION: i64 = 23;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -79,6 +79,8 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     add_column(conn, "questions", "ask_task", "TEXT")?;
     // v22: notices (`kitchen notice`).
     conn.execute_batch(include_str!("schema_v22.sql"))?;
+    // v23: indexes for the board's and the bus's repeated reads.
+    conn.execute_batch(include_str!("schema_v23.sql"))?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -723,8 +725,11 @@ mod tests {
         l.close_agent(gone, "pane_gone").unwrap();
         drop(l);
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("ALTER TABLE tasks DROP COLUMN reported_at; PRAGMA user_version = 8;")
-            .unwrap();
+        c.execute_batch(
+            "DROP INDEX tasks_reported; ALTER TABLE tasks DROP COLUMN reported_at;
+             PRAGMA user_version = 8;",
+        )
+        .unwrap();
         drop(c);
         let l = Ledger::open(&path).unwrap();
         assert_eq!(version(&path), super::SCHEMA_VERSION);

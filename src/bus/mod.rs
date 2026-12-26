@@ -1336,6 +1336,20 @@ mod tests {
         }
     }
 
+    /// The bus ticks every 10 s and whenever a pane rests: its reads must not grow with history.
+    #[test]
+    fn a_tick_reads_no_history_table_whole() {
+        let f = FakeHerdr::new();
+        f.add_pane("p1", "w1", AgentStatus::Blocked);
+        let mut l = Ledger::open_memory().unwrap();
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.create_task("t", "T-1", "x", cook).unwrap();
+        let scans = l.full_scans(|l| {
+            assert!(!tick(&f, l, &["p1".to_string()]).unwrap(), "a whole tick");
+        });
+        assert!(scans.is_empty(), "{scans:#?}");
+    }
+
     #[test]
     fn bus_records_its_pane() {
         let dir = tempfile::tempdir().unwrap();

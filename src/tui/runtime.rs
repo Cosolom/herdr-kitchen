@@ -1385,6 +1385,66 @@ mod tests {
         assert_eq!(focused.as_deref(), Some("p1"));
     }
 
+    /// The board reloads every second: its reads must not grow with the ledger's history.
+    #[test]
+    fn a_refresh_reads_no_history_table_whole() {
+        let mut k = Kit::new();
+        k.agent(Role::Sous, "ps");
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.create_task("t", "T-1", "x", cook).unwrap();
+        ask(&k, cook);
+        let scans = k.ledger.full_scans(|l| {
+            load_inputs(l, &k.cfg, Some(&k.api));
+            l.prompts_to(cook).unwrap();
+        });
+        assert!(scans.is_empty(), "{scans:#?}");
+    }
+
+    /// The board's reload on a copy of a real ledger, with and without v23's indexes (the
+    /// copy is migrated and loses them):
+    /// `KITCHEN_BENCH_LEDGER=<copy> cargo test --release bench_refresh -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_refresh() {
+        let path = std::path::PathBuf::from(std::env::var("KITCHEN_BENCH_LEDGER").unwrap());
+        let mut k = Kit::new();
+        k.ledger = Ledger::open(&path).unwrap();
+        let agents = k.ledger.pane_agents().unwrap();
+        let ids: std::collections::BTreeSet<String> =
+            agents.iter().filter_map(|a| a.tenant.clone()).collect();
+        let one = k.cfg.tenants[0].clone();
+        k.cfg.tenants = ids
+            .into_iter()
+            .map(|id| crate::config::Tenant { id, ..one.clone() })
+            .collect();
+        let time = |what: &str| {
+            let t = Instant::now();
+            for _ in 0..50 {
+                load_inputs(&k.ledger, &k.cfg, None);
+            }
+            let load = t.elapsed() / 50;
+            let t = Instant::now();
+            for _ in 0..50 {
+                k.ledger.prompts_to(agents[0].id).unwrap();
+            }
+            eprintln!("{what}: reload {load:?}, prompts {:?}", t.elapsed() / 50);
+        };
+        time("with the indexes");
+        let c = rusqlite::Connection::open(&path).unwrap();
+        for i in [
+            "questions_status",
+            "questions_kind",
+            "questions_agent",
+            "tasks_agent",
+            "tasks_reported",
+            "tasks_task",
+            "events_prompts",
+        ] {
+            c.execute_batch(&format!("DROP INDEX {i}")).unwrap();
+        }
+        time("without them");
+    }
+
     #[test]
     fn load_inputs_reads_ledger_and_statuses() {
         let k = Kit::new();

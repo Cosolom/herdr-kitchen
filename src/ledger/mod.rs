@@ -2171,6 +2171,41 @@ impl Ledger {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The statements `run` executes that read a table growing with history from end to end:
+    /// (plan line, SQL). A `LIMIT` read in id order stops early and is fine.
+    #[cfg(test)]
+    pub fn full_scans(&mut self, run: impl FnOnce(&Ledger)) -> Vec<(String, String)> {
+        thread_local!(static SEEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) });
+        SEEN.take();
+        self.conn
+            .trace(Some(|sql| SEEN.with_borrow_mut(|v| v.push(sql.into()))));
+        run(self);
+        self.conn.trace(None);
+        let seen = SEEN.take();
+        assert!(!seen.is_empty(), "nothing traced");
+        let mut found = vec![];
+        for sql in seen {
+            let Ok(mut st) = self.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")) else {
+                continue;
+            };
+            let plan: Vec<String> = st
+                .query_map([], |r| r.get(3))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            for line in plan {
+                // `q` and `t` are how the queries call questions and tasks.
+                let table = line.strip_prefix("SCAN ").and_then(|l| l.split(' ').next());
+                if matches!(table, Some("questions" | "q" | "events" | "tasks" | "t"))
+                    && !sql.contains("LIMIT")
+                {
+                    found.push((line, sql.clone()));
+                }
+            }
+        }
+        found
+    }
+
     /// Details of every event of `kind`, oldest first (tests).
     #[cfg(test)]
     pub fn events_of_kind(&self, kind: &str) -> anyhow::Result<Vec<String>> {
