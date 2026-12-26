@@ -58,8 +58,8 @@ are kept 7 days. The clipboard is read with PowerShell on Windows, `wl-paste` (W
 
 Mouse: click a tab, a row or a question to select it; double click acts like `⏎`; click
 an answer option to answer, a plan item to check it, the thread's input box to write (as `i`);
-the wheel scrolls (over a subtask list,
-the list). A click never does anything a key could not, except opening a subtask's link. While a text
+the wheel scrolls what is under it (over a subtask list, the list; over the brigade, its rows:
+the selection stays, and the next key brings it back on screen). A click never does anything a key could not, except opening a subtask's link. While a text
 box is open (`i`, `a`, `A`, `/`) the board lets the mouse go, so the terminal selects and copies
 text; clicks come back after `⏎` or `esc`. Otherwise hold Shift to select text, if your terminal
 supports it.

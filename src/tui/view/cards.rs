@@ -597,19 +597,25 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
                 .unwrap_or(3)
         })
         .collect();
-    // Skip only as many rows from the top as it takes to bring the selected row's bottom on
-    // screen: when everything fits, nothing is hidden.
+    // The fewest rows to skip from the top to bring `row`'s bottom on screen: when everything
+    // fits, nothing is hidden.
+    let least = |row: usize| {
+        let mut skip = 0;
+        while skip < row
+            && heights[skip..=row].iter().map(|&h| h as u32).sum::<u32>() > grid.height as u32
+        {
+            skip += 1;
+        }
+        skip
+    };
     let sel_row = sel_idx / cols;
-    let mut skip = 0;
-    while skip < sel_row
-        && heights[skip..=sel_row]
-            .iter()
-            .map(|&h| h as u32)
-            .sum::<u32>()
-            > grid.height as u32
-    {
-        skip += 1;
+    let max = rows.len().checked_sub(1).map_or(0, least);
+    let mut skip = app.brigade_top.get().min(max);
+    if app.brigade_follows() {
+        skip = skip.clamp(least(sel_row), sel_row);
     }
+    app.brigade_top.set(skip);
+    app.brigade_max.set(max);
     let mut y = grid.y;
     for (chunk, &h) in rows.iter().zip(&heights).skip(skip) {
         if y >= grid.bottom() {

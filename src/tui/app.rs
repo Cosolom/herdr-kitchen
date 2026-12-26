@@ -918,6 +918,13 @@ pub struct App {
     /// How far the subtask list can scroll in the last drawn frame (set by the view), so the
     /// wheel stops at the end.
     pub sub_max: std::cell::Cell<usize>,
+    /// The brigade's first row on screen (rows of cards in the card view) and how far it can
+    /// go, both as of the last drawn frame (set by the view, which keeps the selection visible).
+    pub brigade_top: std::cell::Cell<usize>,
+    pub brigade_max: std::cell::Cell<usize>,
+    /// The wheel scrolled the brigade while this row was selected: the view may leave it off
+    /// screen until a key or another selection.
+    brigade_free: Option<NodeKey>,
     last_click: Option<(Target, std::time::Instant)>,
     /// Where the mouse is (column, row), from the terminal's motion events.
     pub hover: Option<(u16, u16)>,
@@ -1832,6 +1839,29 @@ impl App {
         self.sub_scroll = 0;
     }
 
+    /// The brigade's view keeps the selected row on screen (not after the wheel moved it away).
+    pub fn brigade_follows(&self) -> bool {
+        self.brigade_free.is_none() || self.brigade_free != self.sel_brigade
+    }
+
+    /// The wheel over the brigade scrolls its rows; the selection (and its thread) stays.
+    fn scroll_brigade(&mut self, down: bool) {
+        if self.toggles.thread == ThreadSize::Full {
+            return;
+        }
+        let by = match self.toggles.view {
+            View::Table => THREAD_WHEEL,
+            View::Cards => 1,
+        };
+        let top = self.brigade_top.get();
+        self.brigade_top.set(if down {
+            (top + by).min(self.brigade_max.get())
+        } else {
+            top.saturating_sub(by)
+        });
+        self.brigade_free = self.sel_brigade.clone();
+    }
+
     fn move_brigade(&mut self, m: &Model, delta: isize) {
         let rows = visible(self, m);
         if rows.is_empty() {
@@ -1899,6 +1929,7 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
         return Some(Act::Quit);
     }
+    app.brigade_free = None;
     if app.input != Input::None {
         return on_input(app, k);
     }
@@ -2210,6 +2241,10 @@ fn mouse(
                 Some(Target::NoticeBody | Target::Url(_))
             ) {
                 app.scroll_notice(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
+                return None;
+            }
+            if app.toggles.tab == Tab::Brigade {
+                app.scroll_brigade(ev.kind == MouseEventKind::ScrollDown);
                 return None;
             }
             let code = if ev.kind == MouseEventKind::ScrollDown {
@@ -4779,7 +4814,7 @@ mod tests {
     }
 
     #[test]
-    fn wheel_moves_the_selection_of_the_current_tab() {
+    fn wheel_moves_the_selection_but_not_in_the_brigade() {
         let m = model(vec![
             q(1, 7, QKind::Dialog, None),
             q(2, 8, QKind::Dialog, None),
@@ -4787,12 +4822,9 @@ mod tests {
         let mut app = App::default();
         app.sync(&m);
         let h = Hits::default();
+        let sel = app.sel_brigade.clone();
         on_mouse(&mut app, &m, &h, wheel(true), Instant::now());
-        assert_eq!(
-            app.sel_brigade,
-            Some(NodeKey::Agent(5)),
-            "root → first child"
-        );
+        assert_eq!(app.sel_brigade, sel, "the brigade only scrolls");
         app.toggles.tab = Tab::Pass;
         on_mouse(&mut app, &m, &h, wheel(true), Instant::now());
         assert_eq!(app.sel_pass, Some(2));

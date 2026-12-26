@@ -788,7 +788,13 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         .position(|r| Some(&r.node.key) == app.sel_brigade.as_ref())
         .unwrap_or(0);
     let height = main.height.saturating_sub(1) as usize;
-    let skip = sel.saturating_sub(height.saturating_sub(1));
+    let max = rows.len().saturating_sub(height);
+    let mut skip = app.brigade_top.get().min(max);
+    if app.brigade_follows() {
+        skip = skip.clamp(sel.saturating_sub(height.saturating_sub(1)), sel);
+    }
+    app.brigade_top.set(skip);
+    app.brigade_max.set(max);
     let mut lines = vec![header];
     for (i, r) in rows.iter().enumerate().skip(skip).take(height) {
         let y = main.y + 1 + (i - skip) as u16;

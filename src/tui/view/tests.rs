@@ -6466,10 +6466,53 @@ mod subtasks_panel {
             mouse(MouseEventKind::ScrollDown, row),
             std::time::Instant::now(),
         );
-        assert_ne!(
-            a.sel_brigade, sel,
-            "the wheel elsewhere still moves the selection"
+        assert_eq!(
+            (a.sub_scroll, &a.sel_brigade),
+            (1, &sel),
+            "over the brigade the wheel leaves the selection and the list"
         );
+    }
+
+    #[test]
+    fn wheel_scrolls_the_brigade_and_keeps_the_selection() {
+        let mut i = inputs();
+        for id in 20..60 {
+            i.agents.push(agent(id, Role::Cook, Some("acme"), Some(5)));
+        }
+        let m = build_model(&i, true, None);
+        for view in [View::Table, View::Cards] {
+            let mut a = app(Tab::Brigade, view);
+            if view == View::Cards {
+                a.toggles.levels = Levels::One;
+                a.drill = vec![NodeKey::Agent(5)];
+            }
+            a.sync(&m);
+            let sel = a.sel_brigade.clone();
+            let now = std::time::Instant::now();
+            let roll = |a: &mut App, kind, n: usize| {
+                for _ in 0..n {
+                    let (_, h) = render_hits(a, &m, 160, 40);
+                    on_mouse(a, &m, &h, mouse(kind, (5, 8)), now);
+                }
+                render(a, &m, 160, 40)
+            };
+            let start = text(&roll(&mut a, MouseEventKind::ScrollDown, 0));
+            let down = text(&roll(&mut a, MouseEventKind::ScrollDown, 1));
+            assert_ne!(start, down, "{view:?}: the rows moved\n{down}");
+            let end = text(&roll(&mut a, MouseEventKind::ScrollDown, 60));
+            assert_eq!(a.sel_brigade, sel, "{view:?}");
+            let max = a.brigade_top.get();
+            assert!(max > 0 && max == a.brigade_max.get(), "{view:?}\n{end}");
+            roll(&mut a, MouseEventKind::ScrollUp, 1);
+            assert!(a.brigade_top.get() < max, "{view:?}: up at once");
+            // A key brings the selection back on screen.
+            roll(&mut a, MouseEventKind::ScrollDown, 60);
+            on_key(&mut a, &m, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+            let (_, h) = render_hits(&a, &m, 160, 40);
+            let want = Target::Row(a.sel_brigade.clone().unwrap());
+            let shown = (0..40).any(|y| (0..160).any(|x| h.at(x, y) == Some(&want)));
+            assert!(shown, "{view:?}: the selection is on screen again");
+        }
     }
 
     #[test]
