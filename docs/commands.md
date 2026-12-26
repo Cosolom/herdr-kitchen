@@ -53,6 +53,7 @@ until the cook records a retro (`kitchen retro --file`).
 | `kitchen notice read N` / `kitchen notice answer N --option K \| --text T` | you | Confirms a notice, or answers it (an option, a text, or both). |
 | `kitchen open QID` | you | Focuses the asking pane. |
 | `kitchen done [--status done\|failed\|canceled]` | cook | Finishes the task. Exit 5 while a required step is open (`done` only), exit 3 when a retro is required. |
+| `kitchen accept --task ID [--keep "why"] [--tenant T]` | sous / you / chef | Accepts a cook's finished task (`✓` on the board). Kitchen closes the cook `close_accepted` (4h) later, unless it works again, a question, a notice, a message, a draft or a task waits on it, or you have its pane open. `--keep` leaves it open; accepting again without it lets it go. |
 | `kitchen retro --file F \| --template` | cook | Records or prints a retro (the cook follows the tenant's retro skill, else `kitchen-retro`). |
 | `kitchen status` | anyone | Brigade per tenant, the pass and the unread notices. |
 | `kitchen wt add REPO [--suffix S] [--base B] [--reuse]` | cook | A worktree of one of the tenant's repos for its task, recorded as its own; prints the path. Refuses one that holds an earlier cook's work unless `--reuse`. |

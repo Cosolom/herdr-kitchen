@@ -49,10 +49,14 @@ enum Cmd {
         r#ref: Option<String>,
     },
     /// Sous: accept a cook's finished task once you checked it and nothing is left open (the
-    /// board shows ✓ only then). The human or the chef pass --tenant.
+    /// board shows ✓ only then). The human or the chef pass --tenant. Kitchen closes the cook
+    /// `close_accepted` (4h) later unless something waits on it.
     Accept {
         #[arg(long)]
         task: String,
+        /// Keep the cook open, and why (more work on its topic is coming).
+        #[arg(long, value_name = "WHY")]
+        keep: Option<String>,
         #[arg(long)]
         tenant: Option<String>,
     },
@@ -648,7 +652,9 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
                 r#ref: r#ref.as_deref(),
             },
         ),
-        Cmd::Accept { task, tenant } => commands::accept::accept(&c, &task, tenant.as_deref()),
+        Cmd::Accept { task, keep, tenant } => {
+            commands::accept::accept(&c, &task, tenant.as_deref(), keep.as_deref())
+        }
         Cmd::Decline { task, why } => commands::decline::decline(&c, &task, &why),
         Cmd::Rename { r#ref, short, cook } => {
             commands::rename::rename(&c, r#ref.as_deref(), &short, cook.as_deref())

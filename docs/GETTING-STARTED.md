@@ -33,7 +33,8 @@ comes to one place. This page is the short version; the other pages in `docs/` h
    to the pane.
 5. **Done, then accepted.** A cook says `kitchen done` when it thinks it is finished (`○` on the
    board). Its sous checks the work, updates the tracker and runs `kitchen accept` (`✓`).
-   Anything that needs you (a UI check, a decision) comes to the pass first.
+   Anything that needs you (a UI check, a decision) comes to the pass first. An accepted cook
+   nobody needs closes by itself after 4 hours (`close_accepted` in `kitchen.toml`).
 
 ## The board
 

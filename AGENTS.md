@@ -415,6 +415,15 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   500-turn thread: 65 ms a frame → 3.5 ms (`bench_thread_draw`, ignored). Found live: the
   board used ~10 % of a core idle. The model's reload (~9 ms a second on the live ledger) is
   left as it is. Not yet seen live (reload is the author's call).
+- **Accepted cooks close by themselves** (2026-12-26): the bus closes a hand-hired cook
+  `close_accepted` (4h; `off`) after its acceptance, unless its pane works or is focused, or a
+  question, notice, message, draft or task waits on it (`bus::closing`); `kitchen accept --keep
+  "why"` keeps it (shown in `kitchen status`). A cook done for 4 h and not accepted: one reminder
+  to the sous. Ledger v24 (`tasks.keep`, `tasks.accept_reminded_at`). Spec
+  `docs/private/specs/2026-12-26-kitchen-close-accepted-design.md`. Found live: 5 of 17 cooks
+  accepted and still open. Next, canvas first: the kept mark on the board, "bring the cook back"
+  in the history. Not yet run live (reload migrates the live ledger to v24 and closes the cooks
+  accepted over 4 h ago: author's call; tenants need `install-skills`).
 - **A sous in a dialog hears of finished cooks after it** (2026-12-26): the "Cooks finished"
   prompt waits while the sous's pane is blocked; it used to be sent and refused every tick. Found
   live: 5767 refused `agent.prompt` in a day. Not yet seen live (no ledger migration of its own;

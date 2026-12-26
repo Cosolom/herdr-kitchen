@@ -112,7 +112,7 @@ fn retire_done_cooks(ctx: &Ctx, tenant: &str, job: &str, new: i64) {
             if !ended || l.queued_handoff(a.id)?.is_some() {
                 continue;
             }
-            if crate::commands::agent::retire(ctx, &a, "replaced")? {
+            if crate::commands::agent::retire(ctx.api, l, &a, "replaced")? {
                 l.log_event(
                     "cook_replaced",
                     &json!({"agent": a.id, "by": new, "tenant": tenant, "job": job}),

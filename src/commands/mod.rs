@@ -355,6 +355,7 @@ pub(crate) mod testkit {
                     agent_settings: None,
                     language: None,
                     notice_remind: None,
+                    close_accepted: None,
                     repos: vec![],
                     step_templates: Default::default(),
                     agent: None,

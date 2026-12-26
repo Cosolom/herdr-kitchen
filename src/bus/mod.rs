@@ -1,6 +1,7 @@
 //! The bus: subscribes to Herdr, files questions on the pass, keeps sous/chef
 //! labels in sync and samples cost. One instance per Herdr session.
 
+mod closing;
 pub mod logic;
 
 use std::collections::HashMap;
@@ -591,7 +592,8 @@ fn report_finished(
              the board shows a cook done only then. If something holds acceptance on the human (a \
              check only they can make, a decision), ask it {} (for example: \
              checked, works / does not work / accept without it), never in chat: only that reaches \
-             the pass. Then keep the cook for a follow-up on its topic or close its tab.",
+             the pass. Kitchen closes an accepted cook by itself some hours later; if more work on \
+             its topic is coming, accept with `--keep \"<why>\"`.",
             lines.join("\n"),
             crate::agent::ask_with(&sous.kind)
         );
@@ -980,6 +982,14 @@ pub fn run(
                         inspector.as_ref().and_then(|i| i.config()),
                     ) {
                         p.tick(ledger, cfg, chrono::Local::now());
+                    }
+                    // Before the tick, which subscribes anew once a cook is gone.
+                    if let (Some(cfg), Some(dir)) = (
+                        inspector.as_ref().and_then(|i| i.config()),
+                        lock_path.parent(),
+                    ) && let Err(e) = closing::run(api, ledger, cfg, dir, chrono::Utc::now())
+                    {
+                        log(format!("closing accepted cooks: {e:#}"));
                     }
                     // A failed tick (the ledger held past its busy timeout by another
                     // process) is logged and tried again on the next one: the bus must not end.

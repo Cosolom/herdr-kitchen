@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 23;
+pub const SCHEMA_VERSION: i64 = 24;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -81,6 +81,10 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(include_str!("schema_v22.sql"))?;
     // v23: indexes for the board's and the bus's repeated reads.
     conn.execute_batch(include_str!("schema_v23.sql"))?;
+    // v24: why the sous keeps an accepted cook open; when it was reminded of a cook it has not
+    // accepted.
+    add_column(conn, "tasks", "keep", "TEXT")?;
+    add_column(conn, "tasks", "accept_reminded_at", "TEXT")?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())

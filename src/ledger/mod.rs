@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::config::Tenant;
 
 mod ask;
+mod closing;
 mod holds;
 mod jobs;
 mod migrate;
@@ -18,6 +19,7 @@ mod steps;
 mod subtasks;
 mod worktrees;
 pub use ask::{NewAsk, Recipient};
+pub use closing::Rested;
 pub use holds::{Hold, Holds};
 pub use jobs::{CheckState, JobFile, JobRow, Phase, Purpose, RunRow, Triage, TriageDecision};
 pub use migrate::SCHEMA_VERSION;
@@ -1828,7 +1830,8 @@ impl Ledger {
         )?;
         self.conn.execute(
             "UPDATE tasks SET status = ?2, ended_at = ?3, cost_usd = ?4, tokens = COALESCE(?5, tokens),
-                 ctx_peak_k = COALESCE(?6, ctx_peak_k), retro = ?7, accepted_at = NULL, reported_at = NULL
+                 ctx_peak_k = COALESCE(?6, ctx_peak_k), retro = ?7, accepted_at = NULL, reported_at = NULL,
+                 keep = NULL, accept_reminded_at = NULL
              WHERE id = ?1",
             params![row, status, now(), cost - cost_before, tokens.map(|t| t as i64 - tokens_before), ctx_peak_k, retro],
         )?;
@@ -1852,7 +1855,7 @@ impl Ledger {
             return Ok(Accept::NotDone(status));
         }
         self.conn.execute(
-            "UPDATE tasks SET accepted_at = ?2 WHERE id = ?1",
+            "UPDATE tasks SET accepted_at = ?2, keep = NULL WHERE id = ?1",
             params![row, now()],
         )?;
         Ok(Accept::Accepted { agent_id })
@@ -1862,7 +1865,7 @@ impl Ledger {
     /// True when one was lifted.
     pub fn lift_acceptance(&self, agent_id: i64) -> anyhow::Result<bool> {
         let n = self.conn.execute(
-            "UPDATE tasks SET accepted_at = NULL
+            "UPDATE tasks SET accepted_at = NULL, keep = NULL
              WHERE id = (SELECT MAX(id) FROM tasks WHERE agent_id = ?1) AND accepted_at IS NOT NULL",
             [agent_id],
         )?;
@@ -2329,6 +2332,7 @@ mod tests {
             agent_settings: None,
             language: None,
             notice_remind: None,
+            close_accepted: None,
             repos: vec![],
             step_templates: Default::default(),
             agent: None,

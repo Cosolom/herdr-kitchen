@@ -229,16 +229,21 @@ pub fn stop(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
 
 /// Close a done cook's tab and row without a word to anyone: its task already ended, so no
 /// task, question or slot changes. `Ok(false)`: its tab holds other panes, so it stays.
-pub(crate) fn retire(ctx: &Ctx, a: &Agent, reason: &str) -> anyhow::Result<bool> {
-    let snap = ctx.api.snapshot()?;
+pub(crate) fn retire(
+    api: &dyn crate::herdr::HerdrApi,
+    ledger: &crate::ledger::Ledger,
+    a: &Agent,
+    reason: &str,
+) -> anyhow::Result<bool> {
+    let snap = api.snapshot()?;
     let tab = snap.pane(&a.pane_id).map(|p| p.tab_id.clone());
     if let Some(tab) = &tab {
         if snap.panes.iter().filter(|p| &p.tab_id == tab).count() > 1 {
             return Ok(false);
         }
-        ctx.api.close_tab(tab)?;
+        api.close_tab(tab)?;
     }
-    ctx.ledger.immediate(|l| {
+    ledger.immediate(|l| {
         l.close_children(a.id, reason)?;
         l.close_agent(a.id, reason)
     })?;

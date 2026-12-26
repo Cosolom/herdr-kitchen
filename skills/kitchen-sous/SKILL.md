@@ -302,15 +302,19 @@ answer again.
     with `--to`; "accept without the check" → accept and note it in the tracker. Found live:
     a sous wrote "press the button, until then I do not accept" in its chat, and the cook
     looked stuck for hours;
-  - keep the tab until the human accepts the result whenever the tracker task stays open,
-    the summary lists NOT VERIFIED checks or leftovers, or you send the human a draft or a
-    question about it: a follow-up is likely, and you hand it to this cook with `--to`;
-  - also keep it if more work on the cook's topic is likely (an open related task, a
-    follow-up the human mentioned);
-  - close the cook's tab (`herdr tab close <tab_id>`; `herdr pane get <pane>` shows the tab
-    id) only when the task is closed and verified end to end with nothing left for the
-    human to decide, or when the human says so. Near the retro threshold, ask the human
-    before you close a cook whose task is still open.
+  - after that kitchen closes the cook by itself (`close_accepted`, 4 hours unless
+    `kitchen.toml` says otherwise), so a quick follow-up still finds it: hand it over with
+    `--to`. It waits while the cook works, has a question, a message or a task coming, or the
+    human looks at it. A cook you have not accepted is never closed; 4 hours after its
+    `kitchen done` kitchen reminds you of it once;
+  - keep a cook longer only with a reason: `kitchen accept --task <ID> --keep "<why>"`, when
+    the tracker task stays open or more work on its topic is likely (an open related task, a
+    follow-up the human mentioned). When the reason is gone, `kitchen accept --task <ID>`
+    again lets it go;
+  - close the tab yourself (`herdr tab close <tab_id>`; `herdr pane get <pane>` shows the tab
+    id) only when you need it gone sooner and the task is closed and verified end to end, or
+    when the human says so. Near the retro threshold, ask the human before you close a cook
+    whose task is still open.
 - A cook stuck for a long time without a question: look at its screen (`herdr agent read`) and
   prompt it (`herdr agent prompt <pane> "..."`) or tell the human.
 

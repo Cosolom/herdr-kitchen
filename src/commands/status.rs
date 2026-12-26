@@ -89,6 +89,11 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
                     (s, _) => format!(" [task {s}]"),
                 })
                 .unwrap_or_default();
+            let kept = ctx
+                .ledger
+                .kept(c.id)?
+                .map(|why| format!(" [kept: {why}]"))
+                .unwrap_or_default();
             let next = ctx
                 .ledger
                 .queued_handoff(c.id)?
@@ -96,7 +101,7 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
                 .unwrap_or_default();
             writeln!(
                 out,
-                "  cook #{} {} {} {} {} {}{finished}{next}",
+                "  cook #{} {} {} {} {} {}{finished}{kept}{next}",
                 c.id,
                 c.name,
                 c.task_id.as_deref().unwrap_or("-"),

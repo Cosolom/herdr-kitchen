@@ -127,6 +127,8 @@ pub struct Defaults {
     pub language: Option<crate::lang::Lang>,
     /// A notice (`kitchen notice`) unread this long goes to the top of the pass (`4h`).
     pub notice_remind: String,
+    /// An accepted cook nobody came back to is closed after this long (`4h`; `off`: never).
+    pub close_accepted: String,
     /// Step templates every tenant sees (a tenant's own of the same name win).
     pub step_templates: std::collections::BTreeMap<String, StepTemplate>,
     /// The agent the chef, the sous and the cooks run (`claude` when unset), its model and
@@ -174,6 +176,7 @@ impl Default for Defaults {
             )]),
             language: None,
             notice_remind: "4h".into(),
+            close_accepted: "4h".into(),
             step_templates: Default::default(),
             agent: None,
             model: None,
@@ -259,6 +262,9 @@ pub struct Tenant {
     /// Overrides `defaults.notice_remind`.
     #[serde(default)]
     pub notice_remind: Option<String>,
+    /// Overrides `defaults.close_accepted`.
+    #[serde(default)]
+    pub close_accepted: Option<String>,
     /// Git repos with the tenant's code besides `root`; a trailing `/*` means every direct
     /// subdirectory that is a repo (spec 2026-12-05-kitchen-worktrees §1).
     #[serde(default)]
@@ -502,6 +508,16 @@ impl Config {
         parse_remind(set).unwrap_or(std::time::Duration::from_secs(4 * 3600))
     }
 
+    /// How long an accepted cook of `tenant` stays open with nothing to do (`None`: for good).
+    /// `load` has already checked the values.
+    pub fn close_accepted(&self, tenant: &str) -> Option<std::time::Duration> {
+        let own = self.tenants.iter().find(|t| t.id == tenant);
+        let set = own
+            .and_then(|t| t.close_accepted.as_deref())
+            .unwrap_or(&self.defaults.close_accepted);
+        parse_close(set).ok().flatten()
+    }
+
     /// The settings kitchen gives an agent of `tenant` (the chef: `None`).
     pub fn agent_settings(
         &self,
@@ -541,12 +557,21 @@ impl Config {
 
 /// `notice_remind`: a duration of at most a year.
 fn parse_remind(s: &str) -> anyhow::Result<std::time::Duration> {
-    let d = crate::inspector::config::parse_duration(s)
-        .map_err(|e| anyhow::anyhow!("notice_remind: {e:#}"))?;
-    anyhow::ensure!(
-        d.as_secs() <= 365 * 86400,
-        "notice_remind {s:?} is over 365d"
-    );
+    parse_wait("notice_remind", s)
+}
+
+/// `close_accepted`: a duration of at most a year, or `off`.
+fn parse_close(s: &str) -> anyhow::Result<Option<std::time::Duration>> {
+    if s.trim() == "off" {
+        return Ok(None);
+    }
+    parse_wait("close_accepted", s).map(Some)
+}
+
+fn parse_wait(key: &str, s: &str) -> anyhow::Result<std::time::Duration> {
+    let d =
+        crate::inspector::config::parse_duration(s).map_err(|e| anyhow::anyhow!("{key}: {e:#}"))?;
+    anyhow::ensure!(d.as_secs() <= 365 * 86400, "{key} {s:?} is over 365d");
     Ok(d)
 }
 
@@ -620,7 +645,12 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
         if let Some(s) = &t.notice_remind {
             parse_remind(s).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
         }
+        if let Some(s) = &t.close_accepted {
+            parse_close(s).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
+        }
     }
+    parse_close(&file.defaults.close_accepted)
+        .with_context(|| format!("{}: defaults", path.display()))?;
     parse_remind(&file.defaults.notice_remind)
         .with_context(|| format!("{}: defaults", path.display()))?;
     check_templates(&file.defaults.step_templates)
@@ -1363,6 +1393,26 @@ root = "C:/tenant/app"
         for bad in ["soon", "0h", "99999999d"] {
             let e = hours(&tenant_toml(&format!("notice_remind = \"{bad}\""))).unwrap_err();
             assert!(format!("{e:#}").contains("notice_remind"), "{e:#}");
+        }
+    }
+
+    #[test]
+    fn close_accepted_is_the_tenants_else_the_defaults_or_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let hours = |text: &str| {
+            write(dir.path(), text);
+            load(dir.path()).map(|c| c.close_accepted("nova").map(|d| d.as_secs() / 3600))
+        };
+        assert_eq!(hours(&tenant_toml("")).unwrap(), Some(4));
+        let off = tenant_toml("close_accepted = \"off\"");
+        assert_eq!(hours(&off).unwrap(), None);
+        let dflt = |t: &str| format!("[defaults]\nclose_accepted = \"off\"\n{t}");
+        assert_eq!(hours(&dflt(&tenant_toml(""))).unwrap(), None);
+        let own = tenant_toml("close_accepted = \"1d\"");
+        assert_eq!(hours(&dflt(&own)).unwrap(), Some(24));
+        for bad in ["never", "0h", "99999999d"] {
+            let e = hours(&tenant_toml(&format!("close_accepted = \"{bad}\""))).unwrap_err();
+            assert!(format!("{e:#}").contains("close_accepted"), "{e:#}");
         }
     }
 
