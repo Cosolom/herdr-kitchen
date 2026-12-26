@@ -280,6 +280,50 @@ fn reread_raw(api: &dyn HerdrApi, ledger: &Ledger, a: &crate::ledger::Agent) -> 
     )
 }
 
+/// Between the two reads that must agree before a question is replaced.
+const REREAD_MS: u64 = 200;
+
+/// A multi-question dialog keeps its pane blocked from tab to tab, so no event says that a
+/// tab was answered in the pane, or that an answer given up as undelivered arrived late. When
+/// the screen shows another dialog than the agent's open question (the same on two reads, not
+/// one half drawn), that question closes and the screen's goes on the pass.
+fn replace_moved_on(
+    api: &dyn HerdrApi,
+    ledger: &Ledger,
+    a: &crate::ledger::Agent,
+) -> anyhow::Result<()> {
+    let Some(ops) = crate::agent::of(a).dialog() else {
+        return Ok(());
+    };
+    let Some(q) = ledger.open_dialog_question(a.id)? else {
+        return Ok(());
+    };
+    let other = || {
+        let screen = api.read_visible(&a.pane_id, CAPTURE_LINES).ok()?;
+        let parsed = ops.parse(&screen);
+        (matches!(parsed, crate::dialog::Parsed::Dialog(_)) && !ops.still(&screen, &q))
+            .then_some(parsed)
+    };
+    let Some(parsed) = other() else {
+        return Ok(());
+    };
+    if !cfg!(test) {
+        std::thread::sleep(Duration::from_millis(REREAD_MS));
+    }
+    if other().as_ref() != Some(&parsed) || !ledger.close_if_open(q.id, "dialog_changed")? {
+        return Ok(());
+    }
+    let id = ledger.open_question(new_question(q.tenant.clone(), a.id, &parsed))?;
+    log(format!(
+        "pass: agent #{} shows another dialog than #{}; question #{id}",
+        a.id, q.id
+    ));
+    ledger.log_event(
+        "question_opened",
+        &serde_json::json!({"id": id, "agent": a.id, "after": q.id}),
+    )
+}
+
 /// The pane still waits after an answer. A multi-question dialog moves to its next tab and
 /// stays blocked, so a waiting pane does not prove the answer was lost: when the screen now
 /// shows another dialog, the answer arrived. Then the answered question is closed and the
@@ -1219,6 +1263,7 @@ fn tick_with(
                 && p.agent_status == AgentStatus::Blocked
             {
                 reread_raw(api, ledger, a)?;
+                replace_moved_on(api, ledger, a)?;
                 // Delivery is confirmed within 10 s; an older claim with the pane still
                 // blocked means the answer never arrived, unless the dialog moved on.
                 let moved_on = match ledger.stale_answer(a.id, STALE_ANSWER_S)? {
@@ -2541,6 +2586,47 @@ mod tests {
         let open = l.human_queue().unwrap();
         assert_eq!(open.len(), 1);
         assert_eq!((open[0].id, open[0].kind), (q, QKind::Dialog));
+    }
+
+    /// Found live (a cook's four-tab dialog): the answer to a tab came back undelivered, then
+    /// the dialog moved on; the pane stayed blocked and the pass kept the old tab.
+    #[test]
+    fn a_tick_replaces_a_question_whose_dialog_moved_on() {
+        for undelivered in [true, false] {
+            let f = FakeHerdr::new();
+            f.add_pane("p1", "w1", AgentStatus::Blocked);
+            let l = Ledger::open_memory().unwrap();
+            let a = add(&l, Role::Cook, "t", "p1");
+            let tab1 = include_str!("../../tests/fixtures/dialog_tabs_1.txt");
+            let q = l
+                .open_question(new_question("t".into(), a, &crate::dialog::parse(tab1)))
+                .unwrap();
+            if undelivered {
+                l.mark_answered(q, "option 1").unwrap();
+                l.mark_delivery_failed(q).unwrap();
+            }
+            // The same dialog, then a screen with none: the question stays.
+            for screen in [tab1, "● Waiting\n"] {
+                f.screens.borrow_mut().insert("p1".into(), screen.into());
+                tick(&f, &l, &["p1".to_string()]).unwrap();
+                assert_eq!(l.human_queue().unwrap()[0].id, q);
+            }
+            f.screens.borrow_mut().insert(
+                "p1".into(),
+                include_str!("../../tests/fixtures/dialog_tabs_3.txt").into(),
+            );
+            tick(&f, &l, &["p1".to_string()]).unwrap();
+            assert!(!l.question(q).unwrap().unwrap().status.is_open());
+            let open = l.human_queue().unwrap();
+            assert_eq!(open.len(), 1);
+            assert!(
+                open[0].text.starts_with("«Clients Google Workspace»"),
+                "{}",
+                open[0].text
+            );
+            tick(&f, &l, &["p1".to_string()]).unwrap();
+            assert_eq!(l.human_queue().unwrap()[0].id, open[0].id);
+        }
     }
 
     /// The screen read on the event may be drawn too early: it is read again within `settle`.

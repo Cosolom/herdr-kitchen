@@ -1072,6 +1072,32 @@ impl Ledger {
             .optional()?)
     }
 
+    /// The agent's open question that was read from a dialog on its screen.
+    pub fn open_dialog_question(&self, agent_id: i64) -> anyhow::Result<Option<Question>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {Q_COLS} FROM questions q
+                     WHERE q.agent_id = ?1 AND q.status IN ('open', 'delivery_failed')
+                       AND q.kind = 'dialog'"
+                ),
+                [agent_id],
+                question_row,
+            )
+            .optional()?)
+    }
+
+    /// Close a question whose dialog left the screen. False when it is not open any more: an
+    /// answer claimed it meanwhile, and whoever sends that answer reads the screen.
+    pub fn close_if_open(&self, id: i64, reason: &str) -> anyhow::Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE questions SET status = 'closed', closed_reason = ?2
+             WHERE id = ?1 AND status IN ('open', 'delivery_failed')",
+            params![id, reason],
+        )? > 0)
+    }
+
     /// A raw question's screen shows a dialog now: the same question (its age, owner and
     /// snooze kept) gets the dialog's text and options.
     pub fn requestion(&self, id: i64, q: &NewQuestion) -> anyhow::Result<()> {

@@ -426,6 +426,13 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Since 2026-12-22 the tick really reads it (`bus::reread_raw`; only a reconnect did), and a
   pane turning blocked brings the tick forward to `bus::SETTLE`. Found live: market's sous
   read "not a dialog" for 14 minutes. Not yet seen live.
+- **A question whose dialog moved on is replaced** (2026-12-26): while a pane stays blocked, the
+  bus's tick compares its screen with the agent's open question; another dialog there (the same
+  on two reads) closes the question (`dialog_changed`) and goes on the pass
+  (`bus::replace_moved_on`). Found live: a cook's four-tab dialog; the first tab's answer came
+  back undelivered, the dialog was on its second tab, then its third, and the pass kept the
+  first. Why that answer took over 10 s is not known. Not yet seen live (no ledger migration;
+  reload is the author's call).
 - **A tab's answer returns at once** (2026-12-22): after an answer the wait for the pane is cut
   into 200 ms steps with the screen read between them (`answer::wait_taken`); the dialog's next
   tab, the same on two reads, ends it. It used to wait the whole 10 s, and the board's one
