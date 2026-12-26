@@ -350,7 +350,7 @@ enum WtCmd {
         /// For a second worktree of the same repo.
         #[arg(long)]
         suffix: Option<String>,
-        /// Start point (default `origin/<default branch>`).
+        /// Start point (default `origin/<default branch>`, fetched first).
         #[arg(long)]
         base: Option<String>,
         /// Take over the worktree an earlier cook of this task left, with the work in it.

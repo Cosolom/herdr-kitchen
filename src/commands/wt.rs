@@ -135,6 +135,10 @@ pub(crate) fn make_worktree(
     let branch = format!("kitchen/{name}");
     let p = path.to_string_lossy().into_owned();
     let mut args = vec!["worktree", "add", "-q", p.as_str(), "-b", branch.as_str()];
+    if is_cwd {
+        // As from a local HEAD: `origin/<default>` does not become the branch's upstream.
+        args.push("--no-track");
+    }
     if let Some(b) = base {
         args.push(b);
     }
@@ -159,6 +163,60 @@ pub(crate) fn make_worktree(
         is_cwd,
     })?;
     Ok(path)
+}
+
+/// Where a new worktree of `repo` starts: `origin/<default>`, fetched now (None: the repo has no
+/// `origin/HEAD`), and what the caller should be warned of. Takes up to 20 s: call it outside
+/// `locked`.
+fn fresh_base(repo: &Repo) -> (Option<String>, Option<String>) {
+    let facts = scan::fetch(repo);
+    let base = facts.default.map(|d| format!("origin/{d}"));
+    let warning = facts.fetched.err().map(|e| match &base {
+        Some(b) => format!(
+            "{}: {e}; starting from the {b} known here, it may be stale",
+            repo.top
+        ),
+        None => format!("{}: {e}", repo.top),
+    });
+    (base, warning)
+}
+
+/// `spawn --worktree`: the worktree of the tenant's root repo a new cook starts in, from a
+/// fresh `origin/<default>`; a repo without `origin/HEAD` (no remote) gives its local HEAD.
+pub(crate) fn make_cwd_worktree(
+    ctx: &Ctx,
+    tenant: &Tenant,
+    repo: &Repo,
+    task: &str,
+    agent_id: i64,
+) -> anyhow::Result<PathBuf> {
+    // An existing one is reused as it is, or refused.
+    let base = if worktree_path(repo, &worktree_name(task, None)).exists() {
+        None
+    } else {
+        let (base, warning) = fresh_base(repo);
+        if let Some(w) = warning {
+            let from = if base.is_none() {
+                "; starting from the local HEAD"
+            } else {
+                ""
+            };
+            eprintln!("warning: {w}{from}");
+        }
+        base
+    };
+    locked(ctx, || {
+        make_worktree(
+            ctx,
+            tenant,
+            repo,
+            task,
+            None,
+            base.as_deref(),
+            agent_id,
+            true,
+        )
+    })
 }
 
 /// A task id may come back for new work while the worktree of its earlier run is still there:
@@ -211,8 +269,8 @@ fn refuse_earlier_work(
 }
 
 /// `kitchen wt add <repo> [--suffix S] [--base B] [--reuse]`: a worktree of one of the
-/// tenant's repos for the calling cook's open task, from `origin/<default>` unless `--base` is
-/// given. `reuse`: take over an earlier cook's worktree of this task with the work in it.
+/// tenant's repos for the calling cook's open task, from a freshly fetched `origin/<default>`
+/// unless `--base` is given. `reuse`: take over an earlier cook's worktree of this task with the work in it.
 pub fn add(
     ctx: &Ctx,
     repo: &str,
@@ -242,18 +300,21 @@ pub fn add(
     let tenant = ctx.cfg.tenant(me.tenant.as_deref().unwrap_or_default())?;
     crate::worktrees::repo_owners(ctx.cfg)?; // one repo in two tenants: refuse
     let repo = find_repo(tenant, repo)?;
-    locked(ctx, || {
-        let base = match base {
-            Some(b) => b.to_string(),
-            None => {
-                let d = crate::worktrees::scan::local_facts(&repo)
-                    .default
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("{} has no origin/HEAD; pass --base", repo.top)
-                    })?;
-                format!("origin/{d}")
+    // Before the lock: a fetch may take its whole timeout.
+    let base = match base {
+        Some(b) => b.to_string(),
+        None => {
+            let (base, warning) = fresh_base(&repo);
+            let base = base
+                .ok_or_else(|| anyhow::anyhow!("{} has no origin/HEAD; pass --base", repo.top))?;
+            // Not on stdout: that is the path alone.
+            if let Some(w) = warning {
+                eprintln!("warning: {w}");
             }
-        };
+            base
+        }
+    };
+    locked(ctx, || {
         if !reuse {
             refuse_earlier_work(ctx, tenant, &repo, &task, suffix, &base, me.id)?;
         }
@@ -847,6 +908,92 @@ mod tests {
         assert_eq!(
             k.ledger.task_worktrees("t", "T-1").unwrap()[0].branch,
             "kitchen/t-1-web"
+        );
+    }
+
+    /// Push a commit to `clone`'s origin from another clone; returns it.
+    fn origin_moves_on(k: &Kit, clone: &std::path::Path) -> String {
+        let url = run(clone, &["remote", "get-url", "origin"]);
+        let other = k.dir.path().join("colleague");
+        run(
+            k.dir.path(),
+            &["clone", "-q", &url, &other.to_string_lossy()],
+        );
+        run(&other, &["config", "user.email", "t@t"]);
+        run(&other, &["config", "user.name", "t"]);
+        let oid = crate::worktrees::testgit::commit(&other, "merged-pr.txt");
+        run(&other, &["push", "-q", "origin", "main"]);
+        oid
+    }
+
+    #[test]
+    fn add_starts_from_what_origin_has_now() {
+        let (k, code) = kit();
+        let old = run(&code, &["rev-parse", "origin/main"]);
+        let new = origin_moves_on(&k, &code);
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        assert_eq!(run(std::path::Path::new(&p), &["rev-parse", "HEAD"]), new);
+        // A base the cook names is taken as it is.
+        let p = add(&k.ctx(Some("p1")), "clone", Some("old"), Some(&old)).unwrap();
+        assert_eq!(run(std::path::Path::new(&p), &["rev-parse", "HEAD"]), old);
+    }
+
+    #[test]
+    fn a_failed_fetch_warns_and_uses_the_known_origin() {
+        let (k, code) = kit();
+        let known = run(&code, &["rev-parse", "origin/main"]);
+        let gone = k.dir.path().join("gone.git");
+        run(
+            &code,
+            &["remote", "set-url", "origin", &gone.to_string_lossy()],
+        );
+        let repo = find_repo(k.cfg.tenant("t").unwrap(), "clone").unwrap();
+        let (base, warning) = fresh_base(&repo);
+        assert_eq!(base.as_deref(), Some("origin/main"));
+        let warning = warning.unwrap();
+        assert!(
+            warning.contains("fetch failed") && warning.contains("may be stale"),
+            "{warning}"
+        );
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        assert_eq!(run(std::path::Path::new(&p), &["rev-parse", "HEAD"]), known);
+    }
+
+    #[test]
+    fn a_cooks_own_worktree_starts_from_what_origin_has_now() {
+        let (mut k, code) = kit();
+        k.cfg.tenants[0].root = code.clone();
+        // An unpushed local commit stays out of it.
+        crate::worktrees::testgit::commit(&code, "local.txt");
+        let new = origin_moves_on(&k, &code);
+        let ctx = k.ctx(None);
+        let tenant = k.cfg.tenant("t").unwrap();
+        let repo = find_repo(tenant, "clone").unwrap();
+        let me = k.ledger.live_agents().unwrap()[0].id;
+        let p = make_cwd_worktree(&ctx, tenant, &repo, "T-1", me).unwrap();
+        assert_eq!(run(&p, &["rev-parse", "HEAD"]), new);
+        assert!(
+            git(&p, &["rev-parse", "@{upstream}"], None).is_err(),
+            "a bare push must not aim at main"
+        );
+    }
+
+    #[test]
+    fn a_root_repo_without_origin_starts_from_its_head() {
+        let mut k = Kit::new();
+        let root = crate::worktrees::testgit::init(&k.dir.path().join("solo"));
+        k.cfg.tenants[0].root = root.clone();
+        let me = k.agent(Role::Cook, "p1");
+        let ctx = k.ctx(None);
+        let tenant = k.cfg.tenant("t").unwrap();
+        let repo = find_repo(tenant, "solo").unwrap();
+        let (base, warning) = fresh_base(&repo);
+        assert_eq!(base, None);
+        assert!(warning.unwrap().contains("no origin/HEAD"));
+        let p = make_cwd_worktree(&ctx, tenant, &repo, "T-1", me).unwrap();
+        assert_eq!(
+            run(&p, &["rev-parse", "HEAD"]),
+            run(&root, &["rev-parse", "HEAD"])
         );
     }
 

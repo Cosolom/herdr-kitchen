@@ -621,9 +621,7 @@ pub(super) fn prepare(
         let repo = crate::worktrees::repos::repo_at(&tenant.root).ok_or_else(|| {
             anyhow::anyhow!("--worktree: {} is not a git repo", tenant.root.display())
         })?;
-        super::wt::locked(ctx, || {
-            super::wt::make_worktree(ctx, tenant, &repo, &a.task, None, None, id, true)
-        })?
+        super::wt::make_cwd_worktree(ctx, tenant, &repo, &a.task, id)?
     } else {
         tenant.root.clone()
     };

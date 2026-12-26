@@ -208,6 +208,11 @@ lists those git repos; a trailing `/*` takes every direct subdirectory that is a
   `kitchen/<task>[-suffix]`. A cook makes one with `kitchen wt add <repo>` (a path or the repo's
   folder name), the sous with `spawn --worktree` for the `root` repo. Kitchen records the owner
   (ledger v13 `worktrees`) and adds `/.claude/worktrees/` to the repo's `info/exclude`.
+- **Start:** both begin at `origin/<default branch>`, fetched first (up to 20 s), so local
+  commits you have not pushed are not in it. A failed fetch prints a warning and the known
+  `origin/<default branch>` is used. In a repo without `origin/HEAD` (`git remote set-head
+  origin -a` sets it) `wt add` asks for `--base`, and `spawn --worktree` warns and starts from
+  the local HEAD.
 - **Brief:** the cook's brief lists the tenant's repos and the rule; a lean cook gets no global
   instructions, so the brief is where the rule lives.
 - **`done`:** lists the task's worktrees (no removal, no network); the sous's "Cooks finished"
