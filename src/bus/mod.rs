@@ -534,7 +534,8 @@ fn handoffs_dropped(api: &dyn HerdrApi, ledger: &Ledger, cook: &crate::ledger::A
 
 /// Tell each sous which of its cooks finished a task, once the cook's pane is idle (its
 /// summary written), one prompt per tenant. A sous only acts on a prompt: without this a done
-/// cook hangs, unchecked, its tracker task untouched. A tenant without a live sous waits.
+/// cook hangs, unchecked, its tracker task untouched. A tenant without a live sous waits. A cook
+/// that worked again after its acceptance is told of anew (`Ledger::lift_acceptance`).
 fn report_finished(
     api: &dyn HerdrApi,
     ledger: &Ledger,
@@ -593,7 +594,8 @@ fn report_finished(
              check only they can make, a decision), ask it {} (for example: \
              checked, works / does not work / accept without it), never in chat: only that reaches \
              the pass. Kitchen closes an accepted cook by itself some hours later; if more work on \
-             its topic is coming, accept with `--keep \"<why>\"`.",
+             its topic is coming, accept with `--keep \"<why>\"`. One you had accepted before has \
+             worked again since: look at what is new, then accept it anew.",
             lines.join("\n"),
             crate::agent::ask_with(&sous.kind)
         );
@@ -2866,6 +2868,42 @@ mod tests {
         );
         tick(&f, &l, &subscribed(&l)).unwrap();
         assert_eq!(told(&f), 1, "told once");
+    }
+
+    /// Found live: two accepted cooks worked again without a second `kitchen done`; the sous
+    /// heard of it only from the reminder 4 hours later.
+    #[test]
+    fn a_cook_at_rest_after_its_acceptance_was_lifted_is_reported_again() {
+        let f = FakeHerdr::new();
+        f.add_pane("ps", "w1", AgentStatus::Idle);
+        f.add_pane("p1", "w1", AgentStatus::Idle);
+        let l = Ledger::open_memory().unwrap();
+        add(&l, Role::Sous, "t", "ps");
+        let cook = add(&l, Role::Cook, "t", "p1");
+        l.create_task("t", "T-1", "one", cook).unwrap();
+        l.finish_task(cook, "done", None, None, "—").unwrap();
+        let told = |f: &FakeHerdr| f.count("agent_prompt ps Cooks finished their tasks in t:");
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        l.accept_task("t", "T-1").unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        assert_eq!(told(&f), 1, "accepted and at rest: {:#?}", f.calls());
+        f.set_status("p1", AgentStatus::Working);
+        reconcile(&f, &l).unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        assert_eq!(told(&f), 1, "still at work");
+        f.set_status("p1", AgentStatus::Idle);
+        reconcile(&f, &l).unwrap();
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        assert_eq!(told(&f), 2, "{:#?}", f.calls());
+        assert!(
+            f.calls()
+                .iter()
+                .any(|c| c.contains("accepted before has worked again since")),
+            "it says why: {:#?}",
+            f.calls()
+        );
+        tick(&f, &l, &subscribed(&l)).unwrap();
+        assert_eq!(told(&f), 2, "told once");
     }
 
     /// Found live: 5767 refused prompts in a day, one a tick, to souses waiting on a dialog.

@@ -15,7 +15,7 @@ use crate::ledger::{Ledger, Rested};
 use crate::tui::app::DraftKey;
 use crate::tui::drafts::Drafts;
 
-/// A cook done this long without acceptance is brought up with its sous, once.
+/// A cook not accepted this long after its sous was told of it is brought up again, once.
 const REMIND_AFTER: Duration = Duration::from_secs(4 * 3600);
 
 /// True once `wait` has passed since the ledger time `since`; an unreadable time never passes.
@@ -332,6 +332,30 @@ mod tests {
         // Handed in again: a new wait, a new reminder.
         k.ledger.refinish_task(c, "done", None, None, "—").unwrap();
         k.ledger.mark_reported(&rows).unwrap();
+        after(&k, 5);
+        assert_eq!(told(), 2);
+    }
+
+    #[test]
+    fn the_reminder_waits_from_when_the_sous_was_last_told() {
+        let (k, c) = done();
+        let told = || {
+            k.api
+                .count("agent_prompt ps Cooks finished over 4 hours ago")
+        };
+        let row = k.ledger.finished_unreported().unwrap()[0].row;
+        let hours_ago = |h: i64| (Utc::now() - chrono::Duration::hours(h)).to_rfc3339();
+        k.ledger.set_task_times(row, &hours_ago(9), &hours_ago(1));
+        after(&k, 0);
+        assert_eq!(told(), 0, "done long ago, told an hour ago");
+        after(&k, 4);
+        assert_eq!(told(), 1);
+        // Accepted, then at work again: told anew, so a new reminder may come.
+        k.ledger.accept_task("t", "T-1").unwrap();
+        assert!(k.ledger.lift_acceptance(c).unwrap());
+        k.ledger.mark_reported(&[row]).unwrap();
+        after(&k, 3);
+        assert_eq!(told(), 1, "early");
         after(&k, 5);
         assert_eq!(told(), 2);
     }

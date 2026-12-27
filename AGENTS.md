@@ -427,8 +427,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   to the sous. Ledger v24 (`tasks.keep`, `tasks.accept_reminded_at`). Spec
   `docs/private/specs/2026-12-26-kitchen-close-accepted-design.md`. Found live: 5 of 17 cooks
   accepted and still open. Next, canvas first: the kept mark on the board, "bring the cook back"
-  in the history. Not yet run live (reload migrates the live ledger to v24 and closes the cooks
-  accepted over 4 h ago: author's call; tenants need `install-skills`).
+  in the history. Live since 2026-12-27: 21 cooks closed in the first hours.
+  Since 2026-12-28 a cook that worked again after its acceptance is told to the sous anew once it
+  rests (`Ledger::lift_acceptance` clears `reported_at`); the 4 h reminder counts from when the
+  sous was last told. Found live: such cooks stayed open for about 8 h. Not yet seen live (no
+  ledger migration; reload is the author's call; tenants need `install-skills`).
 - **A sous in a dialog hears of finished cooks after it** (2026-12-26): the "Cooks finished"
   prompt waits while the sous's pane is blocked; it used to be sent and refused every tick. Found
   live: 5767 refused `agent.prompt` in a day. Not yet seen live (no ledger migration of its own;

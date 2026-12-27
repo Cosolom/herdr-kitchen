@@ -16,7 +16,7 @@ pub struct Rested {
     /// The task's row.
     pub row: i64,
     pub task_id: String,
-    /// When it was accepted (`closable`) or finished (`unaccepted`).
+    /// When it was accepted (`closable`) or its sous last told of it (`unaccepted`).
     pub since: String,
 }
 
@@ -63,10 +63,20 @@ impl Ledger {
     /// Done cooks their sous was told of and has not accepted, not reminded of yet.
     pub fn unaccepted(&self) -> anyhow::Result<Vec<Rested>> {
         self.rested(
-            "t.ended_at",
+            "t.reported_at",
             "t.accepted_at IS NULL AND t.reported_at IS NOT NULL
              AND t.accept_reminded_at IS NULL AND t.ended_at IS NOT NULL",
         )
+    }
+
+    #[cfg(test)]
+    pub fn set_task_times(&self, row: i64, ended: &str, reported: &str) {
+        self.conn
+            .execute(
+                "UPDATE tasks SET ended_at = ?2, reported_at = ?3 WHERE id = ?1",
+                params![row, ended, reported],
+            )
+            .unwrap();
     }
 
     pub fn mark_accept_reminded(&self, rows: &[i64]) -> anyhow::Result<()> {

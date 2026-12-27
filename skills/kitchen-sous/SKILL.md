@@ -293,8 +293,9 @@ answer again.
     request accounted for, no draft or question waiting on the human, no NOT VERIFIED check,
     no leftover): `kitchen accept --task <ID>`. The
     board shows a cook done (✓) only then; until then it rests idle (○). Work on the cook
-    afterwards lifts the acceptance: the cook runs `kitchen done` again and you hear of it
-    again. Kitchen refuses while the cook is still at work;
+    afterwards lifts the acceptance: once the cook rests, kitchen tells you of it again, with
+    or without another `kitchen done`. Look at what is new and accept it anew. Kitchen refuses
+    while the cook is still at work;
   - if acceptance waits on the human (a check only they can make, such as a button in a UI
     behind a login, or a decision), ask it right away as in "Asking the human", never as a
     request in your chat: the human reads the pass, not your terminal. Options such as
@@ -305,8 +306,8 @@ answer again.
   - after that kitchen closes the cook by itself (`close_accepted`, 4 hours unless
     `kitchen.toml` says otherwise), so a quick follow-up still finds it: hand it over with
     `--to`. It waits while the cook works, has a question, a message or a task coming, or the
-    human looks at it. A cook you have not accepted is never closed; 4 hours after its
-    `kitchen done` kitchen reminds you of it once;
+    human looks at it. A cook you have not accepted is never closed; 4 hours after
+    kitchen told you of it, it reminds you once;
   - keep a cook longer only with a reason: `kitchen accept --task <ID> --keep "<why>"`, when
     the tracker task stays open or more work on its topic is likely (an open related task, a
     follow-up the human mentioned). When the reason is gone, `kitchen accept --task <ID>`

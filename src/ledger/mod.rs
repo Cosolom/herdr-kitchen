@@ -1861,11 +1861,12 @@ impl Ledger {
         Ok(Accept::Accepted { agent_id })
     }
 
-    /// The cook's pane works again: an acceptance of its newest task no longer holds.
-    /// True when one was lifted.
+    /// The cook's pane works again: an acceptance of its newest task no longer holds, and its
+    /// sous is to be told of the task anew once the cook rests. True when one was lifted.
     pub fn lift_acceptance(&self, agent_id: i64) -> anyhow::Result<bool> {
         let n = self.conn.execute(
-            "UPDATE tasks SET accepted_at = NULL, keep = NULL
+            "UPDATE tasks SET accepted_at = NULL, keep = NULL, reported_at = NULL,
+                 accept_reminded_at = NULL
              WHERE id = (SELECT MAX(id) FROM tasks WHERE agent_id = ?1) AND accepted_at IS NOT NULL",
             [agent_id],
         )?;
