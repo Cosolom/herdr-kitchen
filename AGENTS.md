@@ -205,7 +205,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
     divider after the last too; the picked tab is lit whole, its bar a part of the rule under
     the tabs (`┴` under the dividers); two rows a line. Found live: uneven gaps, the bar on a
     row of its own. Later that day: a gap row above the tabs (`╷` over the dividers), three rows a
-    line; found live: the tabs stuck to the header. Not yet seen live.
+    line; found live: the tabs stuck to the header. Since 2026-12-28 the picked tab has the same
+    `━` above it, in the gap row. Not yet seen live.
 
   No ledger migration. Not yet seen live (reload is the author's call; `title` goes into the
   live `kitchen.toml` only after the reload: the release refuses unknown fields).

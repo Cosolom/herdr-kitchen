@@ -683,11 +683,15 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<Vec<StripTab>> {
 }
 
 /// The gap above one line of tabs, as tall to the eye as the one down to the rule: `╷` over
-/// each divider, in its color.
+/// each divider, in its color, and over the picked tab the same thick bar as under it.
 fn strip_gap(tabs: &[StripTab]) -> Line<'static> {
     let mut spans = vec![];
     for t in tabs {
-        spans.push(Span::raw(" ".repeat(t.width as usize)));
+        let w = t.width as usize;
+        spans.push(match t.bar {
+            Some(c) => Span::styled("━".repeat(w), fg(c)),
+            None => Span::raw(" ".repeat(w)),
+        });
         spans.push(Span::styled("╷", fg(strip_divider(t))));
     }
     Line::from(spans)

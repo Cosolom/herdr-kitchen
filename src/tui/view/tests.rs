@@ -2123,9 +2123,13 @@ fn the_strip_is_tabs_standing_on_the_rule() {
         assert_eq!(b[(x, y + 1)].symbol(), "┴", "x {x}");
         assert_eq!(b[(x, y - 1)].symbol(), "╷", "x {x}");
     }
-    // The gap above the tabs: the dividers only, no fill.
+    // The gap above the tabs: the dividers and the picked tab's bar only, no fill.
     for x in (0..9).chain(10..17).chain(18..25) {
-        assert_eq!(b[(x, y - 1)].symbol(), " ", "x {x}");
+        if x < 18 {
+            assert_eq!(b[(x, y - 1)].symbol(), " ", "x {x}");
+        } else {
+            assert_eq!((b[(x, y - 1)].symbol(), b[(x, y - 1)].fg), ("━", nova));
+        }
         assert_ne!(b[(x, y - 1)].bg, theme::SELECTED_BG, "x {x}");
         assert_ne!(b[(x, y - 1)].bg, theme::QUESTION_BG, "x {x}");
     }
