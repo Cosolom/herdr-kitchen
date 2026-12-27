@@ -17,6 +17,10 @@ pub(crate) fn locked<T>(ctx: &Ctx, f: impl FnOnce() -> anyhow::Result<T>) -> any
         .truncate(false)
         .write(true)
         .open(ctx.state_dir.join("wt.lock"))?;
+    #[cfg(test)]
+    if let Some(f) = tests::BEFORE_LOCK.take() {
+        f();
+    }
     file.lock_exclusive()?;
     let out = f();
     let _ = FileExt::unlock(&file);
@@ -190,33 +194,57 @@ pub(crate) fn make_cwd_worktree(
     task: &str,
     agent_id: i64,
 ) -> anyhow::Result<PathBuf> {
-    // An existing one is reused as it is, or refused.
-    let base = if worktree_path(repo, &worktree_name(task, None)).exists() {
-        None
-    } else {
-        let (base, warning) = fresh_base(repo);
-        if let Some(w) = warning {
-            let from = if base.is_none() {
-                "; starting from the local HEAD"
-            } else {
-                ""
-            };
-            eprintln!("warning: {w}{from}");
+    let path = worktree_path(repo, &worktree_name(task, None));
+    locked_with_base(
+        ctx,
+        None,
+        // An existing one is reused as it is, or refused.
+        || Ok(!path.exists()),
+        || {
+            let (base, warning) = fresh_base(repo);
+            if let Some(w) = warning {
+                let from = if base.is_none() {
+                    "; starting from the local HEAD"
+                } else {
+                    ""
+                };
+                eprintln!("warning: {w}{from}");
+            }
+            Ok(base)
+        },
+        |base| make_worktree(ctx, tenant, repo, task, None, base, agent_id, true),
+    )
+}
+
+/// Run `make` under `wt.lock` with the base a new worktree starts from. `fetch` finds the base
+/// and runs outside the lock (it may take its whole timeout), only when none is `given` and
+/// `needed` says so. `needed` is asked again under the lock: a `gc` or `rm` may have removed the
+/// worktree meanwhile; then the lock is let go for the fetch. `make` gets None when no base was
+/// needed or `fetch` found none.
+fn locked_with_base<T>(
+    ctx: &Ctx,
+    given: Option<String>,
+    needed: impl Fn() -> anyhow::Result<bool>,
+    fetch: impl Fn() -> anyhow::Result<Option<String>>,
+    make: impl Fn(Option<&str>) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    // The outer None: not looked for yet.
+    let mut base = given.map(Some);
+    if base.is_none() && needed()? {
+        base = Some(fetch()?);
+    }
+    loop {
+        let made = locked(ctx, || {
+            if base.is_none() && needed()? {
+                return Ok(None);
+            }
+            make(base.as_ref().and_then(|b| b.as_deref())).map(Some)
+        })?;
+        if let Some(made) = made {
+            return Ok(made);
         }
-        base
-    };
-    locked(ctx, || {
-        make_worktree(
-            ctx,
-            tenant,
-            repo,
-            task,
-            None,
-            base.as_deref(),
-            agent_id,
-            true,
-        )
-    })
+        base = Some(fetch()?);
+    }
 }
 
 /// A task id may come back for new work while the worktree of its earlier run is still there:
@@ -300,27 +328,38 @@ pub fn add(
     let tenant = ctx.cfg.tenant(me.tenant.as_deref().unwrap_or_default())?;
     crate::worktrees::repo_owners(ctx.cfg)?; // one repo in two tenants: refuse
     let repo = find_repo(tenant, repo)?;
-    // Before the lock: a fetch may take its whole timeout.
-    let base = match base {
-        Some(b) => b.to_string(),
-        None => {
+    let path = worktree_path(&repo, &worktree_name(&task, suffix));
+    locked_with_base(
+        ctx,
+        base.map(str::to_string),
+        // For a new worktree, and for `refuse_earlier_work` to compare another cook's with.
+        || {
+            if !path.exists() {
+                return Ok(true);
+            }
+            let own = ctx.ledger.worktree_at(&path.to_string_lossy())?;
+            Ok(!reuse && own.is_some_and(|w| w.agent_id != me.id))
+        },
+        || {
             let (base, warning) = fresh_base(&repo);
-            let base = base
-                .ok_or_else(|| anyhow::anyhow!("{} has no origin/HEAD; pass --base", repo.top))?;
+            if base.is_none() {
+                anyhow::bail!("{} has no origin/HEAD; pass --base", repo.top);
+            }
             // Not on stdout: that is the path alone.
             if let Some(w) = warning {
                 eprintln!("warning: {w}");
             }
-            base
-        }
-    };
-    locked(ctx, || {
-        if !reuse {
-            refuse_earlier_work(ctx, tenant, &repo, &task, suffix, &base, me.id)?;
-        }
-        let path = make_worktree(ctx, tenant, &repo, &task, suffix, Some(&base), me.id, false)?;
-        Ok(path.display().to_string())
-    })
+            Ok(base)
+        },
+        |base| {
+            // Without a base there is no earlier cook's work to refuse (above).
+            if let Some(b) = base.filter(|_| !reuse) {
+                refuse_earlier_work(ctx, tenant, &repo, &task, suffix, b, me.id)?;
+            }
+            let path = make_worktree(ctx, tenant, &repo, &task, suffix, base, me.id, false)?;
+            Ok(path.display().to_string())
+        },
+    )
 }
 
 // --- list / gc / rm ---
@@ -860,6 +899,26 @@ mod tests {
     use crate::ledger::Role;
     use crate::worktrees::testgit::{clone_with_origin, run};
 
+    thread_local! {
+        /// Runs once, right before this thread's next `locked` takes the lock: what another
+        /// process did to the worktrees while it held it.
+        pub(super) static BEFORE_LOCK: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    /// The worktree at `path` and its branch go away before the next `locked` gets the lock.
+    fn removed_before_the_lock(code: &Path, path: &Path) {
+        let (code, path) = (code.to_path_buf(), path.to_path_buf());
+        BEFORE_LOCK.set(Some(Box::new(move || {
+            let branch = run(&path, &["branch", "--show-current"]);
+            run(
+                &code,
+                &["worktree", "remove", "--force", &path.to_string_lossy()],
+            );
+            run(&code, &["branch", "-D", &branch]);
+        })));
+    }
+
     /// A kit whose tenant has a code repo with an origin; a cook `p1` on task T-1.
     fn kit() -> (Kit, std::path::PathBuf) {
         let mut k = Kit::new();
@@ -976,6 +1035,62 @@ mod tests {
             git(&p, &["rev-parse", "@{upstream}"], None).is_err(),
             "a bare push must not aim at main"
         );
+    }
+
+    #[test]
+    fn a_cwd_worktree_removed_before_the_lock_is_made_from_a_fresh_origin() {
+        let (mut k, code) = kit();
+        k.cfg.tenants[0].root = code.clone();
+        crate::worktrees::testgit::commit(&code, "local.txt");
+        let new = origin_moves_on(&k, &code);
+        let ctx = k.ctx(None);
+        let tenant = k.cfg.tenant("t").unwrap();
+        let repo = find_repo(tenant, "clone").unwrap();
+        let me = k.ledger.live_agents().unwrap()[0].id;
+        let p = worktree_path(&repo, "t-1");
+        run(
+            &code,
+            &["worktree", "add", "-q", &p.to_string_lossy(), "-b", "gone"],
+        );
+        removed_before_the_lock(&code, &p);
+        let p = make_cwd_worktree(&ctx, tenant, &repo, "T-1", me).unwrap();
+        assert_eq!(run(&p, &["rev-parse", "HEAD"]), new, "not the local HEAD");
+    }
+
+    #[test]
+    fn an_added_worktree_removed_before_the_lock_is_made_from_a_fresh_origin() {
+        let (k, code) = kit();
+        crate::worktrees::testgit::commit(&code, "local.txt");
+        let new = origin_moves_on(&k, &code);
+        let repo = find_repo(k.cfg.tenant("t").unwrap(), "clone").unwrap();
+        let p = worktree_path(&repo, "t-1");
+        run(
+            &code,
+            &["worktree", "add", "-q", &p.to_string_lossy(), "-b", "gone"],
+        );
+        removed_before_the_lock(&code, &p);
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        assert_eq!(run(Path::new(&p), &["rev-parse", "HEAD"]), new);
+    }
+
+    #[test]
+    fn add_fetches_only_when_it_needs_a_base() {
+        let (k, code) = kit();
+        let p = add(&k.ctx(Some("p1")), "clone", None, None).unwrap();
+        let known = run(&code, &["rev-parse", "origin/main"]);
+        let new = origin_moves_on(&k, &code);
+        let origin = || run(&code, &["rev-parse", "origin/main"]);
+        assert_eq!(add(&k.ctx(Some("p1")), "clone", None, None).unwrap(), p);
+        assert_eq!(origin(), known, "its own worktree: no fetch");
+        second_cook(&k);
+        // Another cook's, no `--reuse`: its commits are compared with a fresh base.
+        crate::worktrees::testgit::commit(Path::new(&p), "old-work");
+        add(&k.ctx(Some("p2")), "clone", None, None).unwrap_err();
+        assert_eq!(origin(), new, "an earlier cook's worktree: a fetch");
+        run(&code, &["update-ref", "refs/remotes/origin/main", &known]);
+        let same = super::add(&k.ctx(Some("p2")), "clone", None, None, true).unwrap();
+        assert_eq!(same, p);
+        assert_eq!(origin(), known, "--reuse: no fetch");
     }
 
     #[test]

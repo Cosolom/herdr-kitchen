@@ -629,6 +629,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   `origin/<default>` (`wt::fresh_base`, before `wt.lock`; a failed fetch warns); the first used
   the last fetched one, the second the local HEAD. Found live: a cook's worktree two commits
   behind, without the PR its task built on. Not yet seen live (reload is the author's call).
+  Since 2026-12-27 the fetch runs only when a base is needed (a new worktree, or another cook's
+  without `--reuse`), asked again under the lock (`wt::locked_with_base`): one a `gc` removed
+  meanwhile is made from a fresh base, not from the local HEAD. Not yet seen live.
 - **The ladder's `sous` step** (2026-12-05, canvas `Inspector` prop `escalation`): `ladder = {
   1 = "sous", 2 = "escalate" }` hands a job's bad checks to the sous without the author, with a
   `fix-<job>` assignment (the source the tenant's autonomy needs); the inspector reads `→ sous`,
