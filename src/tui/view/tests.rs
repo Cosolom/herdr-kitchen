@@ -2065,34 +2065,31 @@ fn tenants_mode_draws_the_strip_and_only_the_picked_tree() {
     let t = text(&b);
     let strip = lines(&b)
         .into_iter()
-        .find(|l| l.contains("chef1  │"))
+        .find(|l| l.contains("chef1 │"))
         .unwrap_or_else(|| panic!("{t}"));
-    assert!(
-        strip.starts_with(" ●  chef1  │ ●  ACM  │ ✓  NOV "),
-        "{strip}"
-    );
-    assert_eq!(fg_at(&b, "chef1  │", "chef1"), Some(theme::CHEF));
+    assert!(strip.starts_with(" ● chef1 │ ● ACM │ ✓ NOV │ "), "{strip}");
+    assert_eq!(fg_at(&b, "chef1 │", "chef1"), Some(theme::CHEF));
     assert_eq!(
-        fg_at(&b, "chef1  │", "●  chef1"),
+        fg_at(&b, "chef1 │", "● chef1"),
         Some(theme::WORKING),
         "the chef works"
     );
     assert_eq!(
-        fg_at(&b, "chef1  │", "●  ACM"),
+        fg_at(&b, "chef1 │", "● ACM"),
         Some(theme::RED),
         "a question waits in acme"
     );
     assert_eq!(
-        fg_at(&b, "chef1  │", "✓"),
+        fg_at(&b, "chef1 │", "✓"),
         Some(theme::DIM),
         "nova: no cooks"
     );
     assert_eq!(
-        hit_at(&b, &h, "chef1  │", "NOV"),
+        hit_at(&b, &h, "chef1 │", "NOV"),
         Some(Target::Strip(Some("nova".into())))
     );
     assert_eq!(
-        hit_at(&b, &h, "chef1  │", "chef1"),
+        hit_at(&b, &h, "chef1 │", "chef1"),
         Some(Target::Strip(None))
     );
     assert!(t.contains("cook7") && t.contains("cook8"), "{t}");
@@ -2104,58 +2101,61 @@ fn tenants_mode_draws_the_strip_and_only_the_picked_tree() {
     a.toggles.tenant_style = crate::tui::app::TenantStyle::Full;
     let full = text(&render(&a, &m, 160, 30));
     assert!(
-        full.contains("●  chef1  │ ●  acme  │ ✓  nova "),
-        "the title (default: the id) on the chip: {full}"
+        full.contains("● chef1 │ ● acme │ ✓ nova │"),
+        "the title (default: the id) in the tab: {full}"
     );
 }
 
 #[test]
-fn the_picked_strip_item_is_the_one_filled_chip_with_a_bar_under_it() {
+fn the_strip_is_tabs_standing_on_the_rule() {
     use ratatui::style::Modifier;
     let m = model();
     let mut a = app(Tab::Brigade, View::Table);
     a.toggles.levels = Levels::Tenants;
-    a.toggles.strip_pick = Some("acme".into());
+    a.toggles.strip_pick = Some("nova".into());
     a.sync(&m);
+    let (b, h) = render_hits(&a, &m, 160, 30);
+    let (acm, nova) = (m.badges["acme"].color, m.badges["nova"].color);
+    let (_, y) = spot(&b, "chef1 │", "chef1");
+    // " ● chef1 │ ● ACM │ ✓ NOV │": tabs at 0..9, 10..17, 18..25, dividers at 9, 17, 25.
+    for x in [9, 17, 25] {
+        assert_eq!(b[(x, y)].symbol(), "│", "x {x}");
+        assert_eq!(b[(x, y + 1)].symbol(), "┴", "x {x}");
+    }
+    // The picked tab: lit whole, its name bold in its color, the rule under it thick.
+    for x in 18..25 {
+        assert_eq!(b[(x, y)].bg, theme::SELECTED_BG, "x {x}");
+        assert_eq!((b[(x, y + 1)].symbol(), b[(x, y + 1)].fg), ("━", nova));
+    }
+    assert_eq!(b[(21, y)].fg, nova);
+    assert!(b[(21, y)].modifier.contains(Modifier::BOLD));
+    // The others: their color dimmed; acme waits, its wash from divider to divider.
+    assert_eq!(b[(13, y)].fg, acm);
+    assert!(b[(13, y)].modifier.contains(Modifier::DIM));
+    for x in 10..17 {
+        assert_eq!(b[(x, y)].bg, theme::QUESTION_BG, "x {x}");
+        assert_eq!(b[(x, y + 1)].symbol(), "─");
+    }
+    assert_ne!(b[(9, y)].bg, theme::QUESTION_BG, "not the divider");
+    // The rule runs on to the edge of the table; the header follows it.
+    assert_eq!(b[(60, y + 1)].symbol(), "─");
+    assert!(lines(&b)[y as usize + 2].contains("AGENT"));
+    // The whole tab is clickable, its padding too.
+    for x in [18, 24] {
+        assert_eq!(
+            h.at(x, y).cloned(),
+            Some(Target::Strip(Some("nova".into())))
+        );
+    }
+    // Picked, a waiting tab is lit; the chef's bar is violet.
+    a.toggles.strip_pick = Some("acme".into());
     let b = render(&a, &m, 160, 30);
-    let acm = m.badges["acme"].color;
-    let nova = m.badges["nova"].color;
-    // The picked chip keeps its fill; the others are their color's text on no fill, dimmed.
-    assert_eq!(bg_at(&b, "chef1  │", "ACM"), Some(acm));
-    assert_eq!(fg_at(&b, "chef1  │", "NOV"), Some(nova));
-    let (x, y) = spot(&b, "chef1  │", "NOV");
-    assert_ne!(b[(x, y)].bg, nova, "nova is not picked: no fill");
-    assert!(b[(x, y)].modifier.contains(Modifier::DIM));
-    let (cx, cy) = spot(&b, "chef1  │", "chef1");
-    assert_eq!(b[(cx, cy)].fg, theme::CHEF);
-    assert!(
-        b[(cx, cy)].modifier.contains(Modifier::DIM),
-        "the chef is not picked"
-    );
-    // A bar of `━` (mid-cell: a gap under the fill) in the chip's color under the picked
-    // chip only, not its dot.
-    let (dx, _) = spot(&b, "chef1  │", "●  ACM");
-    let bar = lines(&b)[y as usize + 1].clone();
-    let w = unicode_width::UnicodeWidthStr::width(" ACM ");
-    assert_eq!(bar.matches('━').count(), w, "{bar}");
-    assert!(bar.contains(&"━".repeat(w)), "{bar}");
-    assert_eq!(b[(dx, y + 1)].symbol(), " ", "nothing under the dot");
-    assert_eq!(
-        (b[(dx + 2, y + 1)].symbol(), b[(dx + 2, y + 1)].fg),
-        ("━", acm),
-        "the bar starts with the chip"
-    );
-    assert!(
-        lines(&b)[y as usize + 2].starts_with("──"),
-        "the border follows the bar"
-    );
-    // The chef picked: its name filled in violet, the bar under it.
+    assert_eq!(b[(10, y)].bg, theme::SELECTED_BG);
+    assert_eq!(b[(11, y)].fg, theme::RED);
     a.toggles.strip_pick = None;
     let b = render(&a, &m, 160, 30);
-    assert_eq!(bg_at(&b, "chef1  │", "chef1"), Some(theme::CHEF));
-    let (dx, y) = spot(&b, "chef1  │", "●  chef1");
     assert_eq!(
-        (b[(dx + 2, y + 1)].symbol(), b[(dx + 2, y + 1)].fg),
+        (b[(0, y + 1)].symbol(), b[(0, y + 1)].fg),
         ("━", theme::CHEF)
     );
 }
@@ -2180,8 +2180,17 @@ fn the_strip_wraps_when_it_does_not_fit() {
         t.contains("fff with a long title"),
         "every tenant shows: {t}"
     );
-    let first = t.lines().position(|l| l.contains("chef1  │")).unwrap();
+    let first = t.lines().position(|l| l.contains("chef1 │")).unwrap();
     assert!(!t.lines().nth(first).unwrap().contains("fff with"), "{t}");
+    let last = t.lines().position(|l| l.contains("fff with")).unwrap();
+    for i in (first..=last).step_by(2) {
+        let (tabs, rule) = (t.lines().nth(i).unwrap(), t.lines().nth(i + 1).unwrap());
+        assert_eq!(
+            tabs.matches('│').count(),
+            rule.matches('┴').count(),
+            "every line has its own rule: {t}"
+        );
+    }
 }
 
 #[test]

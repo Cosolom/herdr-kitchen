@@ -600,25 +600,27 @@ fn path(app: &App, m: &Model) -> String {
         .join(" › ")
 }
 
-/// One strip piece as drawn: where it starts on its line, the item it picks (`None` for a
-/// divider or the margin; `Some(None)` is the chef), its spans.
-type StripItem = (u16, Option<Option<String>>, Vec<Span<'static>>);
+/// One strip tab as drawn: where it starts on its line, its width (without the divider after
+/// it), the item it picks (`None` is the chef), its spans, and the color of the thick rule
+/// under it when it is the picked one.
+struct StripTab {
+    x: u16,
+    width: u16,
+    item: Option<String>,
+    spans: Vec<Span<'static>>,
+    bar: Option<ratatui::style::Color>,
+}
 
-/// One strip line: its pieces, and the picked item's bar under it when the item is on it
-/// (where it starts, how wide, its color).
-type StripLine = (Vec<StripItem>, Option<(u16, u16, ratatui::style::Color)>);
-
-/// The strip (canvas `Tenants`, `mark = filled + bar`): the chef, then the shown tenants, a
-/// `│` between every two; each a dot, then the chef's name or the tenant's chip (its letters,
-/// or its title in the full style). Only the picked item's chip is filled, with a `━` bar in
-/// its color under the chip; the others are their color's text, dimmed. One a
+/// The strip's tabs by line (canvas `Tenants`): the chef, then the shown tenants, each
+/// ` ● name ` (the tenant's letters, or its title in the full style) with a cell for the divider
+/// after it. The picked tab is lit whole, its name bold; the other names are dimmed. One a
 /// question waits in has the red wash. Wraps to as many lines as it needs.
-fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<StripLine> {
+fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<Vec<StripTab>> {
     use crate::tui::app::{TenantStyle, strip_items, strip_node};
     use crate::tui::model::Dot;
-    let mut lines: Vec<StripLine> = vec![(vec![], None)];
-    let mut x = 1u16;
-    for (i, item) in strip_items(app, m).into_iter().enumerate() {
+    let mut lines: Vec<Vec<StripTab>> = vec![vec![]];
+    let mut x = 0u16;
+    for item in strip_items(app, m) {
         let Some(node) = strip_node(app, m, item.as_deref()) else {
             continue;
         };
@@ -630,15 +632,16 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<StripLine> {
             Dot::AllDone => ("✓", DIM),
         };
         let picked = item == app.toggles.strip_pick;
-        let wash = |s: St| {
-            if node.needs || node.needs_below > 0 {
+        let ground = |s: St| {
+            if picked {
+                s.bg(theme::SELECTED_BG)
+            } else if node.needs || node.needs_below > 0 {
                 s.bg(QUESTION_BG)
             } else {
                 s
             }
         };
-        // The chip: the chef's name (violet) or the tenant's chip, padded either way.
-        let (text, chip_color) = match &item {
+        let (text, name_color) = match &item {
             None => (node.name.clone(), theme::CHEF),
             Some(t) => match m.badges.get(t) {
                 Some(b) => (
@@ -652,51 +655,49 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<StripLine> {
                 None => (t.clone(), SOUS),
             },
         };
-        let chip = if picked {
-            Span::styled(
-                format!(" {text} "),
-                St::default()
-                    .fg(theme::BG)
-                    .bg(chip_color)
-                    .add_modifier(Modifier::BOLD),
-            )
+        let weight = if picked {
+            Modifier::BOLD
         } else {
-            Span::styled(
-                format!(" {text} "),
-                wash(fg(chip_color).add_modifier(Modifier::DIM)),
-            )
+            Modifier::DIM
         };
         let spans = vec![
-            Span::styled(format!("{glyph} "), wash(fg(color))),
-            chip,
-            Span::styled(" ", wash(St::default())),
+            Span::styled(format!(" {glyph} "), ground(fg(color))),
+            Span::styled(text, ground(fg(name_color).add_modifier(weight))),
+            Span::styled(" ", ground(St::default())),
         ];
-        // The bar spans the chip only: not the dot, not the space after it.
-        let dot_w = spans[0].width() as u16;
-        let bar_w = spans[1].width() as u16;
         let w: u16 = spans.iter().map(|s| s.width() as u16).sum();
-        // A divider before every item but the first; the one after the chef is brighter.
-        let div = (i > 0).then(|| Span::styled("│ ", fg(if i == 1 { GUIDE } else { BORDER })));
-        let div_w = if div.is_some() { 2 } else { 0 };
-        if x + div_w + w > width && x > 1 {
-            lines.push((vec![], None));
-            x = 1;
+        if x > 0 && x + w + 1 > width {
+            lines.push(vec![]);
+            x = 0;
         }
-        let (line, bar) = lines.last_mut().expect("one line at least");
-        if line.is_empty() {
-            line.push((0, None, vec![Span::raw(" ")]));
-        }
-        if let Some(d) = div.filter(|_| x > 1) {
-            line.push((x, None, vec![d]));
-            x += 2;
-        }
-        if picked {
-            *bar = Some((x + dot_w, bar_w, chip_color));
-        }
-        line.push((x, Some(item), spans));
-        x += w;
+        lines.last_mut().expect("one line at least").push(StripTab {
+            x,
+            width: w,
+            item,
+            spans,
+            bar: picked.then_some(name_color),
+        });
+        x += w + 1;
     }
     lines
+}
+
+/// The rule one line of tabs stands on, across the table: `┴` under each divider, a thick bar
+/// in its color under the picked tab.
+fn strip_rule(tabs: &[StripTab], width: u16) -> Line<'static> {
+    let mut spans = vec![];
+    for t in tabs {
+        let w = t.width as usize;
+        spans.push(match t.bar {
+            Some(c) => Span::styled("━".repeat(w), fg(c)),
+            None => Span::styled("─".repeat(w), fg(BORDER)),
+        });
+        spans.push(Span::styled("┴", fg(BORDER)));
+    }
+    let used = tabs.last().map_or(0, |t| t.x + t.width + 1);
+    let rest = width.saturating_sub(used) as usize;
+    spans.push(Span::styled("─".repeat(rest), fg(BORDER)));
+    Line::from(spans)
 }
 
 pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
@@ -707,38 +708,30 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         (area, None)
     };
     let main = if app.toggles.levels == crate::tui::app::Levels::Tenants {
-        let strip = strip_lines(app, m, main.width);
         let mut out = vec![];
-        for (items, bar) in strip {
+        for tabs in strip_lines(app, m, main.width) {
+            let rule = strip_rule(&tabs, main.width);
             let y = main.y + out.len() as u16;
             let mut spans = vec![];
-            for (x, item, s) in items {
-                if let Some(item) = item {
-                    let width = s.iter().map(|s| s.width() as u16).sum();
-                    hits.add(
-                        Rect {
-                            x: main.x + x,
-                            y,
-                            width,
-                            height: 1,
-                        },
-                        Target::Strip(item),
-                    );
-                }
-                spans.extend(s);
+            for t in tabs {
+                // The divider after the chef is brighter.
+                let divider = if t.item.is_none() { GUIDE } else { BORDER };
+                hits.add(
+                    Rect {
+                        x: main.x + t.x,
+                        y,
+                        width: t.width,
+                        height: 1,
+                    },
+                    Target::Strip(t.item),
+                );
+                spans.extend(t.spans);
+                spans.push(Span::styled("│", fg(divider)));
             }
             out.push(Line::from(spans));
-            // The picked chip's bar, on a line of its own under its line: `━` sits mid-cell,
-            // so a gap stays between the fill and the bar (`▀` touched the fill).
-            if let Some((x, w, color)) = bar {
-                out.push(Line::from(vec![
-                    Span::raw(" ".repeat(x as usize)),
-                    Span::styled("━".repeat(w as usize), fg(color)),
-                ]));
-            }
+            out.push(rule);
         }
-        let h = (out.len() as u16 + 1).min(main.height);
-        out.push(Line::styled("─".repeat(main.width as usize), fg(BORDER)));
+        let h = (out.len() as u16).min(main.height);
         f.render_widget(Paragraph::new(out), Rect { height: h, ..main });
         Rect {
             y: main.y + h,

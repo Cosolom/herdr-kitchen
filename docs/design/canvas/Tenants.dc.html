@@ -75,26 +75,21 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
            board does for the whole kitchen in Herdr: a question on the pass (a cook's or a
            check's) red ●, else any agent working amber ●, else an unread finish blue ●, else a
            cook resting without acceptance green ○, else ✓ (every cook accepted, or none).
-           Short: the dot and the three-letter chip. Full: the dot and the chip with the
+           Short: the dot and the three letters. Full: the dot and the
            tenant's title (`Marketplace`, `Harbor`); the strip wraps. A click (or `[` / `]`) picks the tenant whose tree shows below. -->
-      <div role="tablist" aria-label="Tenants" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 4px; padding: 4px 20px 2px; border-bottom: 1px solid #3a3d54; flex-shrink: 0">
+      <!-- Tabs (2026-12-27): one space either side of the dot and of the name, a `│` after every
+           tab, the last one too; the dividers stand on the rule (`┴`). The picked tab is lit
+           whole, its name bold, and the rule under it is a thick `━` in the tenant's color, as
+           wide as the tab. The wash fills its tab from divider to divider. On the board two rows
+           a line (the tabs, the rule); wrapped, every line has its own rule. -->
+      <div role="tablist" aria-label="Tenants" style="display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0 12px; flex-shrink: 0; background: repeating-linear-gradient(transparent 0 26px, #3a3d54 26px 27px, transparent 27px 30px)">
         <sc-for list="{{strip}}" as="t" hint-placeholder-count="9">
-          <sc-if value="{{t.divider}}" hint-placeholder-val="{{false}}"><span style="color: {{t.divColor}}; padding: 0 2px; font-size: 13px; line-height: 22px">│</span></sc-if>
-          <!-- Drawn as the terminal can (2026-12-15): one row of cells, no rounded corners, no
-               padding above or below; the wash is a flat block on that row. The picked chip's
-               bar sits on the next row, under the chip only, a gap between them (`━`). -->
-          <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: flex; align-items: flex-start; gap: 0; padding: 0 0 8px; border: 0; border-radius: 0; background: {{t.bg}}; font-family: inherit; font-size: 13px; line-height: 22px; color: #dcd8c8; cursor: pointer; white-space: nowrap">
-            <span style="width: 16px; padding-left: 4px; text-align: center; font-size: 14px; color: {{t.dotColor}}">{{t.dot}}</span>
-            <span style="display: flex; flex-direction: column; margin-left: 8px; margin-right: 8px">
-              <sc-if value="{{t.hasChip}}" hint-placeholder-val="{{true}}"><span style="{{t.badgeStyle}}">{{t.badge}}</span></sc-if>
-              <sc-if value="{{t.hasName}}" hint-placeholder-val="{{false}}"><span style="{{t.nameStyle}}">{{t.name}}</span></sc-if>
-              <span style="height: 3px; margin-top: 5px; background: {{t.barColor}}"></span>
+          <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: block; padding: 0; border: 0; height: 30px; background: transparent; font-family: inherit; font-size: 13px; cursor: pointer; white-space: nowrap">
+            <span style="display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; background: {{t.bg}}; border-right: 1px solid {{t.divColor}}">
+              <span style="font-size: 14px; color: {{t.dotColor}}">{{t.dot}}</span>
+              <span style="{{t.nameStyle}}">{{t.name}}</span>
             </span>
-            <sc-if value="{{t.full}}" hint-placeholder-val="{{false}}">
-              <span style="display: flex; white-space: nowrap">
-                <sc-for list="{{t.parts}}" as="p" hint-placeholder-count="3"><span style="color: {{p.color}}; white-space: pre">{{p.text}}</span></sc-for>
-              </span>
-            </sc-if>
+            <span style="display: block; height: 3px; margin-top: -1px; background: {{t.barColor}}"></span>
           </button>
         </sc-for>
       </div>
@@ -200,7 +195,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"strip":{"editor":"enum","options":["short","full"],"default":"short"},"selected":{"editor":"enum","options":["orcha","acme","nova","market","bot-a","harbor"],"default":"acme"},"focus":{"editor":"enum","options":["all","needs you"],"default":"all"},"groups":{"editor":"enum","options":["all on","work off","home off"],"default":"all on"},"mark":{"editor":"enum","options":["lit","filled","bar","filled + bar"],"default":"filled + bar"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"strip":{"editor":"enum","options":["short","full"],"default":"short"},"selected":{"editor":"enum","options":["orcha","acme","nova","market","bot-a","harbor"],"default":"acme"},"focus":{"editor":"enum","options":["all","needs you"],"default":"all"},"groups":{"editor":"enum","options":["all on","work off","home off"],"default":"all on"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', green: '#a7cf7f', dim: '#9195ad', cream: '#ead9a2', violet: '#b4a3f5', teal: '#7fd1c2', text: '#dcd8c8' };
@@ -331,48 +326,20 @@ class Component extends DCLogic {
       const [dot, dotColor] = roll(agents);
       const on = r.id === pick;
       const needs = agents.some((x) => x.o.needs);
-      const parts = chef
-        ? [{ text: 'chef', color: C.dim }, { text: ' · ', color: C.dim }, { text: own(r.id).filter((x) => x.role === 'commis').length + ' commis', color: C.teal }]
-        : summary(r.id);
-      // Full (2026-12-14): the chip carries the tenant's title (`title` in kitchen.toml,
-      // default its id) instead of the three letters, on the same color.
-      const chip = badgeOf(chef ? '' : r.name);
-      // How the picked item stands out (prop `mark`, 2026-12-15; the board draws
-      // `filled + bar`, the others were the trials):
-      //   lit    - as drawn so far: a lit background and a thin cream underline;
-      //   filled - only the picked chip is filled; the others are their color's text, no
-      //            background, dimmed (the chef's name the same, filled violet when picked);
-      //   bar    - every chip filled as before; a thick bar in the picked chip's color under
-      //            its dot and chip (on the board a `▀` line under the strip's row);
-      //   filled + bar - both: only the picked chip filled, and the bar under it.
-      const mark = this.props.mark ?? 'filled + bar';
+      // Full (2026-12-14): the tenant's title (`title` in kitchen.toml, default its id) in
+      // place of the three letters.
       const color = chef ? C.violet : (B[r.name] || [null, C.cream])[1];
-      // A chip is a run of cells: a space either side of its text, square, one row high.
-      const cell = 'display: block; height: 22px; padding: 0 8px; border-radius: 0; font-size: 13px; ';
-      let badgeStyle = cell + chip.badgeStyle.replace(/^.*?color:/, 'color:').replace(/border-radius: [^;]*;|font-size: [^;]*;|height: [^;]*;|padding: [^;]*;/g, '');
-      let nameStyle = cell + `color: ${C.violet}; font-weight: 700`;
-      if (mark === 'filled' || mark === 'filled + bar') {
-        if (!chef && !on) badgeStyle = cell + `background: transparent; color: ${color}; font-weight: 600; opacity: 0.6`;
-        if (chef) nameStyle = cell + (on
-          ? `color: #1b1c26; background: ${C.violet}; font-weight: 700`
-          : `color: ${C.violet}; font-weight: 600; opacity: 0.6`);
-      }
-      const barColor = (mark === 'bar' || mark === 'filled + bar') && on ? color
-        : mark === 'lit' && on ? C.cream : 'transparent';
-      const litBg = mark === 'lit' && on;
-      // The wash covers the strip's row only, not the bar's.
-      const rowBg = (c) => `linear-gradient(${c}, ${c}) top / 100% 22px no-repeat`;
+      const name = chef ? r.name : full ? (TITLE[r.name] || r.name) : (B[r.name] || [r.name])[0];
+      const nameStyle = on ? `color: ${color}; font-weight: 700` : `color: ${color}; font-weight: 600; opacity: 0.6`;
       return {
-        dot, dotColor, ...chip, badgeStyle, badge: full && !chef ? (TITLE[r.name] || r.name) : chip.badge, hasChip: !chef,
-        name: r.name, hasName: chef, nameStyle,
-        full: false, parts, divider: false,
-        on, barColor, bg: litBg ? rowBg('#2f3247') : needs ? rowBg('#2b2030') : 'transparent',
+        dot, dotColor, name, nameStyle, on,
+        barColor: on ? color : 'transparent',
+        bg: on ? '#2f3247' : needs ? '#2b2030' : 'transparent',
+        // The divider after the chef is brighter.
+        divColor: chef ? '#5d6180' : '#3a3d54',
         pick: () => this.setState({ pick: r.id, sel: r.id })
       };
     });
-    // A divider between every two items (2026-12-14: a dot belongs to the name after it);
-    // the one after the chef is brighter.
-    strip.forEach((t, i) => { t.divider = i >= 1; t.divColor = i === 1 ? '#5d6180' : '#3a3d54'; });
 
     // The tree under the strip: the picked node at depth 0 and what is under it.
     const sel = st.sel != null && st.sel !== -1 ? st.sel : pick === 3 ? 4 : pick;

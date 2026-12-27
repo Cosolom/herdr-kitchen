@@ -201,6 +201,10 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   - Since 2026-12-15 (later): the bar is `━` under the chip only (`▀` touched the fill and ran
     under the dot: a two-row block); the canvas draws the strip in terminal cells (square,
     one row). Found live: the board looked worse than the canvas.
+  - Since 2026-12-27 the strip is tabs (spec, "Tabs"): ` ● name │`, one space either side, a
+    divider after the last too; the picked tab is lit whole, its bar a part of the rule under
+    the tabs (`┴` under the dividers); two rows a line. Found live: uneven gaps, the bar on a
+    row of its own. Not yet seen live.
 
   No ledger migration. Not yet seen live (reload is the author's call; `title` goes into the
   live `kitchen.toml` only after the reload: the release refuses unknown fields).

@@ -104,8 +104,8 @@ reads `nothing needs you`. **One level** works like folders: the first row is th
 with children goes in; the table's header line reads the path (`orcha › acme`).
 
 **Tenants in a strip.** `l` cycles `tree` → `one level` → `tenants` (also the top bar's
-segments). In `tenants` the chef and every shown tenant sit in one line, a `│` between them,
-each with a dot that rolls up its agents: red, something waits on you; amber, an agent works;
+segments). In `tenants` the chef and every shown tenant are tabs in one line, the picked one lit
+with a thick bar under it, each with a dot that rolls up its agents: red, something waits on you; amber, an agent works;
 blue, a finish nobody has read; green `○`, a cook rests without acceptance; `✓`, every cook
 accepted or none. Below it only the picked one's tree (the chef's: itself, its commis, its jobs).
 `[` / `]` or a click picks; `n` / `N` pick the tenant they jump into. The table view only; the
