@@ -80,14 +80,17 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
       <!-- Tabs (2026-12-27): one space either side of the dot and of the name, a `│` after every
            tab, the last one too; the dividers stand on the rule (`┴`). The picked tab is lit
            whole, its name bold, and the rule under it is a thick `━` in the tenant's color, as
-           wide as the tab. The wash fills its tab from divider to divider. On the board two rows
-           a line (the tabs, the rule); wrapped, every line has its own rule. -->
-      <div role="tablist" aria-label="Tenants" style="display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0 12px; flex-shrink: 0; background: repeating-linear-gradient(transparent 0 26px, #3a3d54 26px 27px, transparent 27px 30px)">
+           wide as the tab. The wash fills its tab from divider to divider. The same gap above a tab
+           as under it, the dividers running through both. On the board three rows a line (the
+           gap with `╷`, the tabs, the rule); wrapped, every line has its own. -->
+      <div role="tablist" aria-label="Tenants" style="display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0 12px; flex-shrink: 0; background: repeating-linear-gradient(transparent 0 36px, #3a3d54 36px 37px, transparent 37px 40px)">
         <sc-for list="{{strip}}" as="t" hint-placeholder-count="9">
-          <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: block; padding: 0; border: 0; height: 30px; background: transparent; font-family: inherit; font-size: 13px; cursor: pointer; white-space: nowrap">
-            <span style="display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; background: {{t.bg}}; border-right: 1px solid {{t.divColor}}">
-              <span style="font-size: 14px; color: {{t.dotColor}}">{{t.dot}}</span>
-              <span style="{{t.nameStyle}}">{{t.name}}</span>
+          <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: block; padding: 0; border: 0; height: 40px; background: transparent; font-family: inherit; font-size: 13px; cursor: pointer; white-space: nowrap">
+            <span style="display: block; padding: 8px 0; border-right: 1px solid {{t.divColor}}">
+              <span style="display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 8px; background: {{t.bg}}">
+                <span style="font-size: 14px; color: {{t.dotColor}}">{{t.dot}}</span>
+                <span style="{{t.nameStyle}}">{{t.name}}</span>
+              </span>
             </span>
             <span style="display: block; height: 3px; margin-top: -1px; background: {{t.barColor}}"></span>
           </button>

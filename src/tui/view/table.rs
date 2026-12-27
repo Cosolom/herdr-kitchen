@@ -682,6 +682,22 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<Vec<StripTab>> {
     lines
 }
 
+/// The gap above one line of tabs, as tall to the eye as the one down to the rule: `╷` over
+/// each divider, in its color.
+fn strip_gap(tabs: &[StripTab]) -> Line<'static> {
+    let mut spans = vec![];
+    for t in tabs {
+        spans.push(Span::raw(" ".repeat(t.width as usize)));
+        spans.push(Span::styled("╷", fg(strip_divider(t))));
+    }
+    Line::from(spans)
+}
+
+/// The color of the divider after a tab: the chef's is brighter.
+fn strip_divider(t: &StripTab) -> ratatui::style::Color {
+    if t.item.is_none() { GUIDE } else { BORDER }
+}
+
 /// The rule one line of tabs stands on, across the table: `┴` under each divider, a thick bar
 /// in its color under the picked tab.
 fn strip_rule(tabs: &[StripTab], width: u16) -> Line<'static> {
@@ -711,11 +727,11 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         let mut out = vec![];
         for tabs in strip_lines(app, m, main.width) {
             let rule = strip_rule(&tabs, main.width);
+            out.push(strip_gap(&tabs));
             let y = main.y + out.len() as u16;
             let mut spans = vec![];
             for t in tabs {
-                // The divider after the chef is brighter.
-                let divider = if t.item.is_none() { GUIDE } else { BORDER };
+                let divider = strip_divider(&t);
                 hits.add(
                     Rect {
                         x: main.x + t.x,

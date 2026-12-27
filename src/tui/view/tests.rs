@@ -2121,6 +2121,13 @@ fn the_strip_is_tabs_standing_on_the_rule() {
     for x in [9, 17, 25] {
         assert_eq!(b[(x, y)].symbol(), "│", "x {x}");
         assert_eq!(b[(x, y + 1)].symbol(), "┴", "x {x}");
+        assert_eq!(b[(x, y - 1)].symbol(), "╷", "x {x}");
+    }
+    // The gap above the tabs: the dividers only, no fill.
+    for x in (0..9).chain(10..17).chain(18..25) {
+        assert_eq!(b[(x, y - 1)].symbol(), " ", "x {x}");
+        assert_ne!(b[(x, y - 1)].bg, theme::SELECTED_BG, "x {x}");
+        assert_ne!(b[(x, y - 1)].bg, theme::QUESTION_BG, "x {x}");
     }
     // The picked tab: lit whole, its name bold in its color, the rule under it thick.
     for x in 18..25 {
@@ -2183,12 +2190,19 @@ fn the_strip_wraps_when_it_does_not_fit() {
     let first = t.lines().position(|l| l.contains("chef1 │")).unwrap();
     assert!(!t.lines().nth(first).unwrap().contains("fff with"), "{t}");
     let last = t.lines().position(|l| l.contains("fff with")).unwrap();
-    for i in (first..=last).step_by(2) {
+    assert!(last > first, "wrapped: {t}");
+    for i in (first..=last).step_by(3) {
+        let gap = t.lines().nth(i - 1).unwrap();
         let (tabs, rule) = (t.lines().nth(i).unwrap(), t.lines().nth(i + 1).unwrap());
         assert_eq!(
             tabs.matches('│').count(),
             rule.matches('┴').count(),
             "every line has its own rule: {t}"
+        );
+        assert_eq!(
+            tabs.matches('│').count(),
+            gap.matches('╷').count(),
+            "every line has its own gap: {t}"
         );
     }
 }
