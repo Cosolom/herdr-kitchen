@@ -559,6 +559,8 @@ pub enum Target {
     ThreadSize(ThreadSize),
     /// A brigade row or card.
     Row(NodeKey),
+    /// `checks ✕ 2` in a tenant's row: the inspector tab on that tenant.
+    Checks(String),
     /// A pass item: in the pass list or in the pass beside the table.
     PassRow(i64),
     /// An answer option of a dialog (1-based, as its key).
@@ -954,6 +956,8 @@ pub struct App {
     /// One-level mode: the path of drilled-into nodes.
     pub drill: Vec<NodeKey>,
     pub collapsed: HashSet<NodeKey>,
+    /// At-rest rows opened by hand (`NodeKey::Rest`): they start folded.
+    rest_open: HashSet<NodeKey>,
     /// Tenants without a sous already seen: they start folded once (canvas `Main`: an idle
     /// sous shows `▸`), and a hand-unfolded one stays open.
     folded_once: HashSet<NodeKey>,
@@ -1001,6 +1005,94 @@ pub struct VisRow {
     pub tally: Option<super::model::Summary>,
     /// Something below this row works or waits (a calm tenant has nothing).
     pub busy_below: bool,
+    /// The tenant whose block the row is in (tree and strip modes of the table): its color
+    /// runs down the left edge.
+    pub rail: Option<String>,
+    /// An empty line stands before this row: a block starts here, or the one above ended.
+    pub gap: bool,
+    /// The at-rest row's cooks: each one's state and the lead of its name.
+    pub rest: Vec<(Disp, String)>,
+}
+
+/// Whether anything under `n` works or waits.
+fn busy_under(n: &Node) -> bool {
+    n.children
+        .iter()
+        .any(|c| matches!(c.disp, Disp::Working | Disp::Waiting) || busy_under(c))
+}
+
+/// A cook nothing is asked of and nothing works under: it may fold into the at-rest row.
+fn at_rest(n: &Node) -> bool {
+    n.role == NodeRole::Cook
+        && matches!(n.disp, Disp::Idle | Disp::Done | Disp::Asleep)
+        && !n.needs
+        && n.needs_below == 0
+        && !busy_under(n)
+}
+
+/// A tenant as its block draws it (spec 2026-12-28 tenant blocks): its cooks by state (hire
+/// order within one), two or more calm ones under a `Rest` node, its inspector row only while
+/// it needs the author (the header's `checks` says the rest). The selected cook is not folded
+/// away: its thread would go with it. A text filter shows every match unfolded.
+fn arrange(app: &App, mut tenant: Node) -> Node {
+    let filtering = !app.filter.trim().is_empty();
+    let id = tenant.tenant.clone().unwrap_or_default();
+    let rank = |n: &Node| match n.disp {
+        _ if n.needs || n.needs_below > 0 => 0,
+        _ if n.role != NodeRole::Cook => 6,
+        Disp::Waiting => 0,
+        Disp::Failed => 1,
+        Disp::Working => 2,
+        Disp::Unread => 3,
+        _ if busy_under(n) => 2,
+        Disp::Idle | Disp::Asleep => 4,
+        Disp::Done => 5,
+    };
+    let mut kids = std::mem::take(&mut tenant.children);
+    kids.retain(|n| n.role != NodeRole::Inspector || n.needs || filtering);
+    kids.sort_by_key(rank);
+    if !filtering {
+        let open = app.rest_open.contains(&NodeKey::Rest(id.clone()));
+        let selected = |n: &Node| {
+            app.sel_brigade
+                .as_ref()
+                .is_some_and(|k| find(n, k).is_some())
+        };
+        let folds = |n: &Node| at_rest(n) && (open || !selected(n));
+        if kids.iter().filter(|n| folds(n)).count() > 1 {
+            let (calm, mut rows): (Vec<_>, Vec<_>) = kids.into_iter().partition(folds);
+            rows.push(super::model::rest_node(&id, calm));
+            kids = rows;
+        }
+    }
+    tenant.children = kids;
+    tenant
+}
+
+/// The tree as the table's tree and strip modes draw it: every tenant arranged.
+fn block_tree(app: &App, mut tree: Node) -> Node {
+    if is_tenant(&tree) {
+        return arrange(app, tree);
+    }
+    tree.children = std::mem::take(&mut tree.children)
+        .into_iter()
+        .map(|c| if is_tenant(&c) { arrange(app, c) } else { c })
+        .collect();
+    tree
+}
+
+/// Marks the empty lines between blocks: before a tenant with rows under it and after its
+/// last row; tenants of one row each stand together.
+fn mark_gaps(rows: &mut [VisRow]) {
+    let mut after_block = false;
+    for i in 0..rows.len() {
+        if rows[i].depth != 1 {
+            continue;
+        }
+        let block = is_tenant(&rows[i].node) && rows.get(i + 1).is_some_and(|n| n.depth > 1);
+        rows[i].gap = block || after_block;
+        after_block = block;
+    }
 }
 
 fn find<'a>(n: &'a Node, key: &NodeKey) -> Option<&'a Node> {
@@ -1022,11 +1114,8 @@ fn is_tenant(n: &Node) -> bool {
 }
 
 fn row(depth: usize, n: &Node, open: bool, m: &Model) -> VisRow {
-    fn busy(n: &Node) -> bool {
-        n.children
-            .iter()
-            .any(|c| matches!(c.disp, Disp::Working | Disp::Waiting) || busy(c))
-    }
+    // A cook's name leads with its task number, a scheduled one's with its job.
+    let lead = |n: &Node| n.name.split(' ').next().unwrap_or_default().to_string();
     let has_children = !n.children.is_empty();
     let tenant = matches!(n.role, NodeRole::Sous | NodeRole::Tenant);
     VisRow {
@@ -1040,7 +1129,13 @@ fn row(depth: usize, n: &Node, open: bool, m: &Model) -> VisRow {
         summary: false,
         head: false,
         tally: tenant.then(|| m.summary(n)),
-        busy_below: busy(n),
+        busy_below: busy_under(n),
+        rail: None,
+        gap: false,
+        rest: match n.role {
+            NodeRole::Rest => n.children.iter().map(|c| (c.disp, lead(c))).collect(),
+            _ => vec![],
+        },
     }
 }
 
@@ -1130,14 +1225,19 @@ pub fn visible(app: &App, m: &Model) -> Vec<VisRow> {
         Levels::Tenants if app.toggles.view == View::Table => {
             // Only the picked item's tree: a tenant's sous and all under it, or the chef with
             // its own commis and jobs (its tenants are the strip's other items).
-            let base = strip_base(app, &tree);
+            let base = block_tree(app, strip_base(app, &tree));
             let mut out = vec![];
-            walk_tree(&base, 0, true, app, m, &mut out);
+            walk_tree(&base, 0, None, true, (app, m), &mut out);
             out
         }
         Levels::All | Levels::Tenants => {
+            let table = app.toggles.view == View::Table;
+            let tree = if table { block_tree(app, tree) } else { tree };
             let mut out = vec![];
-            walk_tree(&tree, 0, true, app, m, &mut out);
+            walk_tree(&tree, 0, None, true, (app, m), &mut out);
+            if table {
+                mark_gaps(&mut out);
+            }
             out
         }
     }
@@ -1146,13 +1246,29 @@ pub fn visible(app: &App, m: &Model) -> Vec<VisRow> {
 /// Focus keeps what needs the author, its ancestors and every tenant; a tenant with nothing
 /// for the author is folded to its summary (not the `top` row). A tenant row carries its
 /// summary when folded, and always in focus (its calm cooks are hidden).
-fn walk_tree(n: &Node, depth: usize, top: bool, app: &App, m: &Model, out: &mut Vec<VisRow>) {
+fn walk_tree(
+    n: &Node,
+    depth: usize,
+    rail: Option<&str>,
+    top: bool,
+    (app, m): (&App, &Model),
+    out: &mut Vec<VisRow>,
+) {
     let focus = app.focus_on();
     let tenant = is_tenant(n);
     let calm_in_focus = focus && tenant && n.needs_below == 0 && !top;
-    let open = !app.collapsed.contains(&n.key) && !calm_in_focus;
+    let open = !app.folded(&n.key) && !calm_in_focus;
     let mut r = row(depth, n, open, m);
     r.summary = tenant && (!r.open || focus);
+    // The rail of the tenant's block: its own row and all under it.
+    let rail = if tenant { n.tenant.as_deref() } else { rail };
+    r.rail = rail.map(String::from);
+    // The cooks of an open at-rest row stand level with it.
+    let below = if n.role == NodeRole::Rest {
+        depth
+    } else {
+        depth + 1
+    };
     out.push(r);
     if open {
         for c in n
@@ -1160,7 +1276,7 @@ fn walk_tree(n: &Node, depth: usize, top: bool, app: &App, m: &Model, out: &mut 
             .iter()
             .filter(|c| !focus || is_tenant(c) || c.needs || c.needs_below > 0)
         {
-            walk_tree(c, depth + 1, false, app, m, out);
+            walk_tree(c, below, rail, false, (app, m), out);
         }
     }
 }
@@ -1251,6 +1367,26 @@ impl App {
         self.after_groups(m);
     }
 
+    /// Whether a row's children are folded away in the tree.
+    fn folded(&self, key: &NodeKey) -> bool {
+        match key {
+            NodeKey::Rest(_) => !self.rest_open.contains(key),
+            _ => self.collapsed.contains(key),
+        }
+    }
+
+    fn set_folded(&mut self, key: NodeKey, fold: bool) {
+        let (set, add) = match key {
+            NodeKey::Rest(_) => (&mut self.rest_open, !fold),
+            _ => (&mut self.collapsed, fold),
+        };
+        if add {
+            set.insert(key);
+        } else {
+            set.remove(&key);
+        }
+    }
+
     /// `key` is the head row of the one-level view: the drilled node, or the root on top.
     pub fn is_head(&self, key: &NodeKey) -> bool {
         self.toggles.levels == Levels::One && self.drill.last().unwrap_or(&NodeKey::Root) == key
@@ -1294,10 +1430,10 @@ impl App {
             && let Some(key) = self.sel_brigade.clone()
         {
             let tree = grouped_tree(self, m);
-            let home = tree
-                .children
-                .iter()
-                .find(|c| is_tenant(c) && find(c, &key).is_some());
+            let home = tree.children.iter().find(|c| {
+                let rest = c.tenant.clone().map(NodeKey::Rest);
+                is_tenant(c) && (find(c, &key).is_some() || rest.as_ref() == Some(&key))
+            });
             if home.is_some() || find(&tree, &key).is_some() {
                 self.toggles.strip_pick = home.and_then(|c| c.tenant.clone());
             }
@@ -2339,13 +2475,31 @@ fn mouse(
             if app.sel_brigade.as_ref() != Some(&key) {
                 app.reset_thread_view();
             }
+            // The at-rest row has nothing but its cooks: the first click opens or folds it.
+            let rest = matches!(key, NodeKey::Rest(_));
+            if rest && !double {
+                let fold = !app.folded(&key);
+                app.set_folded(key.clone(), fold);
+            }
             app.sel_brigade = Some(key);
             app.sync(m);
-            if double {
+            if double && !rest {
                 on_brigade(app, m, plain(KeyCode::Enter))
             } else {
                 None
             }
+        }
+        Target::Checks(t) => {
+            app.toggles.tab = Tab::Inspector;
+            if app.sel_insp_tenant.as_ref() != Some(&t) {
+                app.sel_insp_tenant = Some(t.clone());
+                app.sel_insp_key = None;
+                app.sel_insp_row = 0;
+            }
+            if app.toggles.insp_tree {
+                app.insp_select(m, &super::inspector::RowKey::Tenant(t));
+            }
+            None
         }
         Target::PassRow(qid) => {
             app.toggles.tab = Tab::Pass;
@@ -2653,6 +2807,9 @@ pub fn enter_hint(app: &App, m: &Model) -> &'static str {
     let Some(key) = app.sel_brigade.as_ref() else {
         return "open in herdr";
     };
+    if matches!(key, NodeKey::Rest(_)) {
+        return if app.folded(key) { "unfold" } else { "fold" };
+    }
     if app.toggles.levels == Levels::One {
         if app.is_head(key) {
             if !app.drill.is_empty() {
@@ -2746,10 +2903,11 @@ fn arrow_lr(app: &mut App, m: &Model, right: bool) {
     };
     let cards = app.toggles.view == View::Cards;
     // In the strip mode the tree is the picked item's.
-    let tree = if app.toggles.levels == Levels::Tenants && !cards {
-        strip_base(app, &tree)
-    } else {
-        tree
+    let tree = match app.toggles.levels {
+        _ if cards => tree,
+        Levels::Tenants => block_tree(app, strip_base(app, &tree)),
+        Levels::All => block_tree(app, tree),
+        Levels::One => tree,
     };
     let Some(key) = app.sel_brigade.clone() else {
         return;
@@ -2782,16 +2940,16 @@ fn arrow_lr(app: &mut App, m: &Model, right: bool) {
             }
         }
         (Levels::All | Levels::Tenants, false) => {
-            let folded = app.collapsed.contains(&key);
+            let folded = app.folded(&key);
             if right {
                 if has_kids && folded {
-                    app.collapsed.remove(&key);
+                    app.set_folded(key, false);
                 } else if let Some(c) = node.children.first().filter(|_| has_kids) {
                     app.sel_brigade = Some(c.key.clone());
                     app.sync(m);
                 }
             } else if has_kids && !folded {
-                app.collapsed.insert(key);
+                app.set_folded(key, true);
             } else if let Some(p) = parent_of(&tree, &key) {
                 app.sel_brigade = Some(p.key.clone());
                 app.sync(m);
@@ -3020,9 +3178,13 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     let agent = node.agent_id;
     match k.code {
         KeyCode::Char('e') => {
-            if !app.collapsed.remove(&node.key) {
-                app.collapsed.insert(node.key.clone());
-            }
+            let fold = !app.folded(&node.key);
+            app.set_folded(node.key, fold);
+            None
+        }
+        KeyCode::Enter if node.role == NodeRole::Rest => {
+            let fold = !app.folded(&node.key);
+            app.set_folded(node.key, fold);
             None
         }
         KeyCode::Enter => {
@@ -3562,8 +3724,8 @@ mod tests {
                 (1, NodeKey::Agent(7)),
                 (2, NodeKey::Agent(9)),
                 (1, NodeKey::Agent(8)),
-                (1, NodeKey::Inspector("a".into()))
-            ]
+            ],
+            "no inspector row while nothing asks there"
         );
         app.toggles.strip_pick = Some("gone".into());
         assert_eq!(
@@ -5125,6 +5287,168 @@ mod tests {
             ..Default::default()
         };
         build_model(&i, true, None)
+    }
+
+    /// Tenant a: cook 7 rests but its commis 9 works, 8 and 10 rest, 11 works, 13 asks;
+    /// tenant b has no sous and no cooks. `idle`: a cook that rests instead.
+    fn block_model(idle: &[i64]) -> Model {
+        let mut agents = vec![agent(1, Role::Chef, None), agent(5, Role::Sous, None)];
+        agents[0].tenant = None;
+        agents.extend([7, 8, 10, 11, 13].map(|id| agent(id, Role::Cook, None)));
+        for a in &mut agents {
+            if a.id == 11 && !idle.contains(&11) {
+                a.state = "working".into();
+            }
+        }
+        let human = if idle.contains(&13) {
+            vec![]
+        } else {
+            vec![q(1, 13, QKind::Dialog, None)]
+        };
+        let i = Inputs {
+            agents,
+            commis: vec![agent(9, Role::Commis, Some(7))],
+            human,
+            tenants: tenants(&["a", "b"]),
+            now: "2026-11-21T11:00:00+00:00".parse().unwrap(),
+            ..Default::default()
+        };
+        build_model(&i, true, None)
+    }
+
+    fn rest(t: &str) -> NodeKey {
+        NodeKey::Rest(t.into())
+    }
+
+    #[test]
+    fn a_tenant_block_orders_its_cooks_by_state_and_folds_the_calm() {
+        use NodeKey::Agent as A;
+        let m = block_model(&[]);
+        let mut app = App::default();
+        app.sync(&m);
+        let b = NodeKey::Tenant("b".into());
+        assert_eq!(
+            keys_of(&app, &m),
+            vec![
+                NodeKey::Root,
+                A(5),
+                A(13),
+                A(7),
+                A(9),
+                A(11),
+                rest("a"),
+                b.clone()
+            ],
+            "asks, works (7 by its commis), at rest; no calm inspector row"
+        );
+        let rows = visible(&app, &m);
+        assert!(!rows[6].open && rows[6].has_children);
+        assert_eq!(
+            rows[6]
+                .rest
+                .iter()
+                .map(|(_, s)| s.as_str())
+                .collect::<Vec<_>>(),
+            ["cook8", "cook10"]
+        );
+        assert!(rows[1].gap && rows[7].gap, "a gap around the open block");
+        assert!(rows.iter().filter(|r| r.gap).count() == 2);
+        assert_eq!(rows[0].rail, None);
+        assert!(rows[1..7].iter().all(|r| r.rail.as_deref() == Some("a")));
+        // Folded, both tenants are one row each and stand together.
+        app.collapsed.insert(A(5));
+        let rows = visible(&app, &m);
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|r| !r.gap));
+        // The cards and one level keep every cook, in hire order.
+        app.collapsed.clear();
+        app.toggles.view = View::Cards;
+        assert!(keys_of(&app, &m).contains(&A(8)));
+        assert!(!keys_of(&app, &m).contains(&rest("a")));
+    }
+
+    #[test]
+    fn the_rest_row_opens_and_folds_by_keys_and_a_click() {
+        use NodeKey::Agent as A;
+        let m = block_model(&[]);
+        let mut app = App::default();
+        select(&mut app, &m, rest("a"));
+        assert_eq!(enter_hint(&app, &m), "unfold");
+        assert_eq!(on_key(&mut app, &m, key(KeyCode::Enter)), None);
+        let at = |app: &App, k: &NodeKey| keys_of(app, &m).iter().position(|x| x == k);
+        let r = at(&app, &rest("a")).unwrap();
+        assert_eq!(at(&app, &A(8)), Some(r + 1));
+        assert_eq!(at(&app, &A(10)), Some(r + 2));
+        assert_eq!(enter_hint(&app, &m), "fold");
+        // A cook picked inside stays there; ← goes to the rest row, ← again folds it.
+        on_key(&mut app, &m, key(KeyCode::Down));
+        assert_eq!(app.sel_brigade, Some(A(8)));
+        assert_eq!(at(&app, &A(8)), Some(r + 1));
+        on_key(&mut app, &m, key(KeyCode::Left));
+        assert_eq!(app.sel_brigade, Some(rest("a")));
+        on_key(&mut app, &m, key(KeyCode::Left));
+        assert_eq!(at(&app, &A(8)), None);
+        on_key(&mut app, &m, key(KeyCode::Right));
+        assert!(at(&app, &A(8)).is_some());
+        on_key(&mut app, &m, ch('e'));
+        assert_eq!(at(&app, &A(8)), None);
+        let h = hits(vec![Target::Row(rest("a"))]);
+        let t0 = Instant::now();
+        on_mouse(&mut app, &m, &h, click(1, 0), t0);
+        assert!(at(&app, &A(8)).is_some(), "one click opens it");
+        on_mouse(
+            &mut app,
+            &m,
+            &h,
+            click(1, 0),
+            t0 + Duration::from_millis(100),
+        );
+        assert!(
+            at(&app, &A(8)).is_some(),
+            "the second of a double click is no toggle"
+        );
+    }
+
+    #[test]
+    fn the_selected_cook_is_not_folded_away_when_it_comes_to_rest() {
+        use NodeKey::Agent as A;
+        let mut app = App::default();
+        let m = block_model(&[]);
+        select(&mut app, &m, A(11));
+        let m = block_model(&[11]);
+        app.sync(&m);
+        assert_eq!(app.sel_brigade, Some(A(11)), "its thread stays open");
+        let keys = keys_of(&app, &m);
+        let i = keys.iter().position(|k| *k == A(11)).unwrap();
+        assert_eq!(keys[i + 1], rest("a"));
+        on_key(&mut app, &m, key(KeyCode::Down));
+        assert_eq!(app.sel_brigade, Some(rest("a")));
+        assert!(!keys_of(&app, &m).contains(&A(11)), "folded once left");
+    }
+
+    #[test]
+    fn one_calm_cook_is_a_row_and_a_filter_unfolds_them() {
+        let m = model(vec![q(1, 7, QKind::Dialog, None)]);
+        let mut app = App::default();
+        app.sync(&m);
+        assert!(keys_of(&app, &m).contains(&NodeKey::Agent(8)));
+        assert!(!keys_of(&app, &m).contains(&rest("a")));
+        let m = block_model(&[]);
+        app.filter = "cook".into();
+        let keys = keys_of(&app, &m);
+        assert!(keys.contains(&NodeKey::Agent(8)) && keys.contains(&NodeKey::Agent(10)));
+        assert!(!keys.contains(&rest("a")));
+    }
+
+    #[test]
+    fn a_click_on_a_headers_checks_opens_the_inspector_there() {
+        let m = block_model(&[]);
+        let mut app = App::default();
+        app.sync(&m);
+        let h = hits(vec![Target::Checks("a".into())]);
+        on_mouse(&mut app, &m, &h, click(1, 0), Instant::now());
+        assert_eq!(app.toggles.tab, Tab::Inspector);
+        assert_eq!(app.sel_insp_tenant.as_deref(), Some("a"));
     }
 
     /// `focus_model` with cook 12 (tenant b) asking too.

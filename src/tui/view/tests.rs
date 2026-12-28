@@ -124,7 +124,7 @@ fn chip_at(b: &Buffer, line_has: &str) -> (Color, Color) {
 fn tenant_chips_on_rows_cards_pass_and_history() {
     let acme = (theme::PALETTE[0], theme::BG);
     let t = render(&app(Tab::Brigade, View::Table), &model(), 160, 30);
-    assert_eq!(chip_at(&t, "on the pass ·"), acme, "sous row in the table");
+    assert_eq!(chip_at(&t, "needs you ·"), acme, "sous row in the table");
     assert_eq!(chip_at(&t, "acme › cook7"), acme, "pass beside the table");
     let c = render(&cards(crate::tui::app::Style::C), &model(), 120, 40);
     assert_eq!(chip_at(&c, "●  ACM  ─"), acme, "card title");
@@ -259,15 +259,161 @@ fn table_guides_match_canvas() {
             .cloned()
             .unwrap_or_default()
     };
-    assert!(row("T-7").contains("├─"), "{}", row("T-7"));
-    assert!(row("commis9").contains("│ └─"), "{}", row("commis9"));
-    assert!(row("○ inspector ").contains("└─"), "{}", text(&b));
-    assert!(row("NOV").contains("└─"), "{}", row("NOV"));
+    // In a tenant's block only a commis has a guide, an elbow under its cook.
+    assert!(row("commis9").contains("▎  └─"), "{}", row("commis9"));
+    for needle in ["task number 7", "task number 8", "NOV", "needs you ·"] {
+        let r = row(needle);
+        assert!(!r.contains("├─") && !r.contains("└─"), "{r}");
+    }
+    // One level keeps them: its rows are a folder's.
+    let mut a = app(Tab::Brigade, View::Table);
+    a.toggles.levels = Levels::One;
+    let ls = lines(&render(&a, &model(), 160, 30));
+    let nova = ls.iter().find(|l| l.contains("NOV")).unwrap();
+    assert!(nova.contains("└─"), "{nova}");
+}
+
+// ----- tenant blocks (canvas `Main`, 2026-12-28; spec 2026-12-28 tenant blocks) -----
+
+/// acme with two more cooks, 20 and 21, that rest; the cook 8 works.
+fn block_inputs() -> Inputs {
+    let mut i = inputs();
+    for id in [20, 21] {
+        let mut c = agent(id, Role::Cook, Some("acme"), Some(5));
+        c.state = "idle".into();
+        c.name = format!("ACME-{id} short{id}");
+        i.agents.push(c);
+    }
+    i
+}
+
+fn table_app(m: &Model) -> App {
+    let mut a = App::new(Toggles {
+        tab: Tab::Brigade,
+        view: View::Table,
+        ..Default::default()
+    });
+    a.sync(m);
+    a
+}
+
+#[test]
+fn a_tenant_block_has_a_rail_a_tinted_header_and_gaps() {
+    let m = build_model(&block_inputs(), true, None);
+    let a = table_app(&m);
+    let b = render(&a, &m, 130, 30);
+    let t = text(&b);
+    let acme = theme::PALETTE[0];
+    let (_, head) = spot(&b, " ACM ", "● 1 needs you");
+    let (_, last) = spot(&b, "at rest", "at rest");
+    for y in head..=last {
+        let c = &b[(0, y)];
+        let want = if lines(&b)[y as usize].contains("task number 7") {
+            ("▌", theme::RED)
+        } else {
+            ("▎", acme)
+        };
+        assert_eq!((c.symbol(), c.fg), want, "line {y}\n{t}");
+    }
+    assert_eq!(b[(60, head)].bg, theme::tint(acme), "the header is tinted");
+    let (x, y) = spot(&b, "task number 8", "task number 8");
+    assert_ne!(b[(x, y)].bg, theme::tint(acme), "its cooks are not");
+    let ls = lines(&b);
+    for y in [head - 1, last + 1] {
+        assert_eq!(ls[y as usize].trim(), "", "an empty line at {y}\n{t}");
+    }
+    let (x, y) = spot(&b, "NOV", "NOV");
+    assert_eq!(y, last + 2, "{t}");
+    assert_eq!(b[(0, y)].symbol(), "▎");
+    assert_ne!(b[(x + 8, y)].bg, theme::tint(theme::PALETTE[1]), "no cooks");
+}
+
+#[test]
+fn a_tenant_row_reads_its_cooks_by_state_and_its_checks() {
+    let mut i = insp::insp_inputs();
+    i.agents
+        .extend(block_inputs().agents.into_iter().filter(|a| a.id >= 20));
+    let m = build_model(&i, true, None);
+    let a = table_app(&m);
+    let b = render(&a, &m, 200, 30);
+    let row = |b: &Buffer| {
+        lines(b)
+            .into_iter()
+            .find(|l| l.contains(" ACM ") && l.contains("checks"))
+            .unwrap_or_else(|| panic!("{}", text(b)))
+    };
+    let r = row(&b);
     assert!(
-        row("on the pass ·").contains("├─"),
-        "{}",
-        row("on the pass ·")
+        r.contains("● 1 needs you · ● 1 working · ○ 2 idle   checks ✕ 2"),
+        "{r}"
     );
+    // Too narrow for the words: they go, then the last counts; the checks stay.
+    let r = row(&render(&a, &m, 160, 30));
+    assert!(r.contains("● 1 · ● 1 · ○ 2   checks ✕ 2"), "{r}");
+    let r = row(&render(&a, &m, 100, 30));
+    assert!(r.contains("● 1 ") && r.contains("…   checks ✕ 2"), "{r}");
+    // A click on the checks is the inspector's, beside them the row's.
+    let (b, h) = render_hits(&a, &m, 200, 30);
+    let at = |needle: &str| hit_at(&b, &h, "checks ✕", needle);
+    let checks = Some(Target::Checks("acme".into()));
+    assert_eq!(at("checks"), checks);
+    assert_eq!(at("✕ 2"), checks);
+    assert_eq!(at("idle"), Some(Target::Row(NodeKey::Agent(5))));
+}
+
+#[test]
+fn the_rest_row_names_the_calm_cooks() {
+    let m = build_model(&block_inputs(), true, None);
+    let mut a = table_app(&m);
+    let find = |a: &App, needle: &str| {
+        lines(&render(a, &m, 130, 30))
+            .into_iter()
+            .find(|l| l.contains(needle))
+    };
+    let r = find(&a, "at rest").unwrap();
+    assert!(r.contains("▸   2 at rest  ○ ACME-20  ○ ACME-21"), "{r}");
+    assert!(!r.contains(" — "), "no money, no model: {r}");
+    assert_eq!(find(&a, "short20"), None);
+    a.sel_brigade = Some(NodeKey::Rest("acme".into()));
+    a.sync(&m);
+    let b = render(&a, &m, 130, 30);
+    assert!(text(&b).contains("⏎ unfold"), "{}", text(&b));
+    crate::tui::app::on_key(
+        &mut a,
+        &m,
+        ratatui::crossterm::event::KeyEvent::from(ratatui::crossterm::event::KeyCode::Enter),
+    );
+    let r = find(&a, "at rest").unwrap();
+    assert!(r.contains("▾   2 at rest"), "{r}");
+    assert!(find(&a, "short20").is_some());
+}
+
+#[test]
+fn rows_under_a_gap_are_hit_where_they_are_drawn() {
+    let m = build_model(&block_inputs(), true, None);
+    let a = table_app(&m);
+    let (b, h) = render_hits(&a, &m, 130, 30);
+    for (needle, key) in [
+        (" ACM ", NodeKey::Agent(5)),
+        ("task number 8", NodeKey::Agent(8)),
+        ("NOV", NodeKey::Tenant("nova".into())),
+    ] {
+        assert_eq!(hit_at(&b, &h, needle, needle), Some(Target::Row(key)));
+    }
+    let (x, y) = spot(&b, " ACM ", " ACM ");
+    assert_eq!(h.at(x, y - 1), None, "nothing to click in a gap");
+}
+
+#[test]
+fn a_low_table_shows_the_last_row_past_the_gaps() {
+    let m = build_model(&block_inputs(), true, None);
+    let mut a = table_app(&m);
+    a.toggles.thread = crate::tui::app::ThreadSize::Hide;
+    a.sel_brigade = Some(NodeKey::Tenant("nova".into()));
+    a.sync(&m);
+    let t = text(&render(&a, &m, 130, 12));
+    assert!(t.contains("NOV"), "{t}");
+    assert!(!t.contains("chef1"), "scrolled: {t}");
 }
 
 #[test]
@@ -276,8 +422,8 @@ fn waiting_row_red_glyph_and_count() {
     // Table rows carry the title; the side pass mentions cook7 too, without it.
     assert_eq!(fg_at(&b, "task number 7", "●"), Some(theme::RED));
     assert_eq!(fg_at(&b, "task number 8", "●"), Some(theme::WORKING));
-    // No role word (canvas `Main`, 2026-12-07): the name is in its role's color.
-    assert_eq!(fg_at(&b, "task number 7", "cook7"), Some(theme::COOK));
+    // No role word, and no role color since 2026-12-28 (canvas `Main`): color means state.
+    assert_eq!(fg_at(&b, "task number 7", "cook7"), Some(theme::TEXT));
     assert!(
         !lines(&b)
             .iter()
@@ -315,7 +461,7 @@ fn col(b: &Buffer, line_has: &str, needle: &str) -> usize {
 }
 
 #[test]
-fn table_glyph_and_role_step_in_with_depth_like_the_canvas() {
+fn table_names_stand_in_one_column_and_a_commis_steps_in() {
     let b = render(&app(Tab::Brigade, View::Table), &model(), 160, 30);
     let ls = lines(&b);
     let row = |needle: &str| {
@@ -324,29 +470,28 @@ fn table_glyph_and_role_step_in_with_depth_like_the_canvas() {
             .cloned()
             .unwrap_or_default()
     };
-    // The caret and the glyph follow the guide, so each level sits two columns further in.
     assert!(
-        row("task number 7").contains("├─▾ ● cook7 task"),
+        row("task number 7").contains("▌▾ ● cook7 task"),
         "{}",
         row("task number 7")
     );
     assert!(
-        row("task number 8").contains("├─  ● cook8 task"),
+        row("task number 8").contains("▎  ● cook8 task"),
         "a leaf keeps the caret's place: {}",
         row("task number 8")
     );
     assert!(
-        row("commis9").contains("│ └─  ● commis9 "),
+        row("commis9").contains("▎  └─  ● commis9 "),
         "{}",
         row("commis9")
     );
     let chef = col(&b, "chef1", "chef1");
-    let sous = col(&b, "on the pass ·", " ACM ");
+    let sous = col(&b, "needs you ·", " ACM ");
     let cook = col(&b, "task number 7", "cook7");
     let commis = col(&b, "commis9", "commis9");
     assert_eq!(
         (sous - chef, cook - sous, commis - cook),
-        (2, 2, 2),
+        (0, 0, 4),
         "{}",
         text(&b)
     );
@@ -373,9 +518,9 @@ fn table_name_and_title_flow_no_task_or_status_column() {
     assert!(!head.contains("TASK") && !head.contains("STATUS"), "{head}");
     assert!(!row("task number 7").contains("T-7"), "{}", text(&b));
     // The sous row: only the tenant's chip in place of a name (one sous per tenant), then
-    // its summary; no "sous", no repeated tenant name.
-    let r = row("on the pass ·");
-    assert!(r.contains("●  ACM   ● 1 1 on the pass · 2 cooks"), "{r}");
+    // its cooks by state; no "sous", no repeated tenant name.
+    let r = row("needs you ·");
+    assert!(r.contains("●  ACM   ● 1 needs you · ● 1 working"), "{r}");
     assert!(!r.contains("sous") && !r.contains("acme 1"), "{r}");
     assert!(!t.contains("[cmd"), "{t}");
 }
@@ -385,7 +530,7 @@ fn table_numbers_are_right_aligned() {
     let b = render(&app(Tab::Brigade, View::Table), &model(), 160, 30);
     let end = |line_has: &str, needle: &str| col(&b, line_has, needle) + needle.chars().count();
     let cost = end("task number 7", "$27.65");
-    assert_eq!(end("acme", "$3.10 / $30.75"), cost, "{}", text(&b));
+    assert_eq!(end("needs you ·", "$3.10 / $30.75"), cost, "{}", text(&b));
     assert_eq!(
         end("AGENT · TITLE", "$ OWN / SUBTREE"),
         cost,
@@ -511,7 +656,13 @@ fn table_view_has_no_column_segments_cards_keep_the_style() {
 
 #[test]
 fn table_caret_closes_on_a_collapsed_node_and_idle_tenants_start_collapsed() {
-    let mut a = app(Tab::Brigade, View::Table);
+    let mut i = inputs();
+    let mut c = agent(30, Role::Cook, Some("nova"), None);
+    c.title = Some("left behind".into());
+    i.agents.push(c);
+    let m = build_model(&i, true, None);
+    let model = || m.clone();
+    let mut a = table_app(&m);
     let b = render(&a, &model(), 160, 30);
     let ls = lines(&b);
     let row = |ls: &[String], needle: &str| {
@@ -521,14 +672,13 @@ fn table_caret_closes_on_a_collapsed_node_and_idle_tenants_start_collapsed() {
             .unwrap_or_default()
     };
     assert!(
-        row(&ls, "NOV").contains("└─▸ ○  NOV "),
+        row(&ls, "NOV").contains("▎▸ ○  NOV "),
         "a tenant without a sous starts folded: {}",
         text(&b)
     );
-    assert_eq!(
-        ls.iter().filter(|l| l.contains("○ inspector ")).count(),
-        1,
-        "{}",
+    assert!(
+        !text(&b).contains("○ inspector "),
+        "no inspector row while nothing asks there: {}",
         text(&b)
     );
     a.collapsed
@@ -537,20 +687,28 @@ fn table_caret_closes_on_a_collapsed_node_and_idle_tenants_start_collapsed() {
     a.sync(&model());
     let ls = lines(&render(&a, &model(), 160, 30));
     assert!(
-        row(&ls, "NOV").contains("└─▾ ○  NOV "),
+        row(&ls, "NOV").contains("▎▾ ○  NOV "),
         "unfolded by hand stays unfolded: {}",
         ls.join("\n")
     );
     assert!(
-        row(&ls, "task number 7").contains("├─▸ ● cook7 "),
+        row(&ls, "task number 7").contains("▌▸ ● cook7 "),
         "{}",
         ls.join("\n")
     );
 }
 
 #[test]
-fn table_inspector_row_shows_its_worst_verdict() {
-    let m = build_model(&insp::insp_inputs(), true, None);
+fn table_inspector_row_shows_its_worst_verdict_while_it_asks() {
+    let mut i = insp::insp_inputs();
+    let calm = build_model(&i, true, None);
+    let t = text(&render(&table_app(&calm), &calm, 180, 30));
+    assert!(
+        !t.contains("✕ inspector "),
+        "the header's checks say it: {t}"
+    );
+    i.human.push(question(2, 5, QKind::Check));
+    let m = build_model(&i, true, None);
     let mut a = App::new(Toggles {
         tab: Tab::Brigade,
         view: View::Table,
@@ -568,7 +726,7 @@ fn table_inspector_row_shows_its_worst_verdict() {
     assert_eq!(fg_at(&b, "✕ inspector ", "✕"), Some(theme::RED), "{t}");
     assert_eq!(
         fg_at(&b, "✕ inspector ", "inspector"),
-        Some(theme::INSPECTOR),
+        Some(theme::DIM),
         "{t}"
     );
     assert!(
@@ -936,7 +1094,7 @@ fn needs_row_has_red_bar_and_wash() {
         "a faint red wash over the row"
     );
     let (x, y) = bar_cell(&b, "task number 8");
-    assert_eq!(b[(x, y)].symbol(), " ", "a working cook has no bar");
+    assert_eq!(b[(x, y)].symbol(), "▎", "a working cook has only the rail");
 }
 
 #[test]
@@ -1034,44 +1192,42 @@ fn an_idle_parent_with_something_waiting_below_is_not_dim() {
 fn summary_spans_text() {
     use super::table::summary_spans;
     use crate::tui::model::Summary;
-    let join = |s: &Summary| {
-        summary_spans(s)
+    let join = |s: &Summary, short| {
+        summary_spans(s, short)
             .iter()
             .map(|s| s.content.to_string())
             .collect::<String>()
     };
     let s = Summary {
+        needs: 1,
         waiting: 1,
+        failed: 1,
         working: 2,
         unread: 1,
         done: 1,
         idle: 3,
-        cooks: 8,
-        fail: 1,
-        warn: 1,
+        accepted: 4,
+        cooks: 14,
         ..Default::default()
     };
     assert_eq!(
-        join(&s),
-        "1 waiting · 2 working · 1 unread · 1 done · 3 idle · ✕ 1 fail · ▲ 1 warn"
+        join(&s, false),
+        "● 1 needs you · ● 1 waiting · ✕ 1 failed · ● 2 working · ● 1 unread · ○ 1 to accept · \
+         ○ 3 idle · ✓ 4 accepted"
     );
     assert_eq!(
-        summary_spans(&s)[4].style.fg,
-        Some(theme::DONE),
-        "unread in Herdr's done blue"
+        join(&s, true),
+        "● 1 · ● 1 · ✕ 1 · ● 2 · ● 1 · ○ 1 · ○ 3 · ✓ 4"
     );
-    assert_eq!(join(&Summary::default()), "no cooks");
-    assert_eq!(
-        join(&Summary {
-            fail: 2,
-            ..Default::default()
-        }),
-        "no cooks · ✕ 2 fail"
-    );
-    let colors: Vec<_> = summary_spans(&s).iter().map(|s| s.style.fg).collect();
+    assert_eq!(join(&Summary::default(), true), "no cooks");
+    let colors: Vec<_> = summary_spans(&s, false)
+        .iter()
+        .map(|s| s.style.fg)
+        .collect();
     assert_eq!(colors[0], Some(theme::RED));
     assert_eq!(colors[1], Some(DIM_SEP));
-    assert_eq!(colors[2], Some(theme::WORKING));
+    assert_eq!(colors[6], Some(theme::WORKING));
+    assert_eq!(colors[8], Some(theme::DONE), "unread in Herdr's done blue");
 }
 
 const DIM_SEP: Color = theme::DIM;
@@ -1082,8 +1238,8 @@ fn folded_tenant_shows_summary() {
     a.collapsed.insert(NodeKey::Agent(5));
     let b = render(&a, &model(), 130, 30);
     let row = lines(&b).into_iter().find(|l| l.contains("ACM")).unwrap();
-    assert!(row.contains("● 1 1 waiting · 1 working"), "{row}");
-    assert_eq!(fg_at(&b, "1 waiting ·", "1 waiting"), Some(theme::RED));
+    assert!(row.contains("● 1 needs you · ● 1 working"), "{row}");
+    assert_eq!(fg_at(&b, "1 needs you ·", "1 needs you"), Some(theme::RED));
     assert!(row.contains("112k"), "the largest context: {row}");
     let nova = lines(&b).into_iter().find(|l| l.contains("NOV")).unwrap();
     assert!(nova.contains("no cooks · not started"), "{nova}");
@@ -1131,7 +1287,7 @@ fn one_level_header_reads_the_path() {
         "the head row: {first}"
     );
     assert!(
-        first.contains("1 waiting"),
+        first.contains("1 needs you"),
         "the head row carries the summary: {first}"
     );
     assert!(text(&b).contains("⏎ up a level"), "{}", text(&b));
@@ -2401,16 +2557,11 @@ fn other_tabs_show_totals_without_segments() {
 }
 
 #[test]
-fn selected_row_has_a_cream_mark_and_inspector_role_fits() {
+fn selected_row_has_a_cream_mark() {
     let b = render(&app(Tab::Brigade, View::Table), &model(), 160, 30);
     let (_, y) = spot(&b, "chef1", "chef1");
     assert_eq!(b[(0, y)].symbol(), "▌");
     assert_eq!(b[(0, y)].fg, theme::SOUS);
-    let t = text(&b);
-    assert!(
-        t.lines().any(|l| l.contains("○ inspector no checks")),
-        "{t}"
-    );
 }
 
 // ----- agent thread -----
@@ -6242,7 +6393,7 @@ accept = { "awin.activity" = "UNKNOWN" }
         i.agents[3].job = Some("daily-checkup".into());
         let m = build_model(&i, true, None);
         let t = text(&render(&super::app(Tab::Brigade, View::Table), &m, 160, 30));
-        assert!(t.contains("2 ok · 0 warn · 2 fail"), "{t}");
+        assert!(t.contains("checks ✕ 2"), "{t}");
         assert!(t.contains("scheduled checkup"), "{t}");
         assert!(!t.contains("checks arrive"), "{t}");
     }
@@ -6908,7 +7059,7 @@ mod names_and_steps {
         );
         assert_eq!(
             fg_at(&b, "brute-force-logs", "brute-force-logs"),
-            Some(theme::role_color(crate::tui::model::NodeRole::Cook))
+            Some(theme::TEXT)
         );
         let mut i = named();
         i.statuses

@@ -21,11 +21,12 @@ fn fg(c: ratatui::style::Color) -> St {
 }
 
 /// Guide prefix per row, as in the canvas: a bar for every ancestor level whose branch
-/// continues below, then a tee (more siblings follow) or an elbow (last sibling).
+/// continues below, then a tee (more siblings follow) or an elbow (last sibling). In a
+/// tenant's block (`VisRow::rail`) the rail says whose a row is: only a commis has a guide.
 pub fn guides(rows: &[VisRow]) -> Vec<String> {
     let next_at = |i: usize, lvl: usize| -> bool {
         for r in &rows[i + 1..] {
-            if r.depth < lvl {
+            if r.depth < lvl || r.rail != rows[i].rail {
                 return false;
             }
             if r.depth == lvl {
@@ -38,6 +39,16 @@ pub fn guides(rows: &[VisRow]) -> Vec<String> {
         .enumerate()
         .map(|(i, r)| {
             let mut s = String::new();
+            if r.rail.is_some() {
+                if r.node.role == NodeRole::Commis {
+                    s.push_str(if next_at(i, r.depth) {
+                        "  ├─"
+                    } else {
+                        "  └─"
+                    });
+                }
+                return s;
+            }
             for k in 1..r.depth {
                 s.push_str(if next_at(i, k) { "│ " } else { "  " });
             }
@@ -61,30 +72,61 @@ pub fn autonomy_short(a: Autonomy) -> &'static str {
     }
 }
 
-/// A tenant's summary as its row reads it (canvas `Main`, 2026-12-13): `1 waiting · 2 working
-/// · 1 done · 3 idle · ✕ 1 fail · ▲ 1 warn`, each part in its state's color, zero parts left
-/// out, `no cooks` when it has none.
-pub fn summary_spans(s: &Summary) -> Vec<Span<'static>> {
+/// The word a tenant row's checks start with; a click from it on opens the inspector.
+const CHECKS: &str = "checks";
+
+/// A tenant's checks at the end of its row: `checks ✕ 2 ▲ 1` (a check with no verdict counts
+/// with the warnings), `checks ◆ 31` when all pass; nothing without results.
+fn check_spans(s: &Summary) -> Vec<Span<'static>> {
+    let bad = [
+        ("✕", s.fail, RED),
+        ("▲", s.warn + s.unknown, theme::AMBER),
+        (
+            "◆",
+            if s.fail + s.warn + s.unknown == 0 {
+                s.pass
+            } else {
+                0
+            },
+            theme::GREEN,
+        ),
+    ];
+    let parts: Vec<_> = bad.into_iter().filter(|(_, n, _)| *n > 0).collect();
+    if parts.is_empty() {
+        return vec![];
+    }
+    let mut out = vec![Span::raw("   "), Span::styled(CHECKS, fg(DIM))];
+    out.extend(
+        parts
+            .into_iter()
+            .map(|(g, n, c)| Span::styled(format!(" {g} {n}"), fg(c))),
+    );
+    out
+}
+
+/// A tenant's cooks by state as its row reads them (canvas `Main`, 2026-12-28): `● 1 needs
+/// you · ● 2 working · ✓ 1 accepted`, each part with its state's glyph and color, zero parts
+/// left out, `no cooks` when it has none. `short`: the glyphs and numbers alone.
+pub fn summary_spans(s: &Summary, short: bool) -> Vec<Span<'static>> {
     let mut parts: Vec<(String, ratatui::style::Color)> = vec![];
-    for (n, word, c) in [
-        (s.waiting, "waiting", RED),
-        (s.working, "working", theme::WORKING),
-        (s.unread, "unread", theme::DONE),
-        (s.done, "done", theme::DONE),
-        (s.idle, "idle", theme::IDLE),
+    for (glyph, n, word, c) in [
+        ("●", s.needs, "needs you", RED),
+        ("●", s.waiting, "waiting", RED),
+        ("✕", s.failed, "failed", RED),
+        ("●", s.working, "working", theme::WORKING),
+        ("●", s.unread, "unread", theme::DONE),
+        ("○", s.done, "to accept", theme::IDLE),
+        ("○", s.idle, "idle", theme::IDLE),
+        ("✓", s.accepted, "accepted", DIM),
     ] {
-        if n > 0 {
-            parts.push((format!("{n} {word}"), c));
+        if n > 0 && short {
+            parts.push((format!("{glyph} {n}"), c));
+        } else if n > 0 {
+            parts.push((format!("{glyph} {n} {word}"), c));
         }
     }
     if s.cooks == 0 {
         parts.push(("no cooks".into(), DIM));
-    }
-    if s.fail > 0 {
-        parts.push((format!("✕ {} fail", s.fail), RED));
-    }
-    if s.warn > 0 {
-        parts.push((format!("▲ {} warn", s.warn), theme::AMBER));
     }
     let mut out = vec![];
     for (i, (t, c)) in parts.into_iter().enumerate() {
@@ -104,7 +146,8 @@ fn calm(r: &VisRow) -> bool {
         return false;
     }
     match n.role {
-        NodeRole::Kitchen => false,
+        // The at-rest row is drawn in dim colors already.
+        NodeRole::Kitchen | NodeRole::Rest => false,
         NodeRole::Inspector => theme::checks_state(n.checks.as_ref()).2 == "ok",
         NodeRole::Tenant => true,
         _ => matches!(n.disp, Disp::Idle | Disp::Done | Disp::Asleep),
@@ -218,7 +261,7 @@ fn money_tok(n: &Node) -> (String, String) {
         && n.tok_tree.is_none();
     if matches!(
         n.role,
-        NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen
+        NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen | NodeRole::Rest
     ) && none
     {
         return (String::new(), String::new());
@@ -340,7 +383,7 @@ pub fn model_label(id: &str) -> String {
 fn model_spans(n: &Node, w: usize) -> Vec<Span<'static>> {
     if matches!(
         n.role,
-        NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen
+        NodeRole::Inspector | NodeRole::Tenant | NodeRole::Kitchen | NodeRole::Rest
     ) {
         return vec![Span::raw(" ".repeat(w))];
     }
@@ -416,17 +459,26 @@ impl Widths {
 }
 
 /// The color of a name's lead (its task number, canvas `Main` 2026-12-10): the row's state
-/// color while the agent works or waits, dim otherwise.
+/// color, dim while the agent rests.
 fn lead_color(n: &Node) -> ratatui::style::Color {
     match n.disp {
-        Disp::Working | Disp::Waiting => theme::glyph(n.disp).1,
+        Disp::Working | Disp::Waiting | Disp::Unread | Disp::Failed => theme::glyph(n.disp).1,
         _ => DIM,
     }
 }
 
-/// One brigade row (canvas `Main`): the guides, caret and glyph step in with the depth; the
-/// name (in its role's color, no role word; a tenant's chip instead) and title flow after
-/// them in one column; the task id, context, $ and tokens sit in fixed columns on the right.
+/// A state's glyph and color in the table: an accepted cook's `✓` is dim (blue is `unread`).
+fn state_glyph(d: Disp) -> (&'static str, ratatui::style::Color) {
+    match theme::glyph(d) {
+        (g, _) if d == Disp::Done => (g, DIM),
+        g => g,
+    }
+}
+
+/// One brigade row (canvas `Main`): a tenant's block has its color down the left edge, its
+/// own row tinted with it; the caret and glyph, then the name (color means state: a cook's
+/// is bold text color, a tenant's its chip) and title flow in one column; progress, context,
+/// $ and tokens sit in fixed columns on the right.
 /// `draft`: a draft is kept for writing to it, `✎` after the name (canvas `Thread`).
 fn line(
     r: &VisRow,
@@ -443,14 +495,17 @@ fn line(
             let (g, c, _) = theme::checks_state(n.checks.as_ref());
             (g, c)
         }
-        _ => theme::glyph(n.disp),
+        NodeRole::Rest => (" ", DIM),
+        _ => state_glyph(n.disp),
     };
-    // No role word (canvas `Main`, 2026-12-07): the name is in its role's color.
+    // Color means state (canvas `Main`, 2026-12-28): a cook's blue was `unread`'s, the
+    // inspector's amber `working`'s. Only the chef keeps its role's color.
     let name_style = match n.role {
         NodeRole::Chef | NodeRole::Kitchen => {
             fg(theme::role_color(n.role)).add_modifier(Modifier::BOLD)
         }
-        _ => fg(theme::role_color(n.role)),
+        NodeRole::Cook => fg(TEXT).add_modifier(Modifier::BOLD),
+        _ => fg(DIM),
     };
     let mut flow = vec![
         Span::styled(guide.to_string(), fg(GUIDE)),
@@ -494,50 +549,77 @@ fn line(
     if n.queued > 0 {
         flow.push(Span::styled(format!("✉ {} ", n.queued), fg(SOUS)));
     }
-    // What waits on the author below a parent, right after its name or chip (spec
-    // 2026-12-13): in red, before the title so a narrow column keeps it.
-    if matches!(
-        n.role,
-        NodeRole::Chef | NodeRole::Kitchen | NodeRole::Sous | NodeRole::Tenant
-    ) && n.needs_below > 0
-    {
+    // What waits on the author below the chef, right after its name (spec 2026-12-13): in
+    // red, before the title so a narrow column keeps it. A tenant's counts start with it.
+    if matches!(n.role, NodeRole::Chef | NodeRole::Kitchen) && n.needs_below > 0 {
         flow.push(Span::styled(
             format!("● {} ", n.needs_below),
             fg(RED).add_modifier(Modifier::BOLD),
         ));
     }
     let summary = r.tally.filter(|_| r.summary);
-    match summary {
+    let width = |spans: &[Span]| spans.iter().map(|s| s.content.width()).sum::<usize>();
+    match r.tally {
         Some(s) => {
-            flow.extend(summary_spans(&s));
-            // A tenant without a sous says so (its title, `sous not started`, gave way).
-            if n.role == NodeRole::Tenant {
-                flow.push(Span::styled(" · not started", fg(DIM)));
+            let counts = |short| {
+                let mut c = summary_spans(&s, short);
+                // A tenant without a sous says so (its title, `sous not started`, gave way).
+                if n.role == NodeRole::Tenant {
+                    c.push(Span::styled(" · not started", fg(DIM)));
+                }
+                c
+            };
+            // Too long for the column: the words go, then the last counts; the checks stay.
+            let checks = check_spans(&s);
+            let room = (w.flow - 1)
+                .saturating_sub(width(&flow))
+                .saturating_sub(width(&checks));
+            let mut c = counts(false);
+            if width(&c) > room {
+                c = counts(true);
+            }
+            if width(&c) > room {
+                // Whole counts go, with a sign that some did.
+                let dot = |c: &[Span]| c.last().is_some_and(|s| s.content.trim() == "·");
+                while c.len() > 1 && (width(&c) + 2 > room || dot(&c)) {
+                    c.pop();
+                }
+                c.push(Span::styled(" …", fg(DIM)));
+            }
+            flow.extend(c);
+            flow.extend(checks);
+        }
+        None if n.role == NodeRole::Rest => {
+            // `3 at rest  ○ ACME-1  ✓ ACME-2`.
+            flow.insert(
+                flow.len() - 1,
+                Span::styled(r.rest.len().to_string(), fg(DIM)),
+            );
+            flow.insert(flow.len() - 1, Span::raw(" "));
+            for (d, lead) in &r.rest {
+                let (g, c) = state_glyph(*d);
+                flow.push(Span::styled(format!(" {g} "), fg(c)));
+                flow.push(Span::styled(format!("{lead} "), fg(GUIDE)));
             }
         }
         None => {
             let title = match n.role {
-                NodeRole::Sous
-                | NodeRole::Tenant
-                | NodeRole::Inspector
-                | NodeRole::Kitchen
-                | NodeRole::Chef => n.title.clone(),
+                NodeRole::Inspector | NodeRole::Kitchen | NodeRole::Chef => n.title.clone(),
                 _ => title_of(n),
             };
-            flow.push(Span::styled(
-                title,
-                fg(if n.role == NodeRole::Inspector {
-                    DIM
-                } else {
-                    TEXT
-                }),
-            ));
+            flow.push(Span::styled(title, fg(DIM)));
         }
     }
-    // The canvas marks the selected row with a cream bar on its left edge, a row that needs
-    // the author with a red one.
-    let bar = if selected || n.needs { "▌" } else { " " };
-    let mut spans = vec![Span::styled(bar, fg(if selected { SOUS } else { RED }))];
+    // The left edge: the selected row's cream bar, a red one on a row that needs the author,
+    // else the rail of the tenant's block in its color.
+    let badge = r.rail.as_ref().and_then(|t| m.badges.get(t));
+    let (bar, bar_color) = match badge {
+        _ if selected => ("▌", SOUS),
+        _ if n.needs => ("▌", RED),
+        Some(b) => ("▎", b.color),
+        None => (" ", DIM),
+    };
+    let mut spans = vec![Span::styled(bar, fg(bar_color))];
     spans.extend(clip(flow, w.flow - 1));
     spans.push(Span::raw(" "));
     spans.extend(prog_spans(r, m, w.prog));
@@ -564,17 +646,25 @@ fn line(
     }
     // The chip keeps its own colors; everything else takes the row's background, and a calm
     // row is dim (never the selected one).
+    // A tenant with cooks: its row is a header, tinted in its color.
+    let header = r.tally.is_some_and(|s| s.cooks > 0);
     let bg = if selected {
         Some(SELECTED_BG)
+    } else if n.needs {
+        Some(QUESTION_BG)
     } else {
-        n.needs.then_some(QUESTION_BG)
+        badge.filter(|_| header).map(|b| theme::tint(b.color))
     };
     let dim = !selected && calm(r);
-    for s in spans.iter_mut().filter(|s| s.style.bg.is_none()) {
+    for (i, s) in spans.iter_mut().enumerate() {
+        if s.style.bg.is_some() {
+            continue;
+        }
         if let Some(bg) = bg {
             s.style = s.style.bg(bg);
         }
-        if dim {
+        // The rail stays bright: it is the tenant's color, not the row's.
+        if dim && i > 0 {
             s.style = s.style.add_modifier(Modifier::DIM);
         }
     }
@@ -800,8 +890,15 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         .iter()
         .position(|r| Some(&r.node.key) == app.sel_brigade.as_ref())
         .unwrap_or(0);
+    // The lines of the list: a row each, and an empty one before a row with a gap.
+    let list: Vec<Option<usize>> = rows
+        .iter()
+        .enumerate()
+        .flat_map(|(i, r)| r.gap.then_some(None).into_iter().chain([Some(i)]))
+        .collect();
+    let sel = list.iter().position(|l| *l == Some(sel)).unwrap_or(0);
     let height = main.height.saturating_sub(1) as usize;
-    let max = rows.len().saturating_sub(height);
+    let max = list.len().saturating_sub(height);
     let mut skip = app.brigade_top.get().min(max);
     if app.brigade_follows() {
         skip = skip.clamp(sel.saturating_sub(height.saturating_sub(1)), sel);
@@ -809,8 +906,13 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     app.brigade_top.set(skip);
     app.brigade_max.set(max);
     let mut lines = vec![header];
-    for (i, r) in rows.iter().enumerate().skip(skip).take(height) {
-        let y = main.y + 1 + (i - skip) as u16;
+    for (y, at) in list.iter().skip(skip).take(height).enumerate() {
+        let y = main.y + 1 + y as u16;
+        let Some(i) = *at else {
+            lines.push(Line::default());
+            continue;
+        };
+        let r = &rows[i];
         hits.add(
             Rect {
                 x: main.x,
@@ -821,14 +923,33 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
             Target::Row(r.node.key.clone()),
         );
         let draft = super::thread::draft_of(&r.node, app).is_some();
-        lines.push(line(
+        let line = line(
             r,
             &gs[i],
             Some(&r.node.key) == app.sel_brigade.as_ref(),
             draft,
             w,
             m,
-        ));
+        );
+        if let (Some(_), Some(t)) = (r.tally, &r.node.tenant)
+            && let Some(at) = line.spans.iter().position(|s| s.content == CHECKS)
+        {
+            let end = line.spans[at + 1..]
+                .iter()
+                .take_while(|s| s.content.starts_with([' ']) && !s.content.trim().is_empty())
+                .count();
+            let w = |s: &[Span]| s.iter().map(|s| s.content.width() as u16).sum::<u16>();
+            hits.add(
+                Rect {
+                    x: main.x + w(&line.spans[..at]),
+                    y,
+                    width: w(&line.spans[at..=at + end]),
+                    height: 1,
+                },
+                Target::Checks(t.clone()),
+            );
+        }
+        lines.push(line);
     }
     if rows.is_empty() {
         lines.push(Line::styled(" nothing matches the filter", fg(DIM)));

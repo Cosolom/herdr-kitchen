@@ -13,7 +13,7 @@ even when the bus is not running.
 
 | Tab | What |
 |---|---|
-| brigade | chef → tenants (sous) → cooks → commis, as a table with tree lines; all levels, or one level at a time like folders. `$` and tokens as own / subtree. What needs you stands out (below). The top bar's segments switch levels (`tree │ one level`), focus (`all │ needs you`); the settings (`,`) show or hide columns (`progress ctx model $ tok`); kept in `.state/tui.toml`. |
+| brigade | chef → tenants (sous) → cooks → commis, as a table with a block per tenant (below); all levels, or one level at a time like folders. `$` and tokens as own / subtree. What needs you stands out (below). The top bar's segments switch levels (`tree │ one level`), focus (`all │ needs you`); the settings (`,`) show or hide columns (`progress ctx model $ tok`); kept in `.state/tui.toml`. |
 | the pass | every question waiting for you as a card, by tenant priority then age: the question with its own line breaks, what the asker's terminal showed before it, options and buttons to click, staffing plans with checkboxes. On a low screen the terminal gives way first, then the frames, then the question's end; every option stays. A queue longer than the screen scrolls after the selection, `↑ N more` / `↓ N more` count the rest. After the questions, the unread notices from `kitchen notice` (`◇`): information nobody waits on, so the tab counts them apart (`the pass 3 ◇2`). The text is markdown, a click opens a link; one button `Got it`, or the options it came with. Unread for `notice_remind` (4h), a notice turns amber and goes to the top. |
 | history | tasks newest first: status, $, tokens, context peak, retro, duration. |
 | inspector | scheduled jobs per tenant: tenants with check counts (`✓ ▲ ✕ ?`), each job's kind, schedule, last and next run, verdict and the ladder step it reached, checks expanded under a job with several; the selected row's message, last runs, ladder, log, or its cook's thread. |
@@ -91,12 +91,22 @@ that group's tenants in the brigade; `g0` shows them all. Only the brigade is
 filtered: the pass, history, the inspector and the totals keep every tenant, and a hidden
 tenant keeps working. The choice is kept in `.state/tui.toml`.
 
+**Tenant blocks.** In the table a tenant's rows have a bar in its color down the left edge, and
+an empty line stands around a tenant with open rows. Its own row counts its cooks by state
+(`● 1 needs you · ● 2 working · ○ 1 to accept · ✓ 2 accepted`; to accept means said done, the
+sous has not accepted it yet) and ends with its scheduled checks (`checks ✕ 2 ▲ 1`, `checks ◆ 31`
+when all pass): a click on them opens the inspector on that tenant. On a narrow screen the
+words go, the numbers stay. Cooks stand by state: needs you, failed, working, unread, then the
+resting. Two or more resting ones fold into one row, `▸ 3 at rest ○ ACME-1 ✓ ACME-2`: a click,
+`⏎`, `→` or `e` opens it. The cook you have selected stays out of it, and a filter shows every
+match. The `inspector` row is there only while its question waits on you. Color means state: a
+task number is in its state's color, an accepted `✓` dim.
+
 **What needs you.** A row whose agent waits on your answer (a question on the pass not handed
 to the sous, or a blocked pane), or an inspector row with a check question on the pass, gets a
-red bar on its left and a faint red background; its chef and tenant rows read a red `● N`.
-Rows where nothing works or waits are dim. A folded tenant reads its summary in place of its
-title (`● 1 · 1 waiting · 2 working · 1 done · 3 idle · ✕ 1 fail`; done means said done, not yet
-accepted), its progress summed and its largest context. `n` / `N` jump to the next / previous
+red bar on its left and a faint red background; the chef's row reads a red `● N`, a tenant's
+`● N needs you`. Rows where nothing works or waits are dim. A folded tenant's row also carries
+its progress summed and its largest context. `n` / `N` jump to the next / previous
 row that needs you, unfolding (or drilling) to it. **Focus** (`F`, `all │ needs you`) keeps only
 those rows, their parents and every tenant (a calm one folded to its summary); with none, it
 reads `nothing needs you`. **One level** works like folders: the first row is the level itself

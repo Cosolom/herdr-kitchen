@@ -210,6 +210,18 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 
   No ledger migration. Not yet seen live (reload is the author's call; `title` goes into the
   live `kitchen.toml` only after the reload: the release refuses unknown fields).
+- **Tenant blocks in the brigade** (2026-12-28, canvas `Main`): spec
+  `docs/private/specs/2026-12-28-kitchen-tenant-blocks-design.md`, plan
+  `docs/private/plans/2026-12-28-kitchen-tenant-blocks.md`. The table's tree and strip modes:
+  - a rail in the tenant's color (`VisRow::rail`), an empty line around an open tenant
+    (`VisRow::gap`), its row tinted, with its cooks counted by state and `checks …`
+    (`Target::Checks`: a click opens the inspector there);
+  - cooks by state (`app::arrange`), two or more calm ones under `▸ N at rest`
+    (`NodeKey::Rest`, never in `Model::tree`), never the selected one;
+  - the inspector row only while it asks; color means state, no role colors but the chef's.
+
+  Found live: tenants and states ran together. Cards and one level keep the plain tree. Not yet
+  seen live (no ledger migration; reload is the author's call).
 - **The board after a Herdr restart** (2026-12-10): a running board holds `.state/board.lock`;
   `ensure` and `open-board` take the recorded board pane as alive only with that lock (or
   within 60 s of opening it), else close it (unless an agent's) and open a new board. Found

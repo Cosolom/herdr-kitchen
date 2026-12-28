@@ -29,6 +29,9 @@ pub enum NodeKey {
     Tenant(String),
     Agent(i64),
     Inspector(String),
+    /// A tenant's calm cooks folded into one row of its block (`▸ 3 at rest`); made for the
+    /// table, never in `Model::tree`.
+    Rest(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +45,17 @@ pub enum NodeRole {
     Cook,
     Commis,
     Inspector,
+    /// `NodeKey::Rest`.
+    Rest,
+}
+
+/// The node of a tenant's calm cooks, `cooks` under it.
+pub fn rest_node(tenant: &str, cooks: Vec<Node>) -> Node {
+    Node {
+        tenant: Some(tenant.into()),
+        children: cooks,
+        ..blank(NodeKey::Rest(tenant.into()), NodeRole::Rest, "at rest")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -789,20 +803,28 @@ pub enum Dot {
     AllDone,
 }
 
-/// What a folded tenant row tells (`Model::summary`).
+/// What a tenant row tells (`Model::summary`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Summary {
+    /// Everything under the tenant that needs the author (cooks, a check's question).
+    pub needs: u32,
+    /// Cooks that wait on someone else (a question handed to the sous).
     pub waiting: u32,
+    pub failed: u32,
     pub working: u32,
     /// Cooks with a finished turn the author has not seen.
     pub unread: u32,
     /// Cooks that said done and wait for the sous's acceptance.
     pub done: u32,
-    /// Every other cook (resting, accepted, asleep, failed).
+    /// Cooks that rest with their task open, or asleep.
     pub idle: u32,
+    pub accepted: u32,
     pub cooks: u32,
+    /// The tenant's scheduled checks by verdict.
+    pub pass: u32,
     pub fail: u32,
     pub warn: u32,
+    pub unknown: u32,
     /// Done (+ skipped) and total over the cooks with progress; `None` when none has any.
     pub prog: Option<(usize, usize)>,
     /// The largest context among the tenant's agents (itself, its cooks, their commis).
@@ -937,24 +959,40 @@ impl Model {
     /// A tenant row's summary (spec 2026-12-13 brigade focus, goal 4): its cooks by state,
     /// its checks, their progress summed and the largest context among its agents.
     pub fn summary(&self, tenant: &Node) -> Summary {
-        let mut s = Summary::default();
-        for c in tenant.children.iter().filter(|c| c.role == NodeRole::Cook) {
+        let mut s = Summary {
+            needs: tenant.needs_below,
+            ..Default::default()
+        };
+        // The table's tree holds the calm cooks under one node (`rest_node`).
+        let cooks = tenant
+            .children
+            .iter()
+            .flat_map(|c| match c.role {
+                NodeRole::Rest => c.children.as_slice(),
+                _ => std::slice::from_ref(c),
+            })
+            .filter(|c| c.role == NodeRole::Cook);
+        for c in cooks {
             s.cooks += 1;
             match c.disp {
+                // Counted in `needs`.
+                _ if c.needs => {}
                 Disp::Waiting => s.waiting += 1,
+                Disp::Failed => s.failed += 1,
                 Disp::Working => s.working += 1,
                 Disp::Unread => s.unread += 1,
                 // Said done, not yet accepted by the sous.
                 Disp::Idle if c.task_status.as_deref() == Some("done") => s.done += 1,
-                _ => s.idle += 1,
+                Disp::Done => s.accepted += 1,
+                Disp::Idle | Disp::Asleep => s.idle += 1,
             }
             if let Some(p) = self.progress_of(c) {
                 let (d, t) = s.prog.unwrap_or((0, 0));
                 s.prog = Some((d + p.done, t + p.total));
             }
         }
-        if let Some([_, warn, fail, _]) = tenant.checks.as_ref().map(|c| c.counts) {
-            (s.warn, s.fail) = (warn, fail);
+        if let Some(counts) = tenant.checks.as_ref().map(|c| c.counts) {
+            [s.pass, s.warn, s.fail, s.unknown] = counts;
         }
         fn max_ctx(n: &Node) -> Option<i64> {
             n.children
@@ -1979,16 +2017,18 @@ mod tests {
         assert_eq!(
             m.summary(&tenant),
             Summary {
-                waiting: 1,
+                needs: 1,
                 working: 1,
                 unread: 1,
                 done: 1,
-                idle: 1,
+                accepted: 1,
                 cooks: 5,
+                pass: 3,
                 fail: 1,
                 warn: 1,
                 prog: Some((2, 5)),
-                ctx_k: Some(300)
+                ctx_k: Some(300),
+                ..Default::default()
             }
         );
         assert_eq!(

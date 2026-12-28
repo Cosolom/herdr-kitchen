@@ -80,19 +80,22 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
       <!-- A row that needs the author (a question on the pass for it, or a blocked pane): a red
            bar on its left edge (the selection's cream bar wins), full brightness. Calm rows
            (idle, done, asleep; a tenant with nothing working or waiting under it) are dim. A
-           parent shows a red `● N` (rows below that need you), open or folded. -->
+           parent shows a red `● N` (rows below that need you), open or folded.
+           Tenant blocks (draft, 2026-12-28), tree mode: an empty row before each tenant with
+           cooks, its header row tinted in its color, a rail in that color down its left edge
+           (the cream and red bars win), no guide lines but a commis's elbow. -->
       <sc-for list="{{rows}}" as="r" hint-placeholder-count="20">
-        <div onClick="{{r.click}}" style="display: grid; grid-template-columns: {{grid}}; column-gap: 16px; align-items: center; height: 30px; padding: 0 20px; background: {{r.bg}}; border-left: 3px solid {{r.mark}}; cursor: pointer">
-          <div style="display: flex; align-items: center; gap: 10px; min-width: 0; height: 30px; overflow: hidden">
-            <div style="display: flex; flex-shrink: 0; height: 30px; margin-right: -6px">
+        <div onClick="{{r.click}}" style="display: grid; grid-template-columns: {{grid}}; column-gap: 16px; align-items: center; height: 26px; margin-top: {{r.gapTop}}; padding: 0 20px; background: {{r.bg}}; border-left: 4px solid {{r.mark}}; cursor: pointer">
+          <div style="display: flex; align-items: center; gap: 10px; min-width: 0; height: 26px; overflow: hidden">
+            <div style="display: flex; flex-shrink: 0; height: 26px; margin-right: -6px">
               <sc-for list="{{r.guides}}" as="g" hint-placeholder-count="0">
-                <div style="width: 24px; height: 30px; display: flex; flex-direction: column">
-                  <div style="height: 15px; margin-left: 10px; box-sizing: border-box; border-left: 1px solid {{g.top}}; border-bottom: 1px solid {{g.horiz}}"></div>
-                  <div style="height: 15px; margin-left: 10px; border-left: 1px solid {{g.bottom}}"></div>
+                <div style="width: 24px; height: 26px; display: flex; flex-direction: column">
+                  <div style="height: 13px; margin-left: 10px; box-sizing: border-box; border-left: 1px solid {{g.top}}; border-bottom: 1px solid {{g.horiz}}"></div>
+                  <div style="height: 13px; margin-left: 10px; border-left: 1px solid {{g.bottom}}"></div>
                 </div>
               </sc-for>
             </div>
-            <span style="width: 12px; color: #9195ad">{{r.caret}}</span>
+            <span style="width: 12px; flex-shrink: 0; color: #9195ad">{{r.caret}}</span>
             <span style="width: 18px; flex-shrink: 0; text-align: center; font-size: 18px; line-height: 1; color: {{r.glyphColor}}; opacity: {{r.fade}}">{{r.glyph}}</span>
             <sc-if value="{{r.hasBadge}}" hint-placeholder-val="{{false}}"><span style="{{r.badgeStyle}}">{{r.badge}}</span></sc-if>
             <sc-if value="{{r.hasRef}}" hint-placeholder-val="{{false}}"><span style="flex-shrink: 0; color: {{r.refColor}}; opacity: {{r.fade}}">{{r.ref}}</span></sc-if>
@@ -178,7 +181,7 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":"enum","options":["tree","tree · tenants folded","focus · needs you","focus · nothing waits","one level · top","one level · acme"],"default":"tree"},"groups":{"editor":"enum","options":["all on","work off","home off"],"default":"all on"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":"enum","options":["tree","tree · tenants folded","focus · needs you","focus · nothing waits","one level · top","one level · acme"],"default":"tree"},"groups":{"editor":"enum","options":["all on","work off","home off"],"default":"all on"},"columns":{"editor":"enum","options":["progress and ctx","all"],"default":"progress and ctx"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', green: '#a7cf7f', dim: '#9195ad', cream: '#ead9a2', violet: '#b4a3f5', teal: '#7fd1c2', text: '#dcd8c8' };
@@ -267,17 +270,26 @@ class Component extends DCLogic {
       const insp = under(id).find((x) => x.role === 'inspector');
       const n = (s) => cooks.filter((x) => x.state === s).length;
       const parts = [];
-      const add = (count, text, color) => { if (count > 0) parts.push({ text: count + ' ' + text, color }); };
-      add(n('waiting'), 'waiting', C.red);
-      add(n('working'), 'working', C.amber);
-      add(n('unread'), 'unread', C.blue);
-      add(n('done'), 'done', C.blue);
-      add(n('idle'), 'idle', C.green);
+      // Each part with its state's glyph (2026-12-28); `needs you` counts the inspector's
+      // question too, so a tenant row has no `● N` of its own. Checks close the row.
+      const mark = (s, text) => G[s][0] + ' ' + text;
+      const need = needBelow(id);
+      if (need) parts.push({ text: mark('waiting', need + ' needs you'), color: C.red });
+      if (n('failed')) parts.push({ text: mark('failed', n('failed') + ' failed'), color: C.red });
+      if (n('working')) parts.push({ text: mark('working', n('working') + ' working'), color: C.amber });
+      if (n('unread')) parts.push({ text: mark('unread', n('unread') + ' unread'), color: C.blue });
+      if (n('idle')) parts.push({ text: mark('idle', n('idle') + ' to accept'), color: C.green });
+      if (n('done')) parts.push({ text: mark('done', n('done') + ' accepted'), color: C.dim });
       if (!cooks.length) parts.push({ text: 'no cooks', color: C.dim });
-      if (insp && insp.o.checks.fail) parts.push({ text: '✕ ' + insp.o.checks.fail + ' fail', color: C.red });
-      if (insp && insp.o.checks.warn) parts.push({ text: '▲ ' + insp.o.checks.warn + ' warn', color: C.amber });
       const out = [];
       parts.forEach((p, i) => { if (i) out.push({ text: ' · ', color: C.dim }); out.push(p); });
+      if (insp) {
+        const k = insp.o.checks;
+        out.push({ text: '   checks', color: C.dim });
+        if (k.fail) out.push({ text: ' ✕ ' + k.fail, color: C.red });
+        if (k.warn) out.push({ text: ' ▲ ' + k.warn, color: C.amber });
+        if (!k.fail && !k.warn) out.push({ text: ' ◆ ' + parseInt(insp.title, 10), color: C.green });
+      }
       const progs = cooks.map((x) => x.o.prog).filter(Boolean);
       const prog = progs.length ? [progs.reduce((a, p) => a + p[0] + (p[2] || 0), 0), progs.reduce((a, p) => a + p[1], 0)] : null;
       const ctxs = [all[id], ...under(id)].map((x) => x.o.ctx).filter((x) => x != null);
@@ -308,17 +320,51 @@ class Component extends DCLogic {
     const keep = (r) => !focus || r.role === 'chef' || r.role === 'sous' || r.o.needs || needBelow(r.id) > 0;
     const isFolded = (r) => folded.includes(r.id) || (focus && r.role === 'sous' && needBelow(r.id) === 0);
 
+    // Tenant blocks (2026-12-28): cooks by state (needs you, failed, working, unread, then the
+    // resting); two or more resting cooks fold into one `▸ N at rest` row; the inspector row
+    // shows only while it needs you, else the header's `checks` says it.
+    const RANK = { waiting: 0, failed: 1, working: 2, unread: 3, idle: 4, done: 5 };
+    const rank = (r) => (r.o.needs ? 0 : RANK[r.state]);
+    const resting = (r) => r.role === 'cook' && calm(r) && under(r.id).every(calm);
+    const restOpen = st.restOpen || [];
+    const blockKids = (r, kids) => {
+      const rows = kids.map((k) => all[k]).filter((k) => k.role !== 'inspector' || k.o.needs);
+      const cooks = rows.filter((k) => k.role === 'cook').sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+      const calmOnes = cooks.filter(resting);
+      const fold = calmOnes.length > 1;
+      const hot = [...rows.filter((k) => k.role !== 'cook'), ...cooks.filter((k) => !fold || !resting(k))]
+        .sort((a, b) => rank(a) - rank(b));
+      return { hot, rest: fold ? calmOnes : [] };
+    };
     const visible = [];
     if (levels === 'all') {
       const walk = (id) => {
         const r = all[id];
         if (!shownT(r) || !keep(r)) return;
         const kids = r.kids.filter((k) => shownT(all[k]) && keep(all[k]));
+        if (r.role === 'sous') {
+          const cooks = r.kids.some((k) => all[k].role === 'cook');
+          const open = !isFolded(r);
+          const prev = visible[visible.length - 1];
+          visible.push({ r, depth: 1, caret: r.kids.length ? (open ? '▾' : '▸') : '', foldedView: true, rolled: !open,
+            // Tenants of one row each (folded, or without cooks) stand together, no gap.
+            block: true, tint: cooks, gap: (cooks && open) || !prev.bare, bare: !(cooks && open) });
+          if (!open) return;
+          const b = blockKids(r, kids);
+          b.hot.forEach((k) => walk(k.id));
+          if (b.rest.length) {
+            const on = restOpen.includes(r.id);
+            visible.push({ r: { id: 'rest-' + r.id, role: 'rest', state: 'idle', parent: r.id, kids: [], o: {}, task: '', title: '', cost: '', tok: '', name: b.rest.length + ' at rest' },
+              depth: 2, caret: on ? '▾' : '▸', block: true, rest: b.rest, tenant: r.id });
+            if (on) b.rest.forEach((k) => walk(k.id));
+          }
+          return;
+        }
         const open = !isFolded(r);
         // The caret follows the real children; focus mode may show none of them. A tenant
         // row in focus mode always carries the summary (its calm cooks are hidden).
         const has = r.kids.some((k) => shownT(all[k]));
-        visible.push({ r, depth: r.depth, caret: has ? (open ? '▾' : '▸') : '', foldedView: r.role === 'sous' && (!open || focus) });
+        visible.push({ r, depth: r.depth, caret: has ? (open ? '▾' : '▸') : '', foldedView: false, block: true });
         if (open) kids.forEach(walk);
       };
       walk(0);
@@ -338,6 +384,11 @@ class Component extends DCLogic {
     // the head row, in on a child with children; tree: fold or unfold).
     const click = (v) => () => {
       const now = Date.now();
+      if (v.rest) {
+        const t = v.tenant;
+        return this.setState({ sel: v.r.id, levels, focus, folded, drill,
+          restOpen: restOpen.includes(t) ? restOpen.filter((x) => x !== t) : [...restOpen, t] });
+      }
       const dbl = st.lastId === v.r.id && now - (st.lastAt || 0) < 450;
       const base = { sel: v.r.id, lastId: dbl ? null : v.r.id, lastAt: now, levels, focus, folded, drill };
       if (!dbl) return this.setState(base);
@@ -355,10 +406,15 @@ class Component extends DCLogic {
     const rows = visible.map((v, i) => {
       const r = v.r, o = r.o, g = G[r.state];
       const sous = r.role === 'sous';
-      const nb = r.role === 'chef' || sous ? needBelow(r.id) : 0;
+      const nb = r.role === 'chef' ? needBelow(r.id) : 0;
       const sum = v.foldedView ? summary(r.id) : null;
+      // An open tenant's right-hand columns are its sous's own; a folded one's roll up.
+      const roll = sum && v.rolled !== false;
       const isSel = r.id === sel;
-      const fade = calm(r) && !isSel ? 0.45 : 1;
+      const fade = !v.rest && calm(r) && !isSel ? 0.45 : 1;
+      let top = r;
+      while (top.depth !== 1 && top.parent != null) top = all[top.parent];
+      const rail = v.block && B[top.name] ? B[top.name][1] : 'transparent';
       // Guides: a bar per ancestor level whose branch continues, a tee or an elbow.
       const nextAt = (lvl) => {
         for (let j = i + 1; j < visible.length; j++) {
@@ -368,34 +424,43 @@ class Component extends DCLogic {
         return false;
       };
       const guides = [];
-      for (let k = 1; k < v.depth; k++) {
+      // In a tenant block the rail and the header say whose a row is: only a commis hangs on
+      // an elbow under its cook.
+      if (v.block) {
+        if (v.depth > 2) guides.push({ top: 'transparent', bottom: 'transparent', horiz: 'transparent' });
+      } else for (let k = 1; k < v.depth; k++) {
         const cont = nextAt(k) ? LINE : 'transparent';
         guides.push({ top: cont, bottom: cont, horiz: 'transparent' });
       }
-      if (v.depth > 0) guides.push({ top: LINE, bottom: nextAt(v.depth) ? LINE : 'transparent', horiz: LINE });
-      const model = r.role === 'inspector' || sum ? { model: '', effort: '', modelColor: C.dim, effortColor: C.dim } : (() => {
+      if (v.depth > (v.block ? 2 : 0)) guides.push({ top: LINE, bottom: nextAt(v.depth) ? LINE : 'transparent', horiz: LINE });
+      const model = r.role === 'inspector' || v.rest || roll ? { model: '', effort: '', modelColor: C.dim, effortColor: C.dim } : (() => {
         const [mdl, eff] = o.model || [];
         return { model: mdl || '—', modelColor: mdl ? C.text : C.dim, effort: eff || '', effortColor: eff === 'xhigh' || eff === 'max' ? C.amber : C.dim };
       })();
       return {
-        guides, caret: v.caret, glyph: g[0], glyphColor: g[1], fade,
+        guides, caret: v.caret, glyph: v.rest ? '' : g[0], glyphColor: r.state === 'done' ? C.dim : g[1], fade,
+        gapTop: v.gap ? '26px' : '0',
         ...badgeOf(sous ? r.name : ''), hasBadge: sous && !!B[r.name],
-        ref: r.task, hasRef: !!r.task, refColor: r.state === 'working' || r.state === 'waiting' ? g[1] : C.dim,
-        name: r.role === 'inspector' ? 'inspector' : r.name, hasName: !sous, nameColor: RC[r.role], nameWeight: r.role === 'chef' ? 700 : 400,
+        ref: r.task, hasRef: !!r.task, refColor: ['working', 'waiting', 'unread', 'failed'].includes(r.state) ? g[1] : C.dim,
+        // Color means state alone (2026-12-28): a cook's blue was `unread`'s, the inspector's
+        // amber `working`'s. Names are text color, a cook's bold; only the chef keeps violet.
+        name: r.role === 'inspector' ? 'inspector' : r.name, hasName: !sous,
+        nameColor: r.role === 'chef' ? RC.chef : r.role === 'cook' ? C.text : C.dim, nameWeight: r.role === 'chef' || r.role === 'cook' ? 700 : 400,
         need: '● ' + nb, hasNeed: nb > 0,
         // Messages that wait for the agent's dialog (2026-12-15): `✉ N` in cream after the
         // name; the bus sends them once the dialog is answered.
         queued: o.queued ? '✉ ' + o.queued : '', hasQueued: !!o.queued,
-        parts: sum ? sum.parts : [], hasParts: !!sum, plainTitle: !sum,
-        title: r.title, titleColor: r.role === 'inspector' ? C.dim : C.text,
-        ...progCells(sum ? sum.prog : o.prog),
-        ...ctxCells(sum ? sum.ctx : o.ctx),
+        parts: v.rest ? v.rest.flatMap((c) => [{ text: G[c.state][0] + ' ', color: c.state === 'done' ? C.dim : G[c.state][1] }, { text: (c.task || c.name) + '  ', color: '#7d819b' }]) : sum ? sum.parts : [],
+        hasParts: !!sum || !!v.rest, plainTitle: !sum && !v.rest,
+        title: r.title, titleColor: C.dim,
+        ...progCells(roll ? sum.prog : o.prog),
+        ...ctxCells(roll ? sum.ctx : o.ctx),
         ...model,
         cost: r.cost, tok: r.tok,
         // A row that needs you: a faint red wash over the whole row (2026-12-13); the
         // selection's background wins.
-        bg: isSel ? '#2f3247' : o.needs ? '#2c2030' : 'transparent',
-        mark: isSel ? C.cream : o.needs ? C.red : 'transparent',
+        bg: isSel ? '#2f3247' : o.needs ? '#2c2030' : v.tint ? rail + '21' : 'transparent',
+        mark: isSel ? C.cream : o.needs ? C.red : rail,
         click: click(v)
       };
     });
@@ -430,7 +495,11 @@ class Component extends DCLogic {
       ins('bot-a', 5, 0, 0, '14:30'), ins('bot-b', 4, 0, 0, '14:15')
     ];
     // Column visibility (2026-12-08): set in the board settings (canvas `Settings`).
-    const cols = { prog: true, ctx: true, model: true, cost: true, tok: true, ...(st.cols || {}) };
+    // Off here (2026-12-28) so a tenant's header fits beside the pass; the `columns` prop
+    // shows all. On the board a header too long for its column drops the words first
+    // (`● 1 · ● 1 · ✓ 2`), never the checks.
+    const allCols = this.props.columns === 'all';
+    const cols = { prog: true, ctx: true, model: allCols, cost: allCols, tok: allCols, ...(st.cols || {}) };
     const W = { prog: '180px', ctx: '130px', model: '170px', cost: '150px', tok: '130px' };
     const grid = ['minmax(0, 1fr)', ...Object.keys(W).filter((k) => cols[k]).map((k) => W[k])].join(' ');
     return { rows, pass, insp, cols, grid, segGroups, segLevels, segFocus, headLabel, crumb, enterHint, nothing };

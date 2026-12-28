@@ -99,7 +99,17 @@ pub fn role_color(r: NodeRole) -> Color {
         NodeRole::Cook => COOK,
         NodeRole::Commis => COMMIS,
         NodeRole::Inspector => INSPECTOR,
+        NodeRole::Rest => DIM,
     }
+}
+
+/// `c` at 13 % over the screen's background: a tenant's header row (canvas `Main`).
+pub fn tint(c: Color) -> Color {
+    let (Color::Rgb(r, g, b), Color::Rgb(br, bg, bb)) = (c, BG) else {
+        return BG;
+    };
+    let over = |c: u8, b: u8| ((u16::from(c) * 13 + u16::from(b) * 87) / 100) as u8;
+    Color::Rgb(over(r, br), over(g, bg), over(b, bb))
 }
 
 pub fn role_tag(r: NodeRole) -> &'static str {
@@ -110,6 +120,7 @@ pub fn role_tag(r: NodeRole) -> &'static str {
         NodeRole::Cook => "cook",
         NodeRole::Commis => "commis",
         NodeRole::Inspector => "inspector",
+        NodeRole::Rest => "",
     }
 }
 
