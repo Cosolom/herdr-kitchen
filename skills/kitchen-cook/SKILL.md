@@ -53,6 +53,12 @@ task. These rules repeat its preamble.
 - Stay inside the current directory, which is your repo or worktree. Do not touch other
   repositories.
 - Sub-agents only if your brief says they are allowed.
+- A red test (or a broken build, a failing check) that your task did not cause: tell your sous at
+  once, before you fix it: `kitchen message sous --text "<which test, since when, what you
+  saw>"`. It may already be someone's task. Go on with your own work meanwhile; fix it only if
+  the sous says so.
+- Kitchen warns you when your context passes 200k and 250k tokens. Do what the warning says:
+  finish the step, write the state down, hand the rest over to your sous.
 
 ## Finishing
 

@@ -83,7 +83,7 @@ impl Reader {
         let g = gained(&self.path, &mut self.offset)?;
         if g.restarted {
             self.seen.clear();
-            self.usage = Usage::default();
+            self.usage.restart();
         }
         for line in g.lines() {
             self.count(line);
@@ -113,11 +113,11 @@ impl Reader {
                 let last = &info["last_token_usage"];
                 self.usage.total_tokens = n(&info["total_token_usage"]["total_tokens"]);
                 // Right after a compact the input is 0 and the total is the new context.
-                self.usage.last_ctx = match n(&last["input_tokens"]) {
+                let ctx = match n(&last["input_tokens"]) {
                     0 => n(&last["total_tokens"]),
                     input => input,
                 };
-                self.usage.ctx_peak = self.usage.ctx_peak.max(self.usage.last_ctx);
+                self.usage.context(ctx, crate::transcript::stamp_of(&v));
                 if let Some(w) = info["model_context_window"].as_u64() {
                     self.usage.window = Some(w);
                 }
@@ -183,6 +183,7 @@ mod tests {
                 total_tokens: 5060,
                 ctx_peak: 3000,
                 last_ctx: 900,
+                peaks: vec![],
                 model: Some("gpt-6.3-astra".into()),
                 effort: Some("low".into()),
                 title: None,

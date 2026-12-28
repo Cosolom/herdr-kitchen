@@ -222,6 +222,17 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
 
   Found live: tenants and states ran together. Cards and one level keep the plain tree. Not yet
   seen live (no ledger migration; reload is the author's call).
+- **Context warnings, plain-text questions, worktree bases** (2026-12-28): spec
+  `docs/private/specs/2026-12-28-kitchen-context-questions-bases-design.md`.
+  - A cook is warned at 200k and 250k tokens (`bus::context`); the retro gate reads the peak since
+    the first task without a retro, not the session's; `kitchen message sous`.
+  - A `Stop` hook sends a Claude sous or cook back once when its turn ends with a question in
+    plain text (`commands::plain_question`). Not for the chef, nor for other agents.
+  - `wt list` / `gc` compare with the branch a worktree started from too (`worktrees.base`), and
+    in a repo with no `origin` with its local main (`git config kitchen.mainBranch`).
+
+  Ledger v25. Not yet seen live (reload migrates the live ledger to v25: author's call; tenants
+  need `install-skills` after it, for the hook and the cook skill).
 - **The board after a Herdr restart** (2026-12-10): a running board holds `.state/board.lock`;
   `ensure` and `open-board` take the recorded board pane as alive only with that lock (or
   within 60 s of opening it), else close it (unless an agent's) and open a new board. Found

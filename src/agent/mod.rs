@@ -56,6 +56,9 @@ pub trait UsageReader: Send {
     fn read_all(&mut self) -> std::io::Result<crate::transcript::Usage> {
         self.advance()
     }
+    /// Also keep the largest context since each of these moments (`Usage::peaks`, same order);
+    /// call it before the first read.
+    fn peaks_since(&mut self, _since: &[chrono::DateTime<chrono::Utc>]) {}
 }
 
 /// An agent's question dialogs on its screen.
@@ -253,12 +256,18 @@ pub fn session_any(lk: &Lookup, id: &str) -> Option<SessionInfo> {
         .find_map(|k| k.session(lk, id))
 }
 
-/// The usage of an agent's session so far, read whole through its kind's adapter.
-pub fn usage(lk: &Lookup, kind_name: &str, session: &str) -> Option<crate::transcript::Usage> {
+/// The usage of an agent's session so far, read whole through its kind's adapter, with the
+/// largest context since each moment of `since`.
+pub fn usage(
+    lk: &Lookup,
+    kind_name: &str,
+    session: &str,
+    since: &[chrono::DateTime<chrono::Utc>],
+) -> Option<crate::transcript::Usage> {
     let k = kind(kind_name);
-    k.usage_reader(k.session(lk, session)?.path)?
-        .read_all()
-        .ok()
+    let mut r = k.usage_reader(k.session(lk, session)?.path)?;
+    r.peaks_since(since);
+    r.read_all().ok()
 }
 
 /// Where the agents keep their sessions on this machine.

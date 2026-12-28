@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod jobs;
 pub mod notice;
 pub mod pass;
+pub mod plain_question;
 pub mod plan;
 pub mod propose;
 pub mod register;

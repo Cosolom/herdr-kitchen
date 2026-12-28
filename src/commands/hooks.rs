@@ -1,5 +1,5 @@
 //! Claude Code hooks kitchen installs into tenant repos: commis rows from the cook's
-//! `SubagentStart` / `SubagentStop`.
+//! `SubagentStart` / `SubagentStop`, and `Stop` for questions in plain text (`plain_question`).
 
 use std::path::Path;
 
@@ -56,7 +56,7 @@ fn find_cook(
     })
 }
 
-/// Merge kitchen's subagent hooks into `<root>/.claude/settings.local.json`, keeping
+/// Merge kitchen's hooks into `<root>/.claude/settings.local.json`, keeping
 /// everything else. Idempotent: an entry with the same command is not added twice.
 pub fn install(root: &Path, exe: &Path) -> anyhow::Result<String> {
     let dir = root.join(".claude");
@@ -67,19 +67,21 @@ pub fn install(root: &Path, exe: &Path) -> anyhow::Result<String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(e) => return Err(e.into()),
     };
-    let command = format!("\"{}\" hook subagent", exe.display());
     let mut added = 0;
-    for event in EVENTS {
+    for (event, kind) in EVENTS {
+        let command = format!("\"{}\" hook {kind}", exe.display());
         added += usize::from(add_hook(&mut v, event, &command)?);
     }
     std::fs::write(&path, serde_json::to_string_pretty(&v)? + "\n")?;
-    Ok(format!(
-        "subagent hooks in {} ({added} added)",
-        path.display()
-    ))
+    Ok(format!("hooks in {} ({added} added)", path.display()))
 }
 
-const EVENTS: [&str; 2] = ["SubagentStart", "SubagentStop"];
+/// The events kitchen hooks, and the `kitchen hook` each runs.
+const EVENTS: [(&str, &str); 3] = [
+    ("SubagentStart", "subagent"),
+    ("SubagentStop", "subagent"),
+    ("Stop", "stop"),
+];
 
 /// Add a command hook for `event` unless one with the same command exists.
 fn add_hook(v: &mut Value, event: &str, command: &str) -> anyhow::Result<bool> {
@@ -107,15 +109,16 @@ fn add_hook(v: &mut Value, event: &str, command: &str) -> anyhow::Result<bool> {
     Ok(!present)
 }
 
-/// Kitchen's subagent hook commands in a settings object.
+/// Kitchen's hook commands in a settings object.
 fn kitchen_hooks(v: &Value) -> Vec<(String, String)> {
     let mut out = vec![];
-    for event in EVENTS {
+    for (event, kind) in EVENTS {
+        let ours = format!(" hook {kind}");
         for m in v["hooks"][event].as_array().into_iter().flatten() {
             for h in m["hooks"].as_array().into_iter().flatten() {
                 if let Some(c) = h["command"]
                     .as_str()
-                    .filter(|c| c.ends_with(" hook subagent"))
+                    .filter(|c| c.ends_with(&ours) && c.to_lowercase().contains("kitchen"))
                 {
                     out.push((event.to_string(), c.to_string()));
                 }
@@ -305,6 +308,7 @@ mod tests {
             cmds("SubagentStop"),
             vec!["\"C:/k/kitchen.exe\" hook subagent".to_string()]
         );
+        assert_eq!(cmds("Stop"), vec!["\"C:/k/kitchen.exe\" hook stop"]);
     }
 
     #[test]
@@ -323,6 +327,10 @@ mod tests {
         assert_eq!(
             v["hooks"]["SubagentStop"][0]["hooks"][0]["command"],
             "\"C:/k/kitchen.exe\" hook subagent"
+        );
+        assert_eq!(
+            v["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "\"C:/k/kitchen.exe\" hook stop"
         );
     }
 

@@ -19,6 +19,8 @@ pub struct NewWorktree {
     pub created_oid: String,
     /// The cook's pane starts in it (`spawn --worktree`).
     pub is_cwd: bool,
+    /// The branch it started from (`origin/main`, a local `dev`); None: not from a branch.
+    pub base: Option<String>,
 }
 
 /// A recorded worktree that is not removed.
@@ -34,6 +36,8 @@ pub struct WorktreeRow {
     pub created_oid: String,
     pub is_cwd: bool,
     pub created_at: DateTime<Utc>,
+    /// See `NewWorktree::base`; None also for one made before ledger v25.
+    pub base: Option<String>,
 }
 
 fn norm(p: &str) -> String {
@@ -41,7 +45,7 @@ fn norm(p: &str) -> String {
 }
 
 const COLS: &str =
-    "id, tenant, task_id, agent_id, repo, path, branch, created_oid, is_cwd, created_at";
+    "id, tenant, task_id, agent_id, repo, path, branch, created_oid, is_cwd, created_at, base";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<WorktreeRow> {
     let at: String = r.get(9)?;
@@ -57,14 +61,15 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<WorktreeRow> {
         is_cwd: r.get::<_, i64>(8)? != 0,
         created_at: DateTime::parse_from_rfc3339(&at)
             .map_or_else(|_| Utc::now(), |t| t.with_timezone(&Utc)),
+        base: r.get(10)?,
     })
 }
 
 impl Ledger {
     pub fn add_worktree(&self, w: &NewWorktree) -> anyhow::Result<i64> {
         self.conn.execute(
-            "INSERT INTO worktrees(tenant, task_id, agent_id, repo, path, branch, created_oid, is_cwd, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO worktrees(tenant, task_id, agent_id, repo, path, branch, created_oid, is_cwd, created_at, base)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 w.tenant,
                 w.task_id,
@@ -74,7 +79,8 @@ impl Ledger {
                 w.branch,
                 w.created_oid,
                 i64::from(w.is_cwd),
-                Utc::now().to_rfc3339()
+                Utc::now().to_rfc3339(),
+                w.base
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -146,6 +152,7 @@ mod tests {
             branch: format!("kitchen/{}", task.to_lowercase()),
             created_oid: "abc".into(),
             is_cwd: false,
+            base: None,
         }
     }
 

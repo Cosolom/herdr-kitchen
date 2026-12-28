@@ -139,12 +139,9 @@ pub(crate) fn make_worktree(
     let branch = format!("kitchen/{name}");
     let p = path.to_string_lossy().into_owned();
     let mut args = vec!["worktree", "add", "-q", p.as_str(), "-b", branch.as_str()];
-    if is_cwd {
-        // As from a local HEAD: `origin/<default>` does not become the branch's upstream.
-        args.push("--no-track");
-    }
     if let Some(b) = base {
-        args.push(b);
+        // The base does not become the branch's upstream: a bare push must not aim at it.
+        args.extend(["--no-track", b]);
     }
     git(&repo.dir(), &args, None)?;
     // Claude Code's local settings (kitchen's hooks) serve a Claude cook only.
@@ -165,16 +162,17 @@ pub(crate) fn make_worktree(
         branch,
         created_oid: oid,
         is_cwd,
+        base: base.and_then(|b| scan::branch_of(&repo.dir(), b)),
     })?;
     Ok(path)
 }
 
-/// Where a new worktree of `repo` starts: `origin/<default>`, fetched now (None: the repo has no
-/// `origin/HEAD`), and what the caller should be warned of. Takes up to 20 s: call it outside
+/// Where a new worktree of `repo` starts: `origin/<default>`, fetched now, or the local main
+/// branch of a repo with no `origin` (None: neither is known), and what the caller should be warned of. Takes up to 20 s: call it outside
 /// `locked`.
 fn fresh_base(repo: &Repo) -> (Option<String>, Option<String>) {
     let facts = scan::fetch(repo);
-    let base = facts.default.map(|d| format!("origin/{d}"));
+    let base = facts.base();
     let warning = facts.fetched.err().map(|e| match &base {
         Some(b) => format!(
             "{}: {e}; starting from the {b} known here, it may be stale",
@@ -186,7 +184,7 @@ fn fresh_base(repo: &Repo) -> (Option<String>, Option<String>) {
 }
 
 /// `spawn --worktree`: the worktree of the tenant's root repo a new cook starts in, from a
-/// fresh `origin/<default>`; a repo without `origin/HEAD` (no remote) gives its local HEAD.
+/// fresh `origin/<default>` or a local main branch; with neither known, from the local HEAD.
 pub(crate) fn make_cwd_worktree(
     ctx: &Ctx,
     tenant: &Tenant,
@@ -266,6 +264,12 @@ fn refuse_earlier_work(
     if w.agent_id == agent_id || !path.exists() {
         return Ok(());
     }
+    // What it started from, not what a new one would.
+    let recorded = w.base.as_deref().filter(|b| {
+        let b = format!("{b}^{{commit}}");
+        git(&path, &["rev-parse", "-q", "--verify", &b], None).is_ok()
+    });
+    let base = recorded.unwrap_or(base);
     let commits = git(
         &path,
         &["log", "--format=%h %s", &format!("{base}..HEAD")],
@@ -343,7 +347,7 @@ pub fn add(
         || {
             let (base, warning) = fresh_base(&repo);
             if base.is_none() {
-                anyhow::bail!("{} has no origin/HEAD; pass --base", repo.top);
+                anyhow::bail!("{}; pass --base", warning.unwrap_or_default());
             }
             // Not on stdout: that is the path alone.
             if let Some(w) = warning {
@@ -401,6 +405,8 @@ struct Row {
     state: State,
     settings_src: PathBuf,
     local: bool,
+    /// What it was compared with, when not `origin`'s default branch.
+    against: Option<String>,
 }
 
 /// An owned worktree is in use while its task is open, or, when the cook's pane starts in it,
@@ -416,6 +422,12 @@ fn in_use(ctx: &Ctx, w: &WorktreeRow) -> anyhow::Result<bool> {
         .ledger
         .task_of(w.agent_id)?
         .is_some_and(|t| t.task_id == w.task_id && t.ended_at.is_none()))
+}
+
+/// The branch an owned worktree started from, from local refs.
+fn recorded_base(repo: &Repo, owned: Option<&WorktreeRow>) -> Option<scan::Base> {
+    let b = owned?.base.as_deref()?;
+    Some(scan::base(repo, b, false))
 }
 
 /// PR lookups when offline: unknown.
@@ -439,7 +451,7 @@ fn owner(ctx: &Ctx, r: &Registered) -> anyhow::Result<Option<WorktreeRow>> {
 }
 
 /// Every worktree and leftover of the tenants in scope. `fetch`: fetch `origin <default>` of
-/// each repo with worktrees; otherwise local refs only.
+/// each repo with worktrees, and the branches they started from; otherwise local refs only.
 fn collect(
     ctx: &Ctx,
     tenants: &[&Tenant],
@@ -468,13 +480,24 @@ fn collect(
             };
             // Without --fetch: no network, so no PR lookup either.
             let gh: &dyn Gh = if fetch { gh } else { &Offline };
+            // Each base once: worktrees share them.
+            let mut bases: std::collections::HashMap<String, scan::Base> = Default::default();
             for r in mine {
                 let owned = owner(ctx, r)?;
+                let base = owned.as_ref().and_then(|w| w.base.clone()).filter(|b| {
+                    // The default branch is in `facts`, fetched already.
+                    facts.base().as_ref() != Some(b)
+                });
+                let base = base.map(|b| {
+                    &*bases
+                        .entry(b.clone())
+                        .or_insert_with(|| scan::base(repo, &b, fetch))
+                });
                 let busy = match &owned {
                     Some(w) => in_use(ctx, w)?,
                     None => false,
                 };
-                let state = scan::classify(r, &facts, gh, busy, Some(&settings_src));
+                let state = scan::classify(r, &facts, base, gh, busy, Some(&settings_src));
                 rows.push(Row {
                     tenant: t.id.clone(),
                     reg: r.clone(),
@@ -482,6 +505,7 @@ fn collect(
                     state,
                     settings_src: settings_src.clone(),
                     local: !fetch,
+                    against: scan::against(r, &facts, base),
                 });
             }
         }
@@ -571,7 +595,15 @@ fn line(ctx: &Ctx, r: &Row) -> String {
             };
         }
     }
-    if r.local && matches!(r.state, State::Merged | State::Unmerged { .. }) {
+    let compared = matches!(r.state, State::Merged | State::Unmerged { .. });
+    if let Some(b) = r.against.as_ref().filter(|_| compared) {
+        detail = if detail.is_empty() {
+            format!("against {b}")
+        } else {
+            format!("{detail}; against {b}")
+        };
+    }
+    if r.local && compared {
         detail = if detail.is_empty() {
             "local refs".into()
         } else {
@@ -791,7 +823,9 @@ pub fn gc(ctx: &Ctx, tenant: Option<&str>, apply: bool, gh: &dyn Gh) -> anyhow::
                 .map(|w| in_use(ctx, w))
                 .transpose()?
                 .unwrap_or(false);
-            if scan::classify(&r.reg, &facts, gh, busy, Some(&r.settings_src)) != State::Merged {
+            let base = recorded_base(&r.reg.repo, r.owned.as_ref());
+            let src = Some(r.settings_src.as_path());
+            if scan::classify(&r.reg, &facts, base.as_ref(), gh, busy, src) != State::Merged {
                 log.push(format!("{}: state changed; skipped", r.reg.path.display()));
                 continue;
             }
@@ -857,7 +891,9 @@ pub fn rm(ctx: &Ctx, path: &Path, branch: bool, gh: &dyn Gh) -> anyhow::Result<S
                 .transpose()?
                 .unwrap_or(false);
             let src = t.root.join(".claude").join("settings.local.json");
-            let state = scan::classify(&reg, &scan::local_facts(&reg.repo), gh, busy, Some(&src));
+            let facts = scan::local_facts(&reg.repo);
+            let base = recorded_base(&reg.repo, owned.as_ref());
+            let state = scan::classify(&reg, &facts, base.as_ref(), gh, busy, Some(&src));
             if matches!(
                 state,
                 State::Dirty | State::Busy | State::Missing | State::InUse
@@ -868,9 +904,11 @@ pub fn rm(ctx: &Ctx, path: &Path, branch: bool, gh: &dyn Gh) -> anyhow::Result<S
                     state_word(&state)
                 );
             }
-            let on_remote = !git(&reg.path, &["branch", "-r", "--contains", "HEAD"], None)
-                .unwrap_or_default()
-                .is_empty();
+            // With no `origin` the local main branch keeps the commits.
+            let on_remote = (facts.local && state == State::Merged)
+                || !git(&reg.path, &["branch", "-r", "--contains", "HEAD"], None)
+                    .unwrap_or_default()
+                    .is_empty();
             let keep_branch = Registered {
                 branch: if branch && on_remote {
                     reg.branch.clone()
@@ -1094,9 +1132,64 @@ mod tests {
     }
 
     #[test]
-    fn a_root_repo_without_origin_starts_from_its_head() {
+    fn a_repo_without_origin_works_from_its_local_main() {
         let mut k = Kit::new();
         let root = crate::worktrees::testgit::init(&k.dir.path().join("solo"));
+        k.cfg.tenants[0].root = root.clone();
+        let main = run(&root, &["rev-parse", "HEAD"]);
+        // The main checkout is elsewhere.
+        run(&root, &["checkout", "-q", "-b", "side"]);
+        crate::worktrees::testgit::commit(&root, "side.txt");
+        let me = k.agent(Role::Cook, "p1");
+        k.ledger.create_task("t", "T-1", "one", me).unwrap();
+        let repo = find_repo(k.cfg.tenant("t").unwrap(), "solo").unwrap();
+        assert_eq!(fresh_base(&repo), (Some("main".into()), None), "no warning");
+        let p = add(&k.ctx(Some("p1")), "solo", None, None).unwrap();
+        assert_eq!(run(Path::new(&p), &["rev-parse", "HEAD"]), main);
+        let w = k.ledger.worktree_at(&p).unwrap().unwrap();
+        assert_eq!(w.base.as_deref(), Some("main"));
+
+        let oid = crate::worktrees::testgit::commit(Path::new(&p), "work");
+        k.ledger.finish_task(me, "done", None, None, "—").unwrap();
+        let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
+        assert!(
+            out.contains("ahead 1") && out.contains("against local main"),
+            "{out}"
+        );
+        assert!(Path::new(&p).exists(), "{out}");
+        run(&root, &["branch", "-f", "main", &oid]);
+        let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
+        assert!(!Path::new(&p).exists(), "{out}");
+    }
+
+    #[test]
+    fn gc_goes_by_the_branch_the_worktree_started_from() {
+        let (k, code) = kit();
+        run(&code, &["push", "-q", "origin", "main:release"]);
+        let p = add(&k.ctx(Some("p1")), "clone", None, Some("origin/release")).unwrap();
+        let wt = Path::new(&p);
+        let w = k.ledger.worktree_at(&p).unwrap().unwrap();
+        assert_eq!(w.base.as_deref(), Some("origin/release"));
+        assert!(git(wt, &["rev-parse", "@{upstream}"], None).is_err());
+        crate::worktrees::testgit::commit(wt, "work");
+        k.ledger
+            .finish_task(w.agent_id, "done", None, None, "—")
+            .unwrap();
+        let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
+        assert!(
+            wt.exists() && out.contains("against origin/release"),
+            "{out}"
+        );
+        run(wt, &["push", "-q", "origin", "HEAD:release"]);
+        let out = gc(&k.ctx(None), None, true, &NoGh).unwrap();
+        assert!(!wt.exists(), "{out}");
+    }
+
+    #[test]
+    fn a_root_repo_with_no_clear_main_starts_from_its_head() {
+        let mut k = Kit::new();
+        let root = crate::worktrees::testgit::init(&k.dir.path().join("solo"));
+        run(&root, &["branch", "master"]);
         k.cfg.tenants[0].root = root.clone();
         let me = k.agent(Role::Cook, "p1");
         let ctx = k.ctx(None);
@@ -1104,7 +1197,7 @@ mod tests {
         let repo = find_repo(tenant, "solo").unwrap();
         let (base, warning) = fresh_base(&repo);
         assert_eq!(base, None);
-        assert!(warning.unwrap().contains("no origin/HEAD"));
+        assert!(warning.unwrap().contains("kitchen.mainBranch"));
         let p = make_cwd_worktree(&ctx, tenant, &repo, "T-1", me).unwrap();
         assert_eq!(
             run(&p, &["rev-parse", "HEAD"]),

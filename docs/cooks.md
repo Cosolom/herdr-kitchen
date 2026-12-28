@@ -108,6 +108,27 @@ A skeleton to start from: `templates/kitchen-subtasks.example.sh`.
 subagents then appear under it on the board with their tokens. `spawn --worktree` copies that
 file into the new worktree, since git does not carry it.
 
+## Questions in plain text
+
+The same commands add a `Stop` hook (`kitchen hook stop`). When a sous or a cook that runs Claude
+Code ends its turn with a question in plain text, the hook sends it back once to ask with
+`AskUserQuestion`: only that reaches the pass. A question is a sentence with `?` in the last two
+blocks of the final message; quotes, code and links do not count, nor does an offer ("tell me and
+I will …"). Left alone: a turn that already asked or wrote through `AskUserQuestion`,
+`kitchen ask`, `notice`, `propose`, `message` or `SendMessage`, a turn opened by another
+agent's message, a Claude session that is not kitchen's. The chef and agents other than Claude
+Code have no such hook.
+
+## A cook's context
+
+- **Warnings:** kitchen writes to a cook with an open task when its context passes 200k and 250k
+  tokens, once each: finish the step, write the state down, hand the rest over with `kitchen
+  message sous --text "…"`. After a compact the thresholds count anew. A task handed to a cook
+  that is already over one is warned at its start.
+- **Retro:** `kitchen done` asks for one when the context peaked over `retro_ctx_threshold_k`
+  since the task began. The peak of an earlier task with its retro written does not count; one
+  that still owes its retro does.
+
 ## Staffing plans (`plan` autonomy)
 
 The sous writes a TOML plan (one `[[item]]` per cook: `task`, `name`, optional `title`, `model`,

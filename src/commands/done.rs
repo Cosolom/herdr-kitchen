@@ -59,12 +59,24 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
             ));
         }
     }
+    // Peaks: of this task (recorded with it), and since the first task without a retro (the
+    // gate). An adopted or handed-over thread brings a context of its own before them.
+    let time =
+        |s: &str| chrono::DateTime::parse_from_rfc3339(s).map(|t| t.with_timezone(&chrono::Utc));
+    let due = ctx.ledger.retro_due_since(me.id)?;
+    let recorded = due.is_none();
+    let started = ctx.ledger.task_of(me.id)?.map(|t| t.started_at);
+    let started = started.as_deref().map(time).transpose()?;
+    let since = [
+        started.unwrap_or_default(),
+        due.as_deref().map(time).transpose()?.unwrap_or_default(),
+    ];
     let usage = session
         .as_deref()
-        .and_then(|s| crate::agent::usage(&ctx.lookup, &me.kind, s));
-    let recorded = ctx.ledger.retro_recorded(me.id)?;
+        .and_then(|s| crate::agent::usage(&ctx.lookup, &me.kind, s, &since));
+    let peak = |u: &crate::transcript::Usage, i: usize| u.peaks.get(i).map_or(u.ctx_peak, |p| p.1);
     if let Some(u) = &usage
-        && u.ctx_peak >= u64::from(k) * 1000
+        && peak(u, 1) >= u64::from(k) * 1000
         && !recorded
         && !scheduled
     {
@@ -74,7 +86,7 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
                 "retro required: context peaked at {}k (threshold {k}k). Print the template with \
                  `kitchen retro --template`, write it to a file, run `kitchen retro --file <path>`, \
                  then `kitchen done` again.",
-                u.ctx_peak / 1000
+                peak(u, 1) / 1000
             ),
         ));
     }
@@ -88,7 +100,7 @@ pub fn done(ctx: &Ctx, status: &str) -> anyhow::Result<String> {
         "—".to_string()
     };
     let (peak, tokens) = (
-        usage.as_ref().map(|u| (u.ctx_peak / 1000) as u32),
+        usage.as_ref().map(|u| (peak(u, 0) / 1000) as u32),
         usage.as_ref().map(|u| u.total_tokens),
     );
     if again {
@@ -271,6 +283,89 @@ mod tests {
         assert!(e.to_string().contains("250k"), "{e}");
     }
 
+    /// Turns of `session` with their contexts, at seconds from now.
+    fn timed_turns(k: &Kit, session: &str, turns: &[(i64, u64)]) {
+        let proj = k.dir.path().join("projects").join("C--x");
+        std::fs::create_dir_all(&proj).unwrap();
+        let lines: Vec<String> = turns
+            .iter()
+            .map(|(s, ctx)| {
+                let at = chrono::Utc::now() + chrono::Duration::seconds(*s);
+                serde_json::json!({"type": "assistant", "timestamp": at.to_rfc3339(),
+                    "message": {"usage": {"cache_read_input_tokens": ctx, "output_tokens": 1}}})
+                .to_string()
+            })
+            .collect();
+        std::fs::write(proj.join(format!("{session}.jsonl")), lines.join("\n")).unwrap();
+    }
+
+    /// Move the times of the agent's tasks (oldest first) and its retro to seconds from now.
+    fn at(k: &Kit, agent: i64, starts: &[i64], retro: Option<i64>) {
+        let t = |s: i64| (chrono::Utc::now() + chrono::Duration::seconds(s)).to_rfc3339();
+        k.ledger
+            .backdate(
+                agent,
+                &starts.iter().map(|s| t(*s)).collect::<Vec<_>>(),
+                retro.map(t),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_next_task_is_not_asked_a_retro_for_the_peak_of_the_one_before() {
+        let k = Kit::new();
+        let a = cook_with_task(&k, "s1");
+        k.ledger.finish_task(a, "done", None, None, "✓").unwrap();
+        k.ledger.set_retro(a, "r.md").unwrap();
+        k.ledger.start_next_task(a, "T-2", "next").unwrap();
+        at(&k, a, &[-900, -300], Some(-600));
+        timed_turns(&k, "s1", &[(-800, 260_000), (-200, 90_000)]);
+        done(&k.ctx(Some("p1")), "done").unwrap();
+        let t = k.ledger.task_of(a).unwrap().unwrap();
+        assert_eq!(t.ctx_peak_k, Some(90), "its own peak");
+        assert_eq!(t.retro.as_deref(), Some("skipped <200k"));
+    }
+
+    #[test]
+    fn a_next_task_over_the_threshold_needs_its_own_retro() {
+        let k = Kit::new();
+        let a = cook_with_task(&k, "s1");
+        k.ledger.finish_task(a, "done", None, None, "✓").unwrap();
+        k.ledger.set_retro(a, "r.md").unwrap();
+        k.ledger.start_next_task(a, "T-2", "next").unwrap();
+        at(&k, a, &[-900, -300], Some(-600));
+        timed_turns(&k, "s1", &[(-800, 260_000), (-200, 210_000)]);
+        let e = done(&k.ctx(Some("p1")), "done").unwrap_err();
+        assert_eq!(exit_code(&e), Some(RETRO_REQUIRED), "{e}");
+        assert!(e.to_string().contains("210k"), "{e}");
+    }
+
+    #[test]
+    fn a_retro_the_task_before_still_owes_is_not_lost() {
+        // Below the threshold at its `done`, then it grew in chat; no retro was written.
+        let k = Kit::new();
+        let a = cook_with_task(&k, "s1");
+        k.ledger
+            .finish_task(a, "done", None, None, "skipped <200k")
+            .unwrap();
+        k.ledger.start_next_task(a, "T-2", "next").unwrap();
+        at(&k, a, &[-900, -300], None);
+        timed_turns(&k, "s1", &[(-500, 260_000), (-200, 90_000)]);
+        let e = done(&k.ctx(Some("p1")), "done").unwrap_err();
+        assert_eq!(exit_code(&e), Some(RETRO_REQUIRED), "{e}");
+        k.ledger.set_retro(a, "r.md").unwrap();
+        done(&k.ctx(Some("p1")), "done").unwrap();
+    }
+
+    #[test]
+    fn an_adopted_threads_earlier_peak_asks_no_retro() {
+        let k = Kit::new();
+        let a = cook_with_task(&k, "s1");
+        at(&k, a, &[-300], None);
+        timed_turns(&k, "s1", &[(-800, 260_000), (-200, 90_000)]);
+        done(&k.ctx(Some("p1")), "done").unwrap();
+    }
+
     #[test]
     fn scheduled_cook_skips_retro_and_notification_in_done() {
         let k = Kit::new();
@@ -297,6 +392,7 @@ mod tests {
                 branch: format!("kitchen/{}", task.to_lowercase()),
                 created_oid: "abc".into(),
                 is_cwd: false,
+                base: None,
             })
             .unwrap();
     }

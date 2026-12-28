@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 24;
+pub const SCHEMA_VERSION: i64 = 25;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -85,6 +85,9 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     // accepted.
     add_column(conn, "tasks", "keep", "TEXT")?;
     add_column(conn, "tasks", "accept_reminded_at", "TEXT")?;
+    // v25: the context threshold a cook was last warned of; the branch a worktree started from.
+    add_column(conn, "agents", "ctx_warned_k", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column(conn, "worktrees", "base", "TEXT")?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())

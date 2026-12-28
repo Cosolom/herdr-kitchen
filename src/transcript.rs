@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Utc};
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Usage {
     /// Sum over assistant messages of input (incl. cache) + output tokens.
@@ -10,6 +12,9 @@ pub struct Usage {
     pub ctx_peak: u64,
     /// Context of the last counted message: the session's current context size.
     pub last_ctx: u64,
+    /// The largest context since each moment asked for (`UsageReader::peaks_since`). A message
+    /// without a time counts for every one.
+    pub peaks: Vec<(DateTime<Utc>, u64)>,
     /// Model of the newest assistant turn (`message.model`, e.g. `claude-opus-5-5`).
     pub model: Option<String>,
     /// Reasoning effort of the newest assistant turn (`effort`); `None` when that turn
@@ -23,6 +28,34 @@ pub struct Usage {
     /// Tokens per model, for agents whose cost kitchen estimates (`[prices]`); empty for
     /// Claude Code, whose cost Herdr reports.
     pub by_model: std::collections::BTreeMap<String, ModelTokens>,
+}
+
+impl Usage {
+    /// Count a message's context, sent at `at`.
+    pub(crate) fn context(&mut self, ctx: u64, at: Option<DateTime<Utc>>) {
+        self.last_ctx = ctx;
+        self.ctx_peak = self.ctx_peak.max(ctx);
+        for (since, peak) in &mut self.peaks {
+            if at.is_none_or(|t| t >= *since) {
+                *peak = (*peak).max(ctx);
+            }
+        }
+    }
+
+    /// Everything counted so far is void (the file is read again); the moments asked for stay.
+    pub(crate) fn restart(&mut self) {
+        let peaks = std::mem::take(&mut self.peaks);
+        *self = Self {
+            peaks: peaks.into_iter().map(|(t, _)| (t, 0)).collect(),
+            ..Self::default()
+        };
+    }
+}
+
+/// The `timestamp` of a transcript line.
+pub(crate) fn stamp_of(v: &serde_json::Value) -> Option<DateTime<Utc>> {
+    let t = DateTime::parse_from_rfc3339(v.get("timestamp")?.as_str()?).ok()?;
+    Some(t.with_timezone(&Utc))
 }
 
 /// Tokens a session spent on one model.
@@ -130,6 +163,9 @@ impl crate::agent::UsageReader for Cursor {
     fn read_all(&mut self) -> std::io::Result<Usage> {
         self.read(true)
     }
+    fn peaks_since(&mut self, since: &[DateTime<Utc>]) {
+        self.usage.peaks = since.iter().map(|t| (*t, 0)).collect();
+    }
 }
 
 /// Incremental reader of one transcript. Claude Code writes one line per content
@@ -163,7 +199,7 @@ impl Cursor {
         let g = gained(&self.path, &mut self.offset)?;
         if g.restarted {
             self.seen.clear();
-            self.usage = Usage::default();
+            self.usage.restart();
         }
         for line in g.lines() {
             self.count(line);
@@ -212,8 +248,7 @@ impl Cursor {
         };
         let ctx =
             n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
-        self.usage.ctx_peak = self.usage.ctx_peak.max(ctx);
-        self.usage.last_ctx = ctx;
+        self.usage.context(ctx, stamp_of(&v));
         self.usage.total_tokens += ctx + n("output_tokens");
     }
 }

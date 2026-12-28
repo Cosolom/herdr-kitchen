@@ -210,9 +210,10 @@ lists those git repos; a trailing `/*` takes every direct subdirectory that is a
   (ledger v13 `worktrees`) and adds `/.claude/worktrees/` to the repo's `info/exclude`.
 - **Start:** both begin at `origin/<default branch>`, fetched first (up to 20 s), so local
   commits you have not pushed are not in it. A failed fetch prints a warning and the known
-  `origin/<default branch>` is used. In a repo without `origin/HEAD` (`git remote set-head
-  origin -a` sets it) `wt add` asks for `--base`, and `spawn --worktree` warns and starts from
-  the local HEAD.
+  `origin/<default branch>` is used. `wt add --base B` starts from B as it is here. A repo with
+  no `origin` starts from its local main branch (below). With no known default branch `wt add`
+  asks for `--base`, and `spawn --worktree` warns and starts from the local HEAD. Kitchen
+  records the branch a worktree started from (ledger v25 `worktrees.base`).
 - **Brief:** the cook's brief lists the tenant's repos and the rule; a lean cook gets no global
   instructions, so the brief is where the rule lives.
 - **`done`:** lists the task's worktrees (no removal, no network); the sous's "Cooks finished"
@@ -227,8 +228,9 @@ lists those git repos; a trailing `/*` takes every direct subdirectory that is a
   changes or untracked files (ignored build output does not count, its number is shown; nor do
   files that differ from HEAD only by CR at line ends, which git reports as modified when an
   `eol` attribute came after the file was committed with CRLF), no
-  merge or rebase is in progress, and it is merged: its HEAD is on `origin/<default>` after a
-  fetch, or `gh` shows a MERGED PR with exactly that head. A CLOSED PR never counts. Its branch
+  merge or rebase is in progress, and it is merged: its HEAD is on `origin/<default>`, or on the
+  branch it started from, after a fetch of both (that branch does not count while it is the
+  worktree's own upstream: work pushed to a pull request's branch is not merged), or `gh` shows a MERGED PR with exactly that head. A CLOSED PR never counts. Its branch
   goes with `update-ref -d` against the checked OID. A worktree that holds another registered
   worktree inside it is skipped (git would delete both). On Windows `gc` and `rm` first remove
   the junctions and directory symlinks in the worktree, only the links: git would delete what
@@ -240,6 +242,10 @@ lists those git repos; a trailing `/*` takes every direct subdirectory that is a
   listed.
 - **Default branch:** `origin/HEAD` names it; there is no `main`/`master` guess. Without it the
   state is `unknown` (fix: `git remote set-head origin -a`) and `wt add` asks for `--base`.
+- **A repo with no `origin`** is compared with its local main branch: the one `git config
+  kitchen.mainBranch <branch>` names, else the only one of `main` and `master`; never the
+  branch the main checkout is on. `wt list` then reads `against local main`. With both or
+  neither, the state is `unknown` until the setting is there.
 - **Network:** `wt list` reads local refs and makes no `gh` calls (`--fetch` to fetch and ask
   `gh`); `gc` fetches `origin <default>` into `refs/remotes/origin/<default>` by an explicit
   refspec (20 s, no prompts, `--no-prune`); `gh` calls time out after 10 s. A failed fetch makes

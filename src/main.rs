@@ -206,7 +206,8 @@ enum Cmd {
     },
     /// Send text to an agent's pane as a prompt.
     Message {
-        agent: i64,
+        /// An agent's id, or `sous`: a cook's own sous.
+        agent: String,
         #[arg(long)]
         text: String,
     },
@@ -339,6 +340,9 @@ enum StepsAction {
 enum HookKind {
     /// `SubagentStart` / `SubagentStop`: record a cook's commis.
     Subagent,
+    /// `Stop`: an agent that ends its turn with a question in plain text is sent back once to
+    /// ask it on the pass.
+    Stop,
 }
 
 #[derive(Subcommand)]
@@ -563,7 +567,7 @@ fn bus() -> anyhow::Result<String> {
 
 /// Claude Code hook entry. It must never slow down or fail the cook: no config sync, no
 /// Herdr client, a short ledger lock wait, errors only to `<state>/hooks.log`.
-fn hook_subagent() {
+fn hook(kind: HookKind) {
     use std::io::{Read, Write};
     let Ok(home) = config::resolve_home() else {
         return;
@@ -580,7 +584,17 @@ fn hook_subagent() {
         let pane = std::env::var("HERDR_PANE_ID")
             .ok()
             .filter(|s| !s.is_empty());
-        commands::hooks::subagent(&ledger, pane.as_deref(), &payload)
+        match kind {
+            HookKind::Subagent => commands::hooks::subagent(&ledger, pane.as_deref(), &payload),
+            HookKind::Stop => {
+                if let Some(out) =
+                    commands::plain_question::stop(&ledger, pane.as_deref(), &payload)?
+                {
+                    println!("{out}");
+                }
+                Ok(())
+            }
+        }
     })();
     let _ = std::fs::create_dir_all(&state);
     if let Err(e) = res
@@ -589,11 +603,7 @@ fn hook_subagent() {
             .append(true)
             .open(state.join("hooks.log"))
     {
-        let _ = writeln!(
-            f,
-            "{} subagent hook: {e:#}",
-            chrono::Local::now().format("%F %T")
-        );
+        let _ = writeln!(f, "{} hook: {e:#}", chrono::Local::now().format("%F %T"));
     }
 }
 
@@ -619,8 +629,8 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         }
         .into());
     }
-    if let Cmd::Hook { .. } = cmd {
-        hook_subagent();
+    if let Cmd::Hook { kind } = cmd {
+        hook(kind);
         return Ok(String::new());
     }
     if let Cmd::Tui = cmd {
@@ -766,7 +776,10 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         Cmd::Open { qid } => commands::answer::open(&c, qid),
         Cmd::Delegate { qid } => commands::pass::delegate(&c, qid),
         Cmd::Snooze { qid, minutes } => commands::pass::snooze(&c, qid, minutes),
-        Cmd::Message { agent, text } => commands::agent::message(&c, agent, &text),
+        Cmd::Message { agent, text } => {
+            let id = commands::agent::recipient(&c, &agent)?;
+            commands::agent::message(&c, id, &text)
+        }
         Cmd::NudgeRetro { agent } => commands::agent::nudge_retro(&c, agent),
         Cmd::Wake { agent } => commands::agent::wake(&c, agent),
         Cmd::Stop { agent } => commands::agent::stop(&c, agent),

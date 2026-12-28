@@ -2,6 +2,7 @@
 //! labels in sync and samples cost. One instance per Herdr session.
 
 mod closing;
+mod context;
 pub mod logic;
 
 use std::collections::HashMap;
@@ -1313,6 +1314,9 @@ fn tick_with(
         }
         if let Err(e) = deliver_handoffs(api, ledger, &snap) {
             log(format!("handoffs: {e:#}"));
+        }
+        if let Err(e) = context::warn(ledger, &agents) {
+            log(format!("context warnings: {e:#}"));
         }
         if let Err(e) = deliver_queued(api, ledger, &snap) {
             log(format!("queued messages: {e:#}"));
@@ -2969,6 +2973,7 @@ mod tests {
             branch: "kitchen/t-1".into(),
             created_oid: "abc".into(),
             is_cwd: false,
+            base: None,
         })
         .unwrap();
         l.finish_task(cook, "done", None, None, "—").unwrap();

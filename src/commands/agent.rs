@@ -167,6 +167,25 @@ fn fresh_opening(ctx: &Ctx, a: &Agent) -> anyhow::Result<String> {
     crate::agent::role_opening(crate::agent::of(a), &ctx.state_dir, a.role, tenant)
 }
 
+/// Whom `kitchen message <to>` names: an agent's id, or `sous`, the live sous of the calling
+/// agent's tenant (a cook does not know its id).
+pub fn recipient(ctx: &Ctx, to: &str) -> anyhow::Result<i64> {
+    if to != "sous" {
+        return to
+            .parse()
+            .map_err(|_| anyhow::anyhow!("{to}: give an agent's id, or `sous`"));
+    }
+    let tenant = ctx
+        .caller()?
+        .filter(|a| a.role == Role::Cook)
+        .and_then(|a| a.tenant)
+        .ok_or_else(|| anyhow::anyhow!("`message sous` is for a cook, run in its pane"))?;
+    let sous = ctx.ledger.sous_of(&tenant)?;
+    Ok(sous
+        .ok_or_else(|| anyhow::anyhow!("tenant {tenant} has no live sous; ask the human instead"))?
+        .id)
+}
+
 pub fn message(ctx: &Ctx, id: i64, text: &str) -> anyhow::Result<String> {
     let a = load_agent(ctx, id)?;
     if a.role == Role::Commis {
@@ -834,6 +853,21 @@ mod tests {
         k.ledger.set_kind(cook, "codex").unwrap();
         compact(&k.ctx(None), cook).unwrap();
         assert_eq!(k.api.count("agent_prompt p1 /compact"), 1);
+    }
+
+    #[test]
+    fn a_cook_writes_to_its_own_sous() {
+        let k = Kit::new();
+        let sous = k.agent(Role::Sous, "ps");
+        k.agent(Role::Cook, "p1");
+        let c = k.ctx(Some("p1"));
+        assert_eq!(recipient(&c, "sous").unwrap(), sous);
+        assert_eq!(recipient(&c, "7").unwrap(), 7);
+        assert!(recipient(&c, "chef").is_err());
+        assert!(recipient(&k.ctx(None), "sous").is_err(), "whose?");
+        k.ledger.close_agent(sous, "test").unwrap();
+        let e = recipient(&c, "sous").unwrap_err().to_string();
+        assert!(e.contains("no live sous"), "{e}");
     }
 
     #[test]

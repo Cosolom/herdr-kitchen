@@ -2087,7 +2087,8 @@ impl Ledger {
             agent_id,
         )?;
         self.conn.execute(
-            "UPDATE agents SET task_id = ?2, title = ?3 WHERE id = ?1",
+            // The context stays, so a task begun above a threshold is warned of it anew.
+            "UPDATE agents SET task_id = ?2, title = ?3, ctx_warned_k = 0 WHERE id = ?1",
             params![agent_id, task_id, title],
         )?;
         Ok(())
@@ -2136,15 +2137,58 @@ impl Ledger {
         Ok(())
     }
 
-    pub fn retro_recorded(&self, agent_id: i64) -> anyhow::Result<bool> {
+    /// When the agent's first task with no retro written since its start began: the context
+    /// peak from then on decides whether `done` needs a retro. An earlier task that grew past
+    /// the threshold after its `done` still counts; one whose retro is written does not. None:
+    /// a retro covers the newest task.
+    pub fn retro_due_since(&self, agent_id: i64) -> anyhow::Result<Option<String>> {
         Ok(self.conn.query_row(
-            // A cook on its next task: only a retro written since that task started counts.
-            "SELECT COUNT(*) FROM retros r WHERE r.agent_id = ?1
-               AND r.created_at >= COALESCE(
-                   (SELECT MAX(t.started_at) FROM tasks t WHERE t.agent_id = ?1 AND t.ended_at IS NULL), '')",
+            "SELECT MIN(started_at) FROM tasks WHERE agent_id = ?1 AND started_at > COALESCE(
+                 (SELECT created_at FROM retros WHERE agent_id = ?1), '')",
             [agent_id],
-            |r| r.get::<_, i64>(0),
-        )? > 0)
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Tests only: when the agent's tasks (oldest first) started and its retro was written.
+    #[cfg(test)]
+    pub fn backdate(
+        &self,
+        agent_id: i64,
+        starts: &[String],
+        retro: Option<String>,
+    ) -> anyhow::Result<()> {
+        for (i, at) in starts.iter().enumerate() {
+            self.conn.execute(
+                "UPDATE tasks SET started_at = ?2 WHERE id =
+                     (SELECT id FROM tasks WHERE agent_id = ?1 ORDER BY id LIMIT 1 OFFSET ?3)",
+                params![agent_id, at, i as i64],
+            )?;
+        }
+        if let Some(at) = retro {
+            self.conn.execute(
+                "UPDATE retros SET created_at = ?2 WHERE agent_id = ?1",
+                params![agent_id, at],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The highest context threshold (k tokens) the cook was warned of on its task; 0: none.
+    pub fn ctx_warned(&self, agent_id: i64) -> anyhow::Result<u32> {
+        Ok(self.conn.query_row(
+            "SELECT ctx_warned_k FROM agents WHERE id = ?1",
+            [agent_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_ctx_warned(&self, agent_id: i64, k: u32) -> anyhow::Result<()> {
+        self.conn.execute(
+            "UPDATE agents SET ctx_warned_k = ?2 WHERE id = ?1",
+            params![agent_id, k],
+        )?;
+        Ok(())
     }
 
     /// Session of the newest agent of `role` that had one (open or closed): the conversation a
@@ -2740,13 +2784,13 @@ mod tests {
         let a = cook(&l, "t", "p1");
         l.create_task("t", "T-1", "x", a).unwrap();
         l.set_retro(a, "r1.md").unwrap();
-        assert!(l.retro_recorded(a).unwrap());
+        assert!(l.retro_due_since(a).unwrap().is_none());
         l.finish_task(a, "done", None, None, "✓").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5)); // distinct timestamps
         l.start_next_task(a, "T-2", "y").unwrap();
-        assert!(!l.retro_recorded(a).unwrap());
+        assert!(l.retro_due_since(a).unwrap().is_some());
         l.set_retro(a, "r2.md").unwrap();
-        assert!(l.retro_recorded(a).unwrap());
+        assert!(l.retro_due_since(a).unwrap().is_none());
     }
 
     #[test]
@@ -2909,9 +2953,9 @@ mod tests {
         let l = Ledger::open_memory().unwrap();
         let a = cook(&l, "t", "p1");
         l.create_task("t", "T-1", "Do it", a).unwrap();
-        assert!(!l.retro_recorded(a).unwrap());
+        assert!(l.retro_due_since(a).unwrap().is_some());
         l.set_retro(a, "C:/r.md").unwrap();
-        assert!(l.retro_recorded(a).unwrap());
+        assert!(l.retro_due_since(a).unwrap().is_none());
         l.finish_task(a, "done", Some(12), Some(34_000), "✓")
             .unwrap();
         let t = l.task_of(a).unwrap().unwrap();

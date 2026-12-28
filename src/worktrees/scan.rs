@@ -98,8 +98,104 @@ impl Gh for RealGh {
 #[derive(Debug, Clone)]
 pub struct Facts {
     pub fetched: Result<(), String>,
-    /// `main`, `master`, ... (the branch name on `origin`).
+    /// `main`, `master`, ... (the branch name on `origin`, or here when `local`).
     pub default: Option<String>,
+    /// The repo has no `origin`: `default` is a branch of its own.
+    pub local: bool,
+}
+
+impl Facts {
+    /// The default branch as git names it from anywhere: `origin/main`, or a local `main`.
+    pub fn base(&self) -> Option<String> {
+        let d = self.default.as_ref()?;
+        Some(if self.local {
+            d.clone()
+        } else {
+            format!("origin/{d}")
+        })
+    }
+
+    fn refname(&self) -> Option<String> {
+        let d = self.default.as_ref()?;
+        Some(if self.local {
+            format!("refs/heads/{d}")
+        } else {
+            format!("refs/remotes/origin/{d}")
+        })
+    }
+}
+
+/// The branch a worktree was started from, as it is now.
+#[derive(Debug, Clone)]
+pub struct Base {
+    /// `origin/release`, or a local `dev`.
+    pub name: String,
+    refname: String,
+    /// An error: it could not be fetched, or is gone.
+    fetched: Result<(), String>,
+}
+
+fn has_ref(top: &Path, name: &str) -> bool {
+    git(top, &["show-ref", "--verify", "--quiet", name], None).is_ok()
+}
+
+/// The branch a start point given to `wt add --base` names, to be recorded: `origin/release`,
+/// or a local `dev`. None for a tag or a commit.
+pub fn branch_of(top: &Path, start: &str) -> Option<String> {
+    let full = git(top, &["rev-parse", "--symbolic-full-name", start], None).ok()?;
+    full.strip_prefix("refs/remotes/")
+        .or_else(|| full.strip_prefix("refs/heads/"))
+        .map(str::to_string)
+}
+
+/// A recorded base now, fetched first when `fetch`. A local branch that is also on `origin`
+/// is compared there: pull requests are merged there, the local one may be behind.
+pub fn base(repo: &Repo, recorded: &str, fetch: bool) -> Base {
+    let top = repo.dir();
+    let on_origin = format!("origin/{recorded}");
+    let remote = [recorded, on_origin.as_str()]
+        .into_iter()
+        .find(|b| has_ref(&top, &format!("refs/remotes/{b}")));
+    if let Some(name) = remote {
+        let fetched = match name.split_once('/') {
+            Some((remote, branch)) if fetch => fetch_branch(&top, remote, branch),
+            _ => Ok(()),
+        };
+        return Base {
+            name: name.to_string(),
+            refname: format!("refs/remotes/{name}"),
+            fetched: fetched.map_err(|e| format!("base {name}: {e}")),
+        };
+    }
+    let refname = format!("refs/heads/{recorded}");
+    Base {
+        name: recorded.to_string(),
+        fetched: if has_ref(&top, &refname) {
+            Ok(())
+        } else {
+            Err(format!("its base {recorded} is gone"))
+        },
+        refname,
+    }
+}
+
+fn has_origin(top: &Path) -> bool {
+    git(top, &["remote", "get-url", "origin"], None).is_ok()
+}
+
+/// The main branch of a repo with no `origin`: the one `git config kitchen.mainBranch` names,
+/// else the only one of `main` and `master` there is. Never the current HEAD: the main
+/// checkout may be on any branch.
+fn local_main(top: &Path) -> Option<String> {
+    let is_branch = |b: &str| has_ref(top, &format!("refs/heads/{b}"));
+    if let Ok(b) = git(top, &["config", "--get", "kitchen.mainBranch"], None) {
+        return Some(b).filter(|b| is_branch(b));
+    }
+    match (is_branch("main"), is_branch("master")) {
+        (true, false) => Some("main".into()),
+        (false, true) => Some("master".into()),
+        _ => None,
+    }
 }
 
 /// The branch `origin/HEAD` names; no guessing (`main`/`master`) when it is unset.
@@ -117,36 +213,50 @@ fn default_branch(top: &Path) -> Option<String> {
 /// Why a repo has no default branch, with the fix.
 pub const NO_DEFAULT: &str = "no origin/HEAD (`git remote set-head origin -a`)";
 
+/// Why a repo with no `origin` has no main branch, with the fix.
+pub const NO_MAIN: &str =
+    "no origin and no single main or master (`git config kitchen.mainBranch <branch>`)";
+
 /// Facts from local refs only (no network).
 pub fn local_facts(repo: &Repo) -> Facts {
+    let top = repo.dir();
+    if !has_origin(&top) {
+        let default = local_main(&top);
+        return Facts {
+            fetched: default.as_ref().map(|_| ()).ok_or(NO_MAIN.into()),
+            default,
+            local: true,
+        };
+    }
+    let default = default_branch(&top);
     Facts {
-        fetched: Ok(()),
-        default: default_branch(&repo.dir()),
+        fetched: default.as_ref().map(|_| ()).ok_or(NO_DEFAULT.into()),
+        default,
+        local: false,
     }
 }
 
-/// `git fetch origin <default>` into `refs/remotes/origin/<default>` whatever the configured
-/// refspec (20 s, no prune), then the facts.
-pub fn fetch(repo: &Repo) -> Facts {
-    let top = repo.dir();
-    let Some(default) = default_branch(&top) else {
-        return Facts {
-            fetched: Err(NO_DEFAULT.into()),
-            default: None,
-        };
-    };
-    let spec = format!("+refs/heads/{default}:refs/remotes/origin/{default}");
-    let fetched = git(
-        &top,
-        &["fetch", "-q", "--no-prune", "origin", &spec],
+/// `git fetch <remote> <branch>` into its remote-tracking ref whatever the configured refspec
+/// (20 s, no prune).
+fn fetch_branch(top: &Path, remote: &str, branch: &str) -> Result<(), String> {
+    let spec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    git(
+        top,
+        &["fetch", "-q", "--no-prune", remote, &spec],
         Some(FETCH_TIMEOUT),
     )
     .map(|_| ())
-    .map_err(|e| format!("fetch failed: {e}"));
-    Facts {
-        fetched,
-        default: Some(default),
+    .map_err(|e| format!("fetch failed: {e}"))
+}
+
+/// The facts with the default branch fetched from `origin` first; a repo without one has
+/// nothing to fetch.
+pub fn fetch(repo: &Repo) -> Facts {
+    let mut facts = local_facts(repo);
+    if let Some(d) = facts.default.as_ref().filter(|_| !facts.local) {
+        facts.fetched = fetch_branch(&repo.dir(), "origin", d);
     }
+    facts
 }
 
 /// Every linked worktree of `repos`, keyed by repo (`git worktree list --porcelain`).
@@ -264,10 +374,48 @@ pub fn ignored_count(path: &Path) -> usize {
         .map_or(0, |s| s.lines().filter(|l| l.starts_with("!!")).count())
 }
 
-/// The state of one worktree: Missing, InUse, Busy, Dirty, then the merge check.
+/// The base is the worktree's own branch or that branch's upstream (a cook continuing a
+/// pull request's branch): work pushed there is not merged by it.
+fn is_own(r: &Registered, base: &Base) -> bool {
+    let Some(b) = &r.branch else {
+        return false;
+    };
+    let upstream = git(
+        &r.path,
+        &[
+            "for-each-ref",
+            "--format=%(upstream)",
+            &format!("refs/heads/{b}"),
+        ],
+        None,
+    );
+    base.refname == format!("refs/heads/{b}")
+        || base.refname == format!("refs/remotes/origin/{b}")
+        || upstream.is_ok_and(|u| u == base.refname)
+}
+
+/// The base that says whether the worktree is merged; None: only the default branch does.
+fn telling<'b>(r: &Registered, facts: &Facts, base: Option<&'b Base>) -> Option<&'b Base> {
+    base.filter(|b| Some(&b.refname) != facts.refname().as_ref() && !is_own(r, b))
+}
+
+/// What the merge check compared with, when it is not `origin`'s default branch.
+pub fn against(r: &Registered, facts: &Facts, base: Option<&Base>) -> Option<String> {
+    let local = |name: &str| format!("local {name}");
+    match telling(r, facts, base) {
+        Some(b) if b.refname.starts_with("refs/heads/") => Some(local(&b.name)),
+        Some(b) => Some(b.name.clone()),
+        None if facts.local => facts.default.as_deref().map(local),
+        None => None,
+    }
+}
+
+/// The state of one worktree: Missing, InUse, Busy, Dirty, then the merge check: against the
+/// default branch and, when the worktree was started from another one, against that `base`.
 pub fn classify(
     r: &Registered,
     facts: &Facts,
+    base: Option<&Base>,
     gh: &dyn Gh,
     in_use: bool,
     settings_src: Option<&Path>,
@@ -286,23 +434,27 @@ pub fn classify(
         Ok(false) => {}
         Err(e) => return State::Unknown(format!("status failed: {e}")),
     }
-    if let Err(e) = &facts.fetched {
-        return State::Unknown(e.clone());
-    }
-    let Some(default) = &facts.default else {
-        return State::Unknown(NO_DEFAULT.into());
+    let on = |refname: &String| {
+        git(
+            &r.path,
+            &["merge-base", "--is-ancestor", "HEAD", refname],
+            None,
+        )
+        .is_ok()
     };
-    let base = format!("refs/remotes/origin/{default}");
-    if git(
-        &r.path,
-        &["merge-base", "--is-ancestor", "HEAD", &base],
-        None,
-    )
-    .is_ok()
-    {
+    let default = facts.fetched.is_ok().then(|| facts.refname()).flatten();
+    let base = telling(r, facts, base);
+    let from = base.filter(|b| b.fetched.is_ok()).map(|b| &b.refname);
+    if default.iter().chain(from).any(on) {
         return State::Merged;
     }
+    // What its own commits are counted from.
+    let Some(start) = from.or(default.as_ref()) else {
+        let why = facts.fetched.as_ref().err().cloned();
+        return State::Unknown(why.unwrap_or_else(|| NO_DEFAULT.into()));
+    };
     let pr = match &r.branch {
+        Some(_) if facts.local => Pr::None,
         Some(b) => match gh.pr(&r.repo.dir(), b) {
             Ok(Some((Pr::Merged, oid))) if oid == r.head => return State::Merged,
             Ok(Some((p, _))) => p,
@@ -311,9 +463,12 @@ pub fn classify(
         },
         None => Pr::None,
     };
+    if let Some(Err(e)) = base.map(|b| &b.fetched) {
+        return State::Unknown(e.clone());
+    }
     let ahead = git(
         &r.path,
-        &["rev-list", "--count", &format!("{base}..HEAD")],
+        &["rev-list", "--count", &format!("{start}..HEAD")],
         None,
     )
     .ok()
@@ -370,7 +525,186 @@ mod tests {
     }
 
     fn state(r: &Registered, gh: &dyn Gh) -> State {
-        classify(r, &fetch(&r.repo), gh, false, None)
+        classify(r, &fetch(&r.repo), None, gh, false, None)
+    }
+
+    /// The state of a worktree recorded as started from `from`, after a fetch.
+    fn state_from(r: &Registered, from: &str) -> State {
+        let b = base(&r.repo, from, true);
+        classify(r, &fetch(&r.repo), Some(&b), &NoGh, false, None)
+    }
+
+    /// A branch `name` on origin with a commit of its own; the clone knows it.
+    fn origin_branch(c: &Path, name: &str) {
+        run(c, &["checkout", "-q", "-b", name]);
+        commit(c, "of-the-branch");
+        run(c, &["push", "-q", "origin", name]);
+        run(c, &["checkout", "-q", "main"]);
+        run(c, &["branch", "-q", "-D", name]);
+    }
+
+    #[test]
+    fn a_worktree_is_merged_once_it_is_on_the_branch_it_started_from() {
+        let d = tempfile::tempdir().unwrap();
+        let c = clone_with_origin(d.path());
+        origin_branch(&c, "release");
+        let wt = c.join(".claude").join("worktrees").join("x");
+        let p = wt.to_string_lossy().into_owned();
+        run(
+            &c,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--no-track",
+                &p,
+                "-b",
+                "x",
+                "origin/release",
+            ],
+        );
+        commit(&wt, "work");
+        let r = only(&repo(&c));
+        assert!(
+            matches!(
+                state_from(&r, "origin/release"),
+                State::Unmerged { ahead: 1, .. }
+            ),
+            "its own commit, not the release's: {:?}",
+            state_from(&r, "origin/release")
+        );
+        // Merged into release elsewhere: only the fetch tells.
+        run(&wt, &["push", "-q", "origin", "HEAD:release"]);
+        run(
+            &c,
+            &["update-ref", "refs/remotes/origin/release", "origin/main"],
+        );
+        assert_eq!(state_from(&r, "origin/release"), State::Merged);
+        assert!(
+            matches!(state(&r, &NoGh), State::Unmerged { ahead: 2, .. }),
+            "not on main"
+        );
+        let b = base(&r.repo, "release", false);
+        assert_eq!(
+            b.name, "origin/release",
+            "a local name is looked up on origin"
+        );
+        assert_eq!(
+            against(&r, &fetch(&r.repo), Some(&b)).as_deref(),
+            Some("origin/release")
+        );
+    }
+
+    #[test]
+    fn a_branch_is_not_merged_by_being_on_its_own_upstream() {
+        let d = tempfile::tempdir().unwrap();
+        let c = clone_with_origin(d.path());
+        origin_branch(&c, "pr-7");
+        let wt = c.join(".claude").join("worktrees").join("x");
+        let p = wt.to_string_lossy().into_owned();
+        run(
+            &c,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--track",
+                &p,
+                "-b",
+                "x",
+                "origin/pr-7",
+            ],
+        );
+        commit(&wt, "work");
+        run(&wt, &["push", "-q", "origin", "HEAD:pr-7"]);
+        let r = only(&repo(&c));
+        let s = state_from(&r, "origin/pr-7");
+        assert!(matches!(s, State::Unmerged { ahead: 2, .. }), "{s:?}");
+        // The same without tracking, once the branch is pushed under its own name.
+        run(&wt, &["branch", "--unset-upstream"]);
+        run(&wt, &["push", "-q", "origin", "HEAD:x"]);
+        let s = state_from(&r, "origin/x");
+        assert!(matches!(s, State::Unmerged { .. }), "{s:?}");
+    }
+
+    #[test]
+    fn a_base_gone_from_origin_is_unknown_until_the_work_is_on_the_default() {
+        let d = tempfile::tempdir().unwrap();
+        let c = clone_with_origin(d.path());
+        origin_branch(&c, "feature");
+        let wt = add_wt(&c, "x");
+        commit(&wt, "work");
+        run(&c, &["push", "-q", "origin", "--delete", "feature"]);
+        let r = only(&repo(&c));
+        let s = state_from(&r, "origin/feature");
+        assert!(
+            matches!(&s, State::Unknown(e) if e.contains("feature")),
+            "{s:?}"
+        );
+        run(&wt, &["push", "-q", "origin", "HEAD:main"]);
+        assert_eq!(state_from(&r, "origin/feature"), State::Merged);
+    }
+
+    #[test]
+    fn branch_of_names_branches_only() {
+        let d = tempfile::tempdir().unwrap();
+        let c = clone_with_origin(d.path());
+        run(&c, &["tag", "v1"]);
+        let oid = run(&c, &["rev-parse", "HEAD"]);
+        let b = |s: &str| branch_of(&c, s);
+        assert_eq!(b("origin/main").as_deref(), Some("origin/main"));
+        assert_eq!(b("origin/HEAD").as_deref(), Some("origin/main"));
+        assert_eq!(b("main").as_deref(), Some("main"));
+        assert_eq!((b("v1"), b(&oid), b("nope")), (None, None, None));
+    }
+
+    #[test]
+    fn without_origin_the_local_main_is_compared_with() {
+        let d = tempfile::tempdir().unwrap();
+        let c = init(&d.path().join("solo"));
+        let wt = add_wt(&c, "x");
+        commit(&wt, "work");
+        // The main checkout is on the very branch: its HEAD says nothing.
+        run(&c, &["checkout", "-q", "-b", "side"]);
+        run(&c, &["merge", "-q", "--ff-only", "x"]);
+        let r = only(&repo(&c));
+        let facts = fetch(&r.repo);
+        assert_eq!(facts.base().as_deref(), Some("main"));
+        assert!(facts.fetched.is_ok(), "nothing to fetch");
+        assert_eq!(against(&r, &facts, None).as_deref(), Some("local main"));
+        let s = state(&r, &NoGh);
+        assert!(
+            matches!(
+                s,
+                State::Unmerged {
+                    ahead: 1,
+                    pr: Pr::None,
+                    ..
+                }
+            ),
+            "{s:?}"
+        );
+        run(&c, &["branch", "-f", "main", "x"]);
+        assert_eq!(state(&r, &NoGh), State::Merged);
+    }
+
+    #[test]
+    fn without_origin_an_unclear_main_branch_needs_the_setting() {
+        let d = tempfile::tempdir().unwrap();
+        let c = init(&d.path().join("solo"));
+        run(&c, &["branch", "master"]);
+        run(&c, &["branch", "trunk"]);
+        add_wt(&c, "x");
+        let r = only(&repo(&c));
+        let s = state(&r, &NoGh);
+        assert!(
+            matches!(&s, State::Unknown(e) if e.contains("kitchen.mainBranch")),
+            "{s:?}"
+        );
+        run(&c, &["config", "kitchen.mainBranch", "trunk"]);
+        assert_eq!(state(&r, &NoGh), State::Merged);
+        run(&c, &["config", "kitchen.mainBranch", "gone"]);
+        assert!(matches!(state(&r, &NoGh), State::Unknown(_)));
     }
 
     #[test]
@@ -527,12 +861,12 @@ mod tests {
         std::fs::write(wt.join(".claude").join("settings.local.json"), "{\"a\":1}").unwrap();
         let r = only(&repo(&c));
         assert_eq!(
-            classify(&r, &fetch(&r.repo), &NoGh, false, Some(&src)),
+            classify(&r, &fetch(&r.repo), None, &NoGh, false, Some(&src)),
             State::Merged
         );
         std::fs::write(wt.join(".claude").join("settings.local.json"), "{\"a\":2}").unwrap();
         assert_eq!(
-            classify(&r, &fetch(&r.repo), &NoGh, false, Some(&src)),
+            classify(&r, &fetch(&r.repo), None, &NoGh, false, Some(&src)),
             State::Dirty
         );
     }
@@ -553,11 +887,16 @@ mod tests {
     }
 
     #[test]
-    fn no_origin_is_unknown() {
+    fn an_origin_without_a_head_is_unknown() {
         let d = tempfile::tempdir().unwrap();
-        let c = init(&d.path().join("solo"));
+        let c = clone_with_origin(d.path());
+        run(&c, &["remote", "set-head", "origin", "-d"]);
         add_wt(&c, "x");
-        assert!(matches!(state(&only(&repo(&c)), &NoGh), State::Unknown(_)));
+        let s = state(&only(&repo(&c)), &NoGh);
+        assert!(
+            matches!(&s, State::Unknown(e) if e.contains("set-head")),
+            "{s:?}"
+        );
     }
 
     #[test]
@@ -578,7 +917,7 @@ mod tests {
         let wt = add_wt(&c, "x");
         let r = only(&repo(&c));
         assert_eq!(
-            classify(&r, &fetch(&r.repo), &NoGh, true, None),
+            classify(&r, &fetch(&r.repo), None, &NoGh, true, None),
             State::InUse
         );
         run(&c, &["worktree", "lock", &wt.to_string_lossy()]);
