@@ -59,5 +59,6 @@ color with a `#5a5032` frame; since 2026-12-05, before that a filled block one r
 three rows (segment frames above and below), the selected card gets a thick cream frame.
 The pass (2026-12-22) follows `Pass`: framed cards, question, terminal, options and buttons. The
 terminal box shows only what is above the dialog. On a low screen the terminal goes first, then the
-options' frames, then the question's end (`… N more lines`); a queue that does not fit is two plain
-lines an item.
+options' frames, then the question's end (`… N more lines`). The queue keeps its
+cards at any height (since 2026-12-28): it scrolls after the selection, `↑ N more` / `↓ N more`
+count the cards off the screen.

@@ -1287,15 +1287,50 @@ fn a_low_screen_keeps_every_option_and_the_buttons() {
 }
 
 #[test]
-fn a_long_queue_falls_back_to_two_lines_an_item() {
+fn a_long_queue_keeps_its_cards_and_scrolls_to_the_selection() {
+    // Found live: a queue at the edge of the screen flipped between cards and plain lines.
     let m = pass_model((1..=8).map(|i| question(i, 7, QKind::Dialog)).collect());
-    let (b, hits) = render_hits(&pass_app(&m), &m, 140, 26);
-    assert_eq!(
-        hit_at(&b, &hits, "8 ●", "8"),
-        Some(Target::PassRow(8)),
-        "{}",
-        text(&b)
-    );
+    let mut a = pass_app(&m);
+    let rows = |a: &App, h: u16| -> (Vec<i64>, String) {
+        let (b, hits) = render_hits(a, &m, 140, h);
+        let mut seen = vec![];
+        for y in 0..h {
+            if let Some(Target::PassRow(q)) = hits.at(4, y)
+                && !seen.contains(q)
+            {
+                seen.push(*q);
+            }
+        }
+        (seen, text(&b))
+    };
+    // Whatever the height, the first card is as tall and stands on the same rows.
+    let card = |h: u16| {
+        let (_, hits) = render_hits(&a, &m, 140, h);
+        (0..h)
+            .filter(|y| hits.at(4, *y) == Some(&Target::PassRow(1)))
+            .collect::<Vec<_>>()
+    };
+    let tall = card(80);
+    assert!(tall.len() > 2, "{tall:?}");
+    for h in 20..80 {
+        assert_eq!(card(h), tall, "{h}");
+    }
+    let (seen, t) = rows(&a, 26);
+    assert_eq!(seen[0], 1);
+    assert!(seen.len() < 8, "{seen:?}");
+    assert!(t.contains(&format!("↓ {} more", 8 - seen.len())), "{t}");
+    // The last one selected is on the screen, with the ones above it counted.
+    a.sel_pass = Some(8);
+    let (last, t) = rows(&a, 26);
+    assert_eq!(last.last(), Some(&8), "{t}");
+    assert!(t.contains(&format!("↑ {} more", 8 - last.len())), "{t}");
+    // Another card on the screen selected: the list does not move under the mouse.
+    a.sel_pass = Some(last[0]);
+    assert_eq!(rows(&a, 26).0, last);
+    // All fit again: from the first, nothing counted.
+    let (all, t) = rows(&a, 80);
+    assert_eq!(all, (1..=8).collect::<Vec<_>>());
+    assert!(!t.contains(" more"), "{t}");
 }
 
 #[test]

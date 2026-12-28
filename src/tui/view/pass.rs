@@ -171,7 +171,24 @@ fn card(item: PassItem, w: usize, app: &App, m: &Model) -> Option<Card> {
     })
 }
 
-/// The queue. Cards in frames; when they do not all fit, two plain lines each.
+/// The first card shown of a queue taller than its room: `top` moved only as far as the
+/// selected card needs to be whole on the screen, and back when rows would stay empty.
+fn first_card(heights: &[usize], selected: Option<usize>, top: usize, room: usize) -> usize {
+    let mut top = top.min(heights.len().saturating_sub(1));
+    if let Some(sel) = selected {
+        top = top.min(sel);
+        while top < sel && heights[top..=sel].iter().sum::<usize>() > room {
+            top += 1;
+        }
+    }
+    while top > 0 && heights[top - 1..].iter().sum::<usize>() <= room {
+        top -= 1;
+    }
+    top
+}
+
+/// The queue: cards in frames, always. Those that do not fit are scrolled to and counted, so
+/// one line more or less never redraws the whole list another way.
 fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let block = Block::default()
         .borders(Borders::RIGHT)
@@ -211,14 +228,8 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
         );
         y + h
     };
-    let mut y = put(
-        f,
-        inner.y,
-        vec![Line::styled(
-            fit(" order: tenant priority → age", w),
-            fg(DIM),
-        )],
-    );
+    let order = " order: tenant priority → age";
+    let mut y = put(f, inner.y, vec![Line::styled(fit(order, w), fg(DIM))]);
     if m.pass.is_empty() {
         y = put(f, y, vec![Line::styled(" nothing waits for you", fg(DIM))]);
     }
@@ -229,60 +240,66 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
         .filter_map(|item| card(item, text_w, app, m))
         .collect();
     let room = usize::from(inner.bottom().saturating_sub(y));
-    let framed = cards.iter().map(|c| c.lines.len() + 2).sum::<usize>() + foot.len() <= room;
+    let heights: Vec<usize> = cards.iter().map(|c| c.lines.len() + 2).collect();
+    let whole = heights.iter().sum::<usize>() + foot.len() <= room;
     let selected = |c: &Card| app.pass_at() == Some(c.item);
-    // Two rows each now: past the screen's end the list starts further down, so the selected
-    // card is on it.
-    let skip = match cards.iter().position(selected) {
-        Some(i) if !framed => (i + 1).saturating_sub(room / 2),
-        _ => 0,
+    // The rows the cards may take: below them the count of those further down, then the foot.
+    let list = if whole {
+        room
+    } else {
+        foot.truncate(room / 3);
+        room.saturating_sub(foot.len() + 1)
     };
-    for c in cards.into_iter().skip(skip) {
+    let top = if whole {
+        0
+    } else {
+        let sel = cards.iter().position(selected);
+        first_card(&heights, sel, app.pass_top.get(), list)
+    };
+    app.pass_top.set(top);
+    if top > 0 {
+        let up = format!("↑ {top} more ");
+        let left = fit(order, w.saturating_sub(up.width()));
+        let gap = w.saturating_sub(left.width() + up.width());
+        let line = Line::styled(format!("{left}{}{up}", " ".repeat(gap)), fg(DIM));
+        put(f, inner.y, vec![line]);
+    }
+    let start = y;
+    let end = y + list as u16;
+    let mut below = cards.len() - top;
+    for c in cards.into_iter().skip(top) {
         let selected = selected(&c);
-        let h =
-            if framed { c.lines.len() as u16 + 2 } else { 2 }.min(inner.bottom().saturating_sub(y));
-        if h == 0 {
-            break;
+        // Whole cards only, but for a first one taller than the list itself.
+        let mut h = c.lines.len() as u16 + 2;
+        if y + h > end {
+            if y > start || y >= end {
+                break;
+            }
+            h = end - y;
         }
+        below -= 1;
         let area = Rect {
             x: inner.x + 1,
             y,
             width: inner.width.saturating_sub(2),
             height: h,
         };
-        let bg = if selected {
-            SELECTED_BG
-        } else if framed {
-            PANEL_BG
-        } else {
-            SIDE_BG
-        };
-        let mut block = Block::default()
+        let bg = if selected { SELECTED_BG } else { PANEL_BG };
+        let block = Block::default()
             .padding(Padding::horizontal(1))
-            .style(St::default().bg(bg));
-        if framed {
-            block = block
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(fg(if c.sent {
-                    SOUS
-                } else if selected {
-                    c.color
-                } else {
-                    BORDER
-                }));
-        }
+            .style(St::default().bg(bg))
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(fg(if c.sent {
+                SOUS
+            } else if selected {
+                c.color
+            } else {
+                BORDER
+            }));
         let body = block.inner(area);
-        let mut lines = c.lines;
-        if !framed {
-            lines.truncate(2);
-            // Plain rows: the text dim, the head as it is.
-            if let Some(t) = lines.get_mut(1) {
-                t.style = fg(DIM);
-            }
-        }
         f.render_widget(block, area);
-        f.render_widget(Paragraph::new(lines), body);
+        f.render_widget(Paragraph::new(c.lines), body);
         hits.add(
             area,
             match c.item {
@@ -291,6 +308,13 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) 
             },
         );
         y += h;
+    }
+    if !whole {
+        let more = match below {
+            0 => Line::default(),
+            n => Line::styled(format!(" ↓ {n} more"), fg(DIM)),
+        };
+        y = put(f, end, vec![more]);
     }
     put(f, y, foot);
 }

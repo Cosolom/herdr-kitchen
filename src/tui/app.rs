@@ -922,6 +922,9 @@ pub struct App {
     /// go, both as of the last drawn frame (set by the view, which keeps the selection visible).
     pub brigade_top: std::cell::Cell<usize>,
     pub brigade_max: std::cell::Cell<usize>,
+    /// The pass queue's first card on screen as of the last drawn frame (set by the view, which
+    /// keeps the selected card visible).
+    pub pass_top: std::cell::Cell<usize>,
     /// The wheel scrolled the brigade while this row was selected: the view may leave it off
     /// screen until a key or another selection.
     brigade_free: Option<NodeKey>,

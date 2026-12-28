@@ -388,6 +388,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   an answer left in the field is undelivered, no longer "moved on" with a new question. Found
   live: a cook's third tab back on the pass with the answer as `✎ typed, not sent`. Not yet
   seen live (no ledger migration; reload is the author's call).
+- **The pass's queue keeps its cards** (2026-12-28): a queue taller than the screen scrolls after
+  the selection (`App::pass_top`, `view::pass::first_card`), `↑ N more` / `↓ N more` count the
+  rest; it used to turn whole into two plain lines an item, back and forth with one line more or
+  less. Found live at 13 questions. Not yet seen live (no ledger migration; reload is the
+  author's call).
 - **The wheel scrolls the brigade, not its selection** (2026-12-26): the table and the cards
   keep their own scroll position (`App::brigade_top`); the selected row may leave the screen
   until a key or another selection (`App::brigade_follows`). On the pass, history and the
