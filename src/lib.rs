@@ -19,6 +19,7 @@ pub mod logline;
 pub mod maintenance;
 pub mod names;
 pub mod plan;
+pub mod proctree;
 pub mod subtasks;
 pub mod thread;
 pub mod transcript;

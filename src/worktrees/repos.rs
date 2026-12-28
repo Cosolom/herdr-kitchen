@@ -52,20 +52,10 @@ pub fn run(
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    let mut child = cmd.spawn()?;
+    let mut tree = crate::proctree::Tree::spawn(&mut cmd)?;
     // Read both pipes on threads: a full pipe would block git while we wait.
-    let mut out = child.stdout.take().expect("piped");
-    let mut err = child.stderr.take().expect("piped");
+    let mut out = tree.child.stdout.take().expect("piped");
+    let mut err = tree.child.stderr.take().expect("piped");
     let ro = std::thread::spawn(move || {
         let mut s = String::new();
         let _ = out.read_to_string(&mut s);
@@ -80,12 +70,12 @@ pub fn run(
     // Most calls take tens of milliseconds: look often at first, then less.
     let mut nap = Duration::from_millis(1);
     let status = loop {
-        if let Some(st) = child.try_wait()? {
+        if let Some(st) = tree.child.try_wait()? {
             break st;
         }
         if timeout.is_some_and(|t| start.elapsed() >= t) {
-            crate::inspector::runner::kill_tree(&mut child);
-            let _ = child.wait();
+            tree.kill();
+            let _ = tree.child.wait();
             anyhow::bail!(
                 "{program} {} timed out after {:?}",
                 args.join(" "),

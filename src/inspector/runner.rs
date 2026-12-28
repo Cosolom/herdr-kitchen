@@ -8,6 +8,7 @@ use chrono::{DateTime, Local};
 
 use super::envelope::Exit;
 use crate::ledger::Purpose;
+use crate::proctree::Tree;
 
 #[derive(Clone, Debug)]
 pub struct RunSpec {
@@ -51,12 +52,9 @@ pub trait Procs {
 /// How much of stdout a run's result carries (the file keeps everything).
 pub const STDOUT_LIMIT: u64 = 1 << 20;
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 struct Proc {
     spec: RunSpec,
-    child: std::process::Child,
+    tree: Tree,
     deadline: std::time::Instant,
     killed: bool,
 }
@@ -66,32 +64,6 @@ struct Proc {
 #[derive(Default)]
 pub struct OsProcs {
     procs: Vec<Proc>,
-}
-
-/// Kill a process and everything it started. Windows: `taskkill /T /F`; Unix: the child
-/// leads its own process group (`process_group(0)` at start), so the group is killed.
-pub(crate) fn kill_tree(child: &mut std::process::Child) {
-    let pid = child.id().to_string();
-    let mut cmd;
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd = std::process::Command::new("taskkill");
-        cmd.args(["/T", "/F", "/PID", &pid])
-            .creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    {
-        // POSIX `kill -s KILL -- -<pgid>` through sh: /bin/kill differs between Linux and BSD.
-        cmd = std::process::Command::new("sh");
-        cmd.args(["-c", &format!("kill -s KILL -- -{pid}")]);
-    }
-    let _ = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    let _ = child.kill();
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -204,21 +176,11 @@ impl Procs for OsProcs {
                 }
             }
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let child = cmd.spawn().with_context(|| format!("starting {program}"))?;
+        let tree = Tree::spawn(&mut cmd).with_context(|| format!("starting {program}"))?;
         let deadline = std::time::Instant::now() + spec.timeout;
         self.procs.push(Proc {
             spec,
-            child,
+            tree,
             deadline,
             killed: false,
         });
@@ -231,12 +193,12 @@ impl Procs for OsProcs {
         let mut i = 0;
         while i < self.procs.len() {
             let p = &mut self.procs[i];
-            let exit = match p.child.try_wait() {
+            let exit = match p.tree.child.try_wait() {
                 Ok(Some(_)) if p.killed => Some(Exit::Timeout),
                 Ok(Some(status)) => Some(Exit::Code(status.code().unwrap_or(-1))),
                 Ok(None) => {
                     if !p.killed && now >= p.deadline {
-                        kill_tree(&mut p.child);
+                        p.tree.kill();
                         p.killed = true;
                     }
                     None
@@ -610,6 +572,40 @@ mod tests {
             !d.path().join("marker").exists(),
             "the grandchild survived the timeout"
         );
+    }
+
+    /// Runs `script` past a 1 s timeout; whether it or anything it started wrote `marker`.
+    fn marker_after_a_timeout(argv: Vec<String>) -> bool {
+        let d = tempfile::tempdir().unwrap();
+        let mut p = OsProcs::default();
+        p.start(spec(d.path(), argv, false, Duration::from_secs(1)))
+            .unwrap();
+        assert_eq!(wait(&mut p, Duration::from_secs(10)).exit, Exit::Timeout);
+        std::thread::sleep(Duration::from_secs(5));
+        d.path().join("marker").exists()
+    }
+
+    #[test]
+    fn timeout_kills_a_process_whose_parent_has_exited() {
+        // The subshell between ends at once; nothing links the sleeper to the script any more.
+        let script = "( (sleep 4; echo x > marker) & ); sleep 30";
+        let sh = if cfg!(windows) { "bash" } else { "sh" };
+        assert!(!marker_after_a_timeout(vec![
+            sh.into(),
+            "-c".into(),
+            script.into()
+        ]));
+    }
+
+    #[test]
+    fn a_timed_out_script_does_not_reach_its_next_command() {
+        // Killed one by one from the leaves, `ping` ends first and the script goes on.
+        let script = if cfg!(windows) {
+            "cmd /C ping -n 31 127.0.0.1 ^>nul ^& echo x ^> marker"
+        } else {
+            "sleep 30; echo x > marker"
+        };
+        assert!(!marker_after_a_timeout(shell(script)));
     }
 
     #[test]

@@ -34,6 +34,14 @@ ratatui = "0.30"
 ratatui-textarea = { version = "0.9", features = ["search"] }
 unicode-width = "0.2.3"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["trace"] }
 tempfile = "3"

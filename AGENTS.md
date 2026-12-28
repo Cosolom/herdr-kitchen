@@ -672,6 +672,13 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   differ by one), and at most four git processes run at once (`repos::par_map`). The checks
   before a removal are as they were, one by one. Not yet seen live (no ledger migration; reload is
   the author's call).
+- **A timeout ends the whole process tree** (2026-12-29): a script, `git` or `gh` started by kitchen
+  runs in a Windows job object of its own (`src/proctree.rs`; on Unix its process group, as
+  before), and a timeout ends the job at once. `taskkill /T` missed a process whose parent had
+  exited (Git bash makes them), ended the tree from its leaves, so a script went on to its next
+  command, and held the bus for about a second. Found through the flaky test
+  `timeout_kills_the_whole_tree`. Not yet seen live (no ledger migration; reload is the author's
+  call).
 - **The ladder's `sous` step** (2026-12-05, canvas `Inspector` prop `escalation`): `ladder = {
   1 = "sous", 2 = "escalate" }` hands a job's bad checks to the sous without the author, with a
   `fix-<job>` assignment (the source the tenant's autonomy needs); the inspector reads `→ sous`,
