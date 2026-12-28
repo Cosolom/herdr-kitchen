@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::repos::{Repo, git, run};
+use super::repos::{Repo, git, par_map, run};
 use crate::config::normalize;
 
 /// Network calls: a fetch, a `gh` call.
@@ -48,7 +48,7 @@ pub enum State {
 }
 
 /// A repo's pull request lookup: the newest PR whose head is `branch`, with its head OID.
-pub trait Gh {
+pub trait Gh: Sync {
     fn pr(&self, repo_top: &Path, branch: &str) -> anyhow::Result<Option<(Pr, String)>>;
 }
 
@@ -261,9 +261,16 @@ pub fn fetch(repo: &Repo) -> Facts {
 
 /// Every linked worktree of `repos`, keyed by repo (`git worktree list --porcelain`).
 pub fn index(repos: &[Repo]) -> Vec<Registered> {
+    let lists = par_map(repos, |r| {
+        // Git keeps a linked worktree's record here; without the folder there is none.
+        if !Path::new(&r.common).join("worktrees").is_dir() {
+            return None;
+        }
+        git(&r.dir(), &["worktree", "list", "--porcelain"], None).ok()
+    });
     let mut out = Vec::new();
-    for r in repos {
-        let Ok(text) = git(&r.dir(), &["worktree", "list", "--porcelain"], None) else {
+    for (r, text) in repos.iter().zip(lists) {
+        let Some(text) = text else {
             continue;
         };
         for (i, block) in text.split("\n\n").enumerate() {
@@ -368,10 +375,11 @@ pub(crate) fn dirty(path: &Path, settings_src: Option<&Path>) -> anyhow::Result<
     Ok(git(path, &args, None).is_err())
 }
 
-/// The number of ignored entries in the worktree (shown, never blocking).
+/// The number of ignored entries in the worktree (shown, never blocking). An ignored folder is
+/// one entry and is not walked: `git status --ignored` reads a whole build folder (seconds).
 pub fn ignored_count(path: &Path) -> usize {
-    git(path, &["status", "--porcelain", "--ignored"], None)
-        .map_or(0, |s| s.lines().filter(|l| l.starts_with("!!")).count())
+    let args = ["ls-files", "-o", "-i", "--exclude-standard", "--directory"];
+    git(path, &args, None).map_or(0, |s| s.lines().count())
 }
 
 /// The base is the worktree's own branch or that branch's upstream (a cook continuing a
@@ -498,7 +506,6 @@ pub fn classify(
 mod tests {
     use super::*;
     use crate::worktrees::testgit::{add_wt, clone_with_origin, commit, init, run};
-    use std::cell::RefCell;
 
     fn repo(p: &Path) -> Repo {
         crate::worktrees::repos::repo_at(p).expect("a repo")
@@ -517,10 +524,10 @@ mod tests {
         }
     }
 
-    struct FakeGh(RefCell<Option<(Pr, String)>>);
+    struct FakeGh(Option<(Pr, String)>);
     impl Gh for FakeGh {
         fn pr(&self, _: &Path, _: &str) -> anyhow::Result<Option<(Pr, String)>> {
-            Ok(self.0.borrow().clone())
+            Ok(self.0.clone())
         }
     }
 
@@ -764,7 +771,7 @@ mod tests {
         let wt = add_wt(&c, "x");
         let old = commit(&wt, "f");
         commit(&wt, "g");
-        let gh = FakeGh(RefCell::new(Some((Pr::Merged, old))));
+        let gh = FakeGh(Some((Pr::Merged, old)));
         match state(&only(&repo(&c)), &gh) {
             State::Unmerged { pr, ahead, .. } => assert_eq!((pr, ahead), (Pr::Merged, 2)),
             s => panic!("must not be merged: {s:?}"),
@@ -777,7 +784,7 @@ mod tests {
         let c = clone_with_origin(d.path());
         let wt = add_wt(&c, "x");
         let head = commit(&wt, "f");
-        let gh = FakeGh(RefCell::new(Some((Pr::Merged, head))));
+        let gh = FakeGh(Some((Pr::Merged, head)));
         assert_eq!(state(&only(&repo(&c)), &gh), State::Merged);
     }
 
@@ -787,7 +794,7 @@ mod tests {
         let c = clone_with_origin(d.path());
         let wt = add_wt(&c, "x");
         let head = commit(&wt, "f");
-        let gh = FakeGh(RefCell::new(Some((Pr::Closed, head))));
+        let gh = FakeGh(Some((Pr::Closed, head)));
         assert!(matches!(
             state(&only(&repo(&c)), &gh),
             State::Unmerged { pr: Pr::Closed, .. }

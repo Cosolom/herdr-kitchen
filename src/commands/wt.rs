@@ -369,6 +369,7 @@ pub fn add(
 // --- list / gc / rm ---
 
 use crate::ledger::WorktreeRow;
+use crate::worktrees::repos::par_map;
 use crate::worktrees::scan::{self, Facts, Gh, Pr, Registered, State};
 
 /// The tenants a caller may scan: a cook none, a sous its own, the human and the chef any
@@ -407,6 +408,9 @@ struct Row {
     local: bool,
     /// What it was compared with, when not `origin`'s default branch.
     against: Option<String>,
+    age_days: Option<i64>,
+    /// Ignored entries in it.
+    ignored: usize,
 }
 
 /// An owned worktree is in use while its task is open, or, when the cook's pane starts in it,
@@ -458,59 +462,98 @@ fn collect(
     fetch: bool,
     gh: &dyn Gh,
 ) -> anyhow::Result<(Vec<Row>, Vec<Leftover>)> {
-    crate::worktrees::repo_owners(ctx.cfg)?; // one repo in two tenants: refuse
-    let mut rows = Vec::new();
+    // One repo in two tenants: refuse.
+    let owners = crate::worktrees::repo_owners(ctx.cfg)?;
+    // The ledger is read here, on one thread; git below, on a few.
+    let mut found: Vec<Found> = Vec::new();
     let mut left = Vec::new();
     for t in tenants {
-        let repos = tenant_repos(t);
+        let repos: Vec<Repo> = owners
+            .iter()
+            .filter(|(id, _)| *id == t.id)
+            .map(|(_, r)| r.clone())
+            .collect();
         let idx = scan::index(&repos);
         for (p, empty) in scan::leftovers(&repos, &idx) {
             left.push((t.id.clone(), p, empty));
         }
         let settings_src = t.root.join(".claude").join("settings.local.json");
-        for repo in &repos {
-            let mine: Vec<&Registered> = idx.iter().filter(|r| r.repo == *repo).collect();
-            if mine.is_empty() {
-                continue;
-            }
-            let facts: Facts = if fetch && mine.iter().any(|r| !r.missing) {
-                scan::fetch(repo)
-            } else {
-                scan::local_facts(repo)
-            };
-            // Without --fetch: no network, so no PR lookup either.
-            let gh: &dyn Gh = if fetch { gh } else { &Offline };
-            // Each base once: worktrees share them.
-            let mut bases: std::collections::HashMap<String, scan::Base> = Default::default();
-            for r in mine {
-                let owned = owner(ctx, r)?;
-                let base = owned.as_ref().and_then(|w| w.base.clone()).filter(|b| {
-                    // The default branch is in `facts`, fetched already.
-                    facts.base().as_ref() != Some(b)
-                });
-                let base = base.map(|b| {
-                    &*bases
-                        .entry(b.clone())
-                        .or_insert_with(|| scan::base(repo, &b, fetch))
-                });
+        for repo in repos {
+            let mut trees = Vec::new();
+            for reg in idx.iter().filter(|r| r.repo == repo) {
+                let owned = owner(ctx, reg)?;
                 let busy = match &owned {
                     Some(w) => in_use(ctx, w)?,
                     None => false,
                 };
-                let state = scan::classify(r, &facts, base, gh, busy, Some(&settings_src));
-                rows.push(Row {
+                trees.push((reg.clone(), owned, busy));
+            }
+            if !trees.is_empty() {
+                found.push(Found {
                     tenant: t.id.clone(),
-                    reg: r.clone(),
-                    owned,
-                    state,
                     settings_src: settings_src.clone(),
-                    local: !fetch,
-                    against: scan::against(r, &facts, base),
+                    repo,
+                    trees,
                 });
             }
         }
     }
+    // What to compare with, repo by repo: the fetches of one repo do not overlap.
+    let refs = par_map(&found, |f| {
+        let facts: Facts = if fetch && f.trees.iter().any(|(r, ..)| !r.missing) {
+            scan::fetch(&f.repo)
+        } else {
+            scan::local_facts(&f.repo)
+        };
+        // Each base once: worktrees share them. The default branch is in `facts` already.
+        let mut bases: std::collections::HashMap<String, scan::Base> = Default::default();
+        for b in f
+            .trees
+            .iter()
+            .filter_map(|(_, w, _)| w.as_ref()?.base.as_ref())
+        {
+            if facts.base().as_ref() != Some(b) && !bases.contains_key(b) {
+                bases.insert(b.clone(), scan::base(&f.repo, b, fetch));
+            }
+        }
+        (facts, bases)
+    });
+    let trees: Vec<_> = found
+        .iter()
+        .zip(&refs)
+        .flat_map(|(f, refs)| f.trees.iter().map(move |tree| (f, refs, tree)))
+        .collect();
+    // Without --fetch: no network, so no PR lookup either.
+    let gh: &dyn Gh = if fetch { gh } else { &Offline };
+    let rows = par_map(&trees, |(f, (facts, bases), (reg, owned, busy))| {
+        let base = owned.as_ref().and_then(|w| bases.get(w.base.as_ref()?));
+        Row {
+            tenant: f.tenant.clone(),
+            reg: reg.clone(),
+            owned: owned.clone(),
+            state: scan::classify(reg, facts, base, gh, *busy, Some(&f.settings_src)),
+            settings_src: f.settings_src.clone(),
+            local: !fetch,
+            against: scan::against(reg, facts, base),
+            age_days: (!reg.missing)
+                .then(|| age_days(reg, owned.as_ref()))
+                .flatten(),
+            ignored: if reg.missing {
+                0
+            } else {
+                scan::ignored_count(&reg.path)
+            },
+        }
+    });
     Ok((rows, left))
+}
+
+/// A repo of a tenant with its worktrees: each with its ledger row and whether it is in use.
+struct Found {
+    tenant: String,
+    settings_src: PathBuf,
+    repo: Repo,
+    trees: Vec<(Registered, Option<WorktreeRow>, bool)>,
 }
 
 fn state_word(s: &State) -> &'static str {
@@ -535,11 +578,11 @@ fn pr_word(p: Pr) -> &'static str {
     }
 }
 
-fn age_days(r: &Row) -> Option<i64> {
-    let at = match &r.owned {
+fn age_days(reg: &Registered, owned: Option<&WorktreeRow>) -> Option<i64> {
+    let at = match owned {
         Some(w) => w.created_at,
         None => {
-            let ct: i64 = git(&r.reg.path, &["log", "-1", "--format=%ct"], None)
+            let ct: i64 = git(&reg.path, &["log", "-1", "--format=%ct"], None)
                 .ok()?
                 .parse()
                 .ok()?;
@@ -565,7 +608,7 @@ fn line(ctx: &Ctx, r: &Row) -> String {
     if !r.reg.missing && scan::misplaced(&r.reg) {
         flags.push("misplaced".into());
     }
-    if let Some(d) = (!r.reg.missing).then(|| age_days(r)).flatten() {
+    if let Some(d) = r.age_days {
         flags.push(format!("age {d}d"));
     }
     let detail = match &r.state {
@@ -585,15 +628,13 @@ fn line(ctx: &Ctx, r: &Row) -> String {
         _ => String::new(),
     };
     let mut detail = detail;
-    if !r.reg.missing {
-        let n = scan::ignored_count(&r.reg.path);
-        if n > 0 {
-            detail = if detail.is_empty() {
-                format!("ignored {n}")
-            } else {
-                format!("{detail}; ignored {n}")
-            };
-        }
+    let n = r.ignored;
+    if n > 0 {
+        detail = if detail.is_empty() {
+            format!("ignored {n}")
+        } else {
+            format!("{detail}; ignored {n}")
+        };
     }
     let compared = matches!(r.state, State::Merged | State::Unmerged { .. });
     if let Some(b) = r.against.as_ref().filter(|_| compared) {

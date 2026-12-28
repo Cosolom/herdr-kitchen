@@ -77,6 +77,8 @@ pub fn run(
         s
     });
     let start = Instant::now();
+    // Most calls take tens of milliseconds: look often at first, then less.
+    let mut nap = Duration::from_millis(1);
     let status = loop {
         if let Some(st) = child.try_wait()? {
             break st;
@@ -90,7 +92,8 @@ pub fn run(
                 timeout.unwrap_or_default()
             );
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(nap);
+        nap = (nap * 2).min(Duration::from_millis(20));
     };
     let stdout = ro.join().unwrap_or_default();
     let stderr = re.join().unwrap_or_default();
@@ -100,11 +103,77 @@ pub fn run(
     Ok(stdout.trim().to_string())
 }
 
-/// The repo whose top is exactly `dir`, or None (not a repo, or a plain subdirectory of one).
-pub(crate) fn repo_at(dir: &Path) -> Option<Repo> {
-    if !dir.is_dir() {
+/// How many git (or `gh`) processes one kitchen command runs at once: the machine runs many
+/// agents' work beside it.
+const AT_ONCE: usize = 4;
+
+/// `f` over `items` on at most [`AT_ONCE`] threads; the results in the items' order.
+pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut mine = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(i) else {
+                return mine;
+            };
+            mine.push((i, f(item)));
+        }
+    };
+    let mut out: Vec<(usize, R)> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..AT_ONCE.min(items.len()))
+            .map(|_| s.spawn(work))
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+            .collect()
+    });
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
+/// The git config has a `worktree` key, or may have one in a file it includes.
+fn sets_work_tree(config: &[u8]) -> bool {
+    String::from_utf8_lossy(config).lines().any(|l| {
+        let l = l.trim_start().to_lowercase();
+        // A key may follow its section on one line: `[core] worktree = x`.
+        let key = l.rsplit(']').next().unwrap_or(&l).trim_start();
+        let named = key.strip_prefix("worktree");
+        l.starts_with("[include")
+            || named.is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
+    })
+}
+
+/// The repo at `dir` read without git (a start of it costs about 0.2 s on Windows): only a plain
+/// checkout, its `.git` a directory of its own that sets no other work tree.
+fn plain_repo(dir: &Path) -> Option<Repo> {
+    let git_dir = dir.join(".git");
+    if !git_dir.is_dir() || !git_dir.join("HEAD").is_file() || git_dir.join("commondir").exists() {
         return None;
     }
+    if sets_work_tree(&std::fs::read(git_dir.join("config")).ok()?)
+        || std::fs::read(git_dir.join("config.worktree")).is_ok_and(|c| sets_work_tree(&c))
+    {
+        return None;
+    }
+    Some(Repo {
+        top: normalize(&canonical(dir)),
+        common: normalize(&canonical(&git_dir)),
+    })
+}
+
+/// The repo whose top is exactly `dir`, or None (not a repo, or a plain subdirectory of one).
+pub(crate) fn repo_at(dir: &Path) -> Option<Repo> {
+    // A work tree's top has a `.git`, a directory or a file.
+    if !dir.is_dir() || !dir.join(".git").exists() {
+        return None;
+    }
+    plain_repo(dir).or_else(|| asked_repo(dir))
+}
+
+fn asked_repo(dir: &Path) -> Option<Repo> {
     let top = git(dir, &["rev-parse", "--show-toplevel"], None).ok()?;
     if normalize(Path::new(&top)) != normalize(&canonical(dir)) {
         return None;
@@ -226,6 +295,48 @@ mod tests {
     }
 
     #[test]
+    fn a_repo_read_without_git_is_what_git_says() {
+        let d = tempfile::tempdir().unwrap();
+        let main = init(&d.path().join("Main"));
+        assert!(plain_repo(&main).is_some());
+        assert_eq!(plain_repo(&main), asked_repo(&main));
+        // A linked worktree, and a repo whose work tree is elsewhere, are git's to tell.
+        let wt = crate::worktrees::testgit::add_wt(&main, "x");
+        assert_eq!(plain_repo(&wt), None);
+        assert_eq!(repo_at(&wt).unwrap().common, repo_at(&main).unwrap().common);
+        let odd = init(&d.path().join("odd"));
+        let tree = d.path().join("tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        crate::worktrees::testgit::run(&odd, &["config", "core.worktree", &s(&tree)]);
+        assert_eq!(repo_at(&odd), None);
+        // `extensions.worktreeConfig` alone moves nothing; a work tree set in its file does.
+        crate::worktrees::testgit::run(&main, &["config", "extensions.worktreeConfig", "true"]);
+        assert!(plain_repo(&main).is_some());
+        assert_eq!(plain_repo(&main), asked_repo(&main));
+        std::fs::write(main.join(".git/config.worktree"), "[core] worktree = x\n").unwrap();
+        assert_eq!(plain_repo(&main), None);
+        assert!(sets_work_tree(b"[include]\n\tpath = more"));
+        std::fs::create_dir_all(main.join("sub")).unwrap();
+        assert_eq!(repo_at(&main.join("sub")), None);
+    }
+
+    #[test]
+    fn par_map_keeps_the_order_and_the_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let items: Vec<u64> = (0..20).collect();
+        let out = par_map(&items, |i| {
+            most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+            std::thread::sleep(Duration::from_millis(20 - i));
+            now.fetch_sub(1, SeqCst);
+            i * 2
+        });
+        assert_eq!(out, (0..20).map(|i| i * 2).collect::<Vec<_>>());
+        assert!(most.into_inner() <= AT_ONCE);
+        assert!(par_map(&[] as &[u64], |i| *i).is_empty());
+    }
+
+    #[test]
     fn root_that_is_not_a_repo_is_skipped() {
         let d = tempfile::tempdir().unwrap();
         let t = tenant("t", d.path(), &[]);
@@ -241,10 +352,7 @@ mod tests {
         let tops: Vec<String> = tenant_repos(&t).iter().map(|r| r.top.clone()).collect();
         assert_eq!(
             tops,
-            vec![
-                normalize(&canonical(&root)),
-                normalize(&canonical(&code))
-            ]
+            vec![normalize(&canonical(&root)), normalize(&canonical(&code))]
         );
     }
 

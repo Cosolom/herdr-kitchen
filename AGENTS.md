@@ -666,6 +666,12 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Since 2026-12-27 the fetch runs only when a base is needed (a new worktree, or another cook's
   without `--reuse`), asked again under the lock (`wt::locked_with_base`): one a `gc` removed
   meanwhile is made from a fresh base, not from the local HEAD. Not yet seen live.
+  Since 2026-12-29 `wt list` / `gc` are about seven times faster (93 worktrees: 128 s → 19 s): a
+  plain checkout is recognised without git (`repos::plain_repo`), ignored files are counted with
+  `git ls-files --directory` (`git status --ignored` walked the build folders; the count may
+  differ by one), and at most four git processes run at once (`repos::par_map`). The checks
+  before a removal are as they were, one by one. Not yet seen live (no ledger migration; reload is
+  the author's call).
 - **The ladder's `sous` step** (2026-12-05, canvas `Inspector` prop `escalation`): `ladder = {
   1 = "sous", 2 = "escalate" }` hands a job's bad checks to the sous without the author, with a
   `fix-<job>` assignment (the source the tenant's autonomy needs); the inspector reads `→ sous`,
