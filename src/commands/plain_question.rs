@@ -1,4 +1,4 @@
-//! The `Stop` hook: a sous or a cook that ends its turn with a question to the human in plain text
+//! The `Stop` hook: a chef, a sous or a cook that ends its turn with a question to the human in plain text
 //! is sent back once to ask it with `AskUserQuestion`: only that reaches the pass.
 
 use std::io::{Read, Seek, SeekFrom};
@@ -21,7 +21,7 @@ pub fn stop(ledger: &Ledger, pane: Option<&str>, payload: &Value) -> anyhow::Res
     let Some(me) = pane.map(|p| ledger.agent_by_pane(p)).transpose()?.flatten() else {
         return Ok(None);
     };
-    if !matches!(me.role, Role::Sous | Role::Cook) {
+    if me.role == Role::Commis {
         return Ok(None);
     }
     // A `claude -p` the agent runs has the pane's environment and a session of its own.
@@ -313,13 +313,21 @@ mod tests {
     }
 
     #[test]
-    fn only_kitchens_sous_and_cooks_are_sent_back() {
+    fn only_kitchens_own_sessions_are_sent_back() {
         let k = Kit::new();
         let p = json!({"session_id": "s", "last_assistant_message": "Merge it?"});
         assert_eq!(stop(&k.ledger, None, &p).unwrap(), None);
         assert_eq!(stop(&k.ledger, Some("p9"), &p).unwrap(), None);
         k.agent(Role::Sous, "ps");
         assert!(stop(&k.ledger, Some("ps"), &p).unwrap().is_some());
+        // The chef's own session, not another one in its home (its own pane, or `claude -p`).
+        let chef = k.agent(Role::Chef, "pc");
+        k.ledger.set_session(chef, "s").unwrap();
+        let out = stop(&k.ledger, Some("pc"), &p).unwrap().expect("sent back");
+        assert!(!out["reason"].as_str().unwrap().contains("message sous"));
+        assert_eq!(stop(&k.ledger, Some("p9"), &p).unwrap(), None);
+        let other = json!({"session_id": "x", "last_assistant_message": "Merge it?"});
+        assert_eq!(stop(&k.ledger, Some("pc"), &other).unwrap(), None);
     }
 
     /// Prints how many turns of the transcripts under `$KITCHEN_TRANSCRIPTS` end by asking.

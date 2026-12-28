@@ -110,14 +110,15 @@ file into the new worktree, since git does not carry it.
 
 ## Questions in plain text
 
-The same commands add a `Stop` hook (`kitchen hook stop`). When a sous or a cook that runs Claude
-Code ends its turn with a question in plain text, the hook sends it back once to ask with
+The same commands add a `Stop` hook (`kitchen hook stop`). When the chef, a sous or a cook that runs
+Claude Code ends its turn with a question in plain text, the hook sends it back once to ask with
 `AskUserQuestion`: only that reaches the pass. A question is a sentence with `?` in the last two
 blocks of the final message; quotes, code and links do not count, nor does an offer ("tell me and
 I will …"). Left alone: a turn that already asked or wrote through `AskUserQuestion`,
 `kitchen ask`, `notice`, `propose`, `message` or `SendMessage`, a turn opened by another
-agent's message, a Claude session that is not kitchen's. The chef and agents other than Claude
-Code have no such hook.
+agent's message, a Claude session that is not kitchen's (another one in the chef's home too).
+The chef's hook comes with `kitchen start-chef` (a new tab) or `kitchen install-skills` without
+`--tenant`. Agents other than Claude Code have no such hook.
 
 ## A cook's context
 

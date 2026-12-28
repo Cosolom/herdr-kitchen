@@ -569,7 +569,7 @@ fn start_chef_with(ctx: &Ctx, first: Option<&str>, sender: &str) -> anyhow::Resu
     // Before the tab: a failure here leaves no tab behind.
     let r = ctx.cfg.resolve(Role::Chef, None)?;
     if r.kind == "claude" {
-        install_skills_into(&ctx.cfg.home)?;
+        install_home(ctx)?;
     }
     let adapter = crate::agent::kind(&r.kind);
     let session = session.filter(|_| adapter.resumes());
@@ -689,8 +689,19 @@ pub fn install_skills(ctx: &Ctx, tenant: &str) -> anyhow::Result<String> {
     Ok(out)
 }
 
-/// `kitchen install-skills` without `--tenant`: every tenant in `kitchen.toml`, one line each
-/// (`T: …`). A tenant that fails does not stop the rest; the command fails at the end.
+/// The chef's skills and hooks, in the kitchen home. The hooks act only on the session
+/// registered as the chef, whatever else runs there.
+fn install_home(ctx: &Ctx) -> anyhow::Result<String> {
+    let mut out = install_skills_into(&ctx.cfg.home)?;
+    if let Some(exe) = kitchen_exe(ctx) {
+        out.push_str("; ");
+        out.push_str(&super::hooks::install(&ctx.cfg.home, &exe)?);
+    }
+    Ok(out)
+}
+
+/// `kitchen install-skills` without `--tenant`: the chef's home when it runs Claude, and every
+/// tenant in `kitchen.toml`, one line each (`T: …`). A tenant that fails does not stop the rest; the command fails at the end.
 pub fn install_skills_all(ctx: &Ctx) -> anyhow::Result<String> {
     let mut lines = vec![];
     let mut failed = vec![];
@@ -705,6 +716,20 @@ pub fn install_skills_all(ctx: &Ctx) -> anyhow::Result<String> {
     }
     if lines.is_empty() {
         anyhow::bail!("no tenants in kitchen.toml");
+    }
+    let live = ctx.ledger.chef()?.is_some_and(|c| c.kind == "claude");
+    let by_config = ctx
+        .cfg
+        .resolve(Role::Chef, None)
+        .is_ok_and(|r| r.kind == "claude");
+    if live || by_config {
+        match install_home(ctx) {
+            Ok(out) => lines.insert(0, format!("chef: {out}")),
+            Err(e) => {
+                lines.insert(0, format!("chef: error: {e:#}"));
+                failed.push("chef");
+            }
+        }
     }
     if !failed.is_empty() {
         anyhow::bail!("{}\nfailed: {}", lines.join("\n"), failed.join(", "));
@@ -1391,6 +1416,20 @@ mod tests {
         assert!(again.contains("already running"), "{again}");
         assert_eq!(k.api.count("tab_create"), 1);
         assert_eq!(k.ledger.sous_of("t").unwrap().unwrap().id, sous.id);
+    }
+
+    #[test]
+    fn the_chefs_home_gets_the_stop_hook() {
+        let k = Kit::new();
+        let mut c = k.ctx(None);
+        c.exe_dir = Some(k.dir.path().join("kitchen-bin"));
+        let file = k.cfg.home.join(".claude/settings.local.json");
+        for install in [install_skills_all, start_chef] {
+            install(&c).unwrap();
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(" hook stop"), "{text}");
+            std::fs::remove_file(&file).unwrap();
+        }
     }
 
     #[test]

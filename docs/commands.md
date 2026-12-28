@@ -4,7 +4,7 @@
 
 ```sh
 kitchen install-skills --tenant example-tenant   # once: copies kitchen-sous/cook/chef skills
-kitchen install-skills                           # the same for every tenant (after an upgrade)
+kitchen install-skills                           # the same for the chef and every tenant (after an upgrade)
 kitchen ensure                                   # orcha workspace + bus (runs at Herdr startup)
 kitchen start-chef                               # chef tab in orcha: "start the sous for X, take Y"
 kitchen start-sous --tenant example-tenant       # tab sous@example-tenant in the tenant workspace
@@ -28,7 +28,7 @@ until the cook records a retro (`kitchen retro --file`).
 | `kitchen tui` / `kitchen open-board` | board tab / action | The board; focus it (opening it if needed). |
 | `kitchen start-chef` | you / action | The chef, like a Herdr agent: running → left alone; asleep → its session resumed in its pane; pane gone → a new tab continues the last chef session; never started → a fresh chef. On the board, writing on the top row does the same with your message. |
 | `kitchen start-sous [--tenant T]` | you / chef / action | Opens the sous tab (`sous@T`); without `--tenant`, uses the current workspace. Every tenant agent's tab is `<name>@<tenant>` (cooks: `ACME-3609 crowdsec-bans@T`); `kitchen ensure` renames older tabs of live agents. |
-| `kitchen install-skills [--tenant T]` | you | Copies the generic skills (without `--tenant`: into every tenant, one line each); never overwrites files it does not manage. |
+| `kitchen install-skills [--tenant T]` | you | Copies the generic skills and installs kitchen's Claude Code hooks (without `--tenant`: into the chef's home and every tenant, one line each); never overwrites files it does not manage. |
 | `kitchen assign --tenant T --task ID [--note "..."]` | you / chef | Unlocks a task for a `command`-mode sous and tells it; `--note` describes a task that has no tracker id. Refused from a sous or cook pane. |
 | `kitchen decline --task ID --why "..."` | sous | Turns down an assignment (not this tenant's work, nothing to do): it is removed. A check's `fix-<job>` reaches you on the pass as the sous's report on the job's handed check (ack / run now); any other task reaches the chef. |
 | `kitchen propose --task ID [--title "..."] --why "..."` | sous | For a task you gave the sous in chat that is more than a few minutes of work: a question on the pass, "hire a cook" (kitchen assigns it as you), "do it yourself", "not needed", or your own words. |

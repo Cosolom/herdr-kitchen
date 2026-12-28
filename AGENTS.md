@@ -226,8 +226,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   `docs/private/specs/2026-12-28-kitchen-context-questions-bases-design.md`.
   - A cook is warned at 200k and 250k tokens (`bus::context`); the retro gate reads the peak since
     the first task without a retro, not the session's; `kitchen message sous`.
-  - A `Stop` hook sends a Claude sous or cook back once when its turn ends with a question in
-    plain text (`commands::plain_question`). Not for the chef, nor for other agents.
+  - A `Stop` hook sends a Claude chef, sous or cook back once when its turn ends with a question in
+    plain text (`commands::plain_question`); the chef too, only in its registered session (the
+    author's word, later that day). Not for agents other than Claude Code.
   - `wt list` / `gc` compare with the branch a worktree started from too (`worktrees.base`), and
     in a repo with no `origin` with its local main (`git config kitchen.mainBranch`).
 
