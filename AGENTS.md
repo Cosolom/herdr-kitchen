@@ -817,6 +817,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
     with the linked exe). Without that env it opens a lab bus on the live ledger, which
     cancels live cooks' tasks.
   - `herdr plugin link/unlink` affects every session: ask first.
+- **Updating Herdr:** since 2026-12-29 the author's machine runs a patched Herdr (`herdr --version`
+  ends in `-kitchen1`; it cuts the server's CPU use on Windows, upstream issue
+  herdrdev/herdr#6577). `herdr update` replaces it with the official build and the fix is gone.
+  Before an update read `docs/private/upstream/herdr-fork.md`: is it fixed upstream, how to
+  measure, rebuild, swap and roll back.
 - **Rebuilding the installed exe:** `scripts\reload.ps1` (or the action "Kitchen: rebuild &
   restart"). It builds aside, swaps `target\release\kitchen.exe` and restarts the bus and the
   board; the agents keep their panes. Running it against the live session is the author's call:
