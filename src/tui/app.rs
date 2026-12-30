@@ -992,6 +992,9 @@ pub struct App {
     /// The selected order, and its place in the shown list, to land nearby when it leaves.
     pub sel_order: Option<i64>,
     last_order_idx: usize,
+    /// When the selected order last left the board and its neighbour took the selection: the
+    /// second half of a double press must not act on that one.
+    pub order_moved: Option<std::time::Instant>,
     /// Orders closed or sent to a task from this board, the last one on top (`u`).
     pub order_undo: Vec<i64>,
     /// How far an order's details are scrolled (its number, rows), how far they can be in the
@@ -1801,6 +1804,10 @@ impl App {
             .position(|r| Some(r.order.id) == self.sel_order)
             .unwrap_or_else(|| self.last_order_idx.min(orders.len().saturating_sub(1)));
         self.last_order_idx = at;
+        let left = |id: i64| m.orders.iter().all(|r| r.order.id != id);
+        if self.sel_order.is_some_and(left) {
+            self.order_moved = Some(std::time::Instant::now());
+        }
         self.sel_order = orders.get(at).map(|r| r.order.id);
         self.sel_history = self.sel_history.min(m.history.len().saturating_sub(1));
         if self

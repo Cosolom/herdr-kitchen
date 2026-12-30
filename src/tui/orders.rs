@@ -299,15 +299,23 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     None
 }
 
+/// How long after the selection moved by itself a close or a `t` is taken for a double press.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
+
 /// The keys that act on the selected order.
 fn on_order(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     let r = selected(app, m)?;
     let (id, tenant) = (r.order.id, r.order.tenant.clone());
     let undoable = |app: &mut App| {
-        if !app.order_undo.contains(&id) {
-            app.order_undo.push(id);
-        }
+        app.order_undo.retain(|o| *o != id);
+        app.order_undo.push(id);
     };
+    if matches!(k.code, KeyCode::Enter | KeyCode::Char('t'))
+        && app.order_moved.is_some_and(|at| at.elapsed() < SETTLE)
+    {
+        app.status = format!("order #{id} is selected now: press again to act on it");
+        return None;
+    }
     match k.code {
         KeyCode::Enter => {
             undoable(app);
@@ -315,6 +323,10 @@ fn on_order(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::Char('t') if r.order.converting => {
             app.status = "the sous finds or makes its task · u takes that back".into();
+            None
+        }
+        KeyCode::Char('t') if r.order.task_id.is_none() && sous(m, &tenant).is_none() => {
+            app.status = format!("{tenant} has no live sous to make the task");
             None
         }
         KeyCode::Char('t') => {
@@ -555,7 +567,7 @@ pub(super) mod tests {
     fn without_a_sous_nothing_is_opened() {
         let m = build_model(&with(vec![order(3, "nova", OrderState::New)]), true, None);
         let mut a = app(&m);
-        for c in ['i', 'o'] {
+        for c in ['i', 'o', 't'] {
             assert_eq!(press(&mut a, &m, KeyCode::Char(c)), None);
             assert_eq!(a.input, Input::None);
             assert!(a.status.contains("no live sous"), "{}", a.status);
@@ -572,8 +584,13 @@ pub(super) mod tests {
         let mut a = app(&m);
         press(&mut a, &m, KeyCode::Down);
         assert_eq!(a.sel_order, Some(2));
-        a.sync(&all(&[1, 3]));
+        assert!(press(&mut a, &m, KeyCode::Enter).is_some());
+        let m = all(&[1, 3]);
+        a.sync(&m);
         assert_eq!(a.sel_order, Some(3));
+        assert_eq!(press(&mut a, &m, KeyCode::Enter), None, "a double press");
+        a.order_moved = None;
+        assert_eq!(press(&mut a, &m, KeyCode::Enter), Some(Act::OrderClose(3)));
         a.sync(&all(&[1]));
         assert_eq!(a.sel_order, Some(1));
         a.sync(&all(&[]));

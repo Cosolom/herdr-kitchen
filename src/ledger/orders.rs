@@ -350,6 +350,8 @@ impl Ledger {
             self.touch_order(id, "to a task")?;
             self.conn
                 .execute("UPDATE orders SET converting = 1 WHERE id = ?1", [id])?;
+            // Reading its answer now would close it before it has a task.
+            self.retire_order_notice(id)?;
             self.queue_prompt(ask.0, "you", ask.1)?;
             Ok(())
         })
@@ -396,6 +398,13 @@ impl Ledger {
                 return Ok(false);
             }
             self.log_order(id, "back on the board")?;
+            // Its answer waits for the human again, on the pass too.
+            self.conn.execute(
+                "UPDATE notices SET state = 'unread', settled_at = NULL
+                 WHERE state = 'read' AND id = (SELECT MAX(id) FROM notices WHERE order_id = ?1)
+                   AND EXISTS (SELECT 1 FROM orders WHERE id = ?1 AND state = 'ready')",
+                [id],
+            )?;
             if let Some((agent, text)) = tell {
                 self.queue_prompt(agent, "you", text)?;
             }
@@ -403,10 +412,11 @@ impl Ledger {
         })
     }
 
-    pub fn mark_order_reminded(&self, id: i64) -> anyhow::Result<()> {
+    /// The silence since `changed_at` has had its reminder; news since then begins another.
+    pub fn mark_order_reminded(&self, id: i64, changed_at: &str) -> anyhow::Result<()> {
         self.conn.execute(
-            "UPDATE orders SET reminded_at = ?2 WHERE id = ?1",
-            params![id, now()],
+            "UPDATE orders SET reminded_at = ?2 WHERE id = ?1 AND changed_at = ?3",
+            params![id, now(), changed_at],
         )?;
         Ok(())
     }
@@ -554,7 +564,10 @@ mod tests {
             l.change_order(id, &c, "x").unwrap();
         };
         l.age_orders(5);
-        l.mark_order_reminded(id).unwrap();
+        l.mark_order_reminded(id, "before the news").unwrap();
+        assert!(l.order(id).unwrap().unwrap().reminded_at.is_none());
+        let at = l.order(id).unwrap().unwrap().changed_at;
+        l.mark_order_reminded(id, &at).unwrap();
         assert!(get().silent(four, Utc::now()).is_some());
         set(Some(OrderState::Waiting), Some("Sam"));
         assert_eq!(get().waits_on.as_deref(), Some("Sam"));

@@ -514,6 +514,26 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_order_on_its_way_to_a_task_leaves_the_pass_and_comes_back_with_its_answer() {
+        let k = Kit::new();
+        k.agent(Role::Sous, "ps");
+        let id = post(&k, None, &[]);
+        let n = answer(&k, id, "cheaper there");
+        let unread = || k.ledger.notice(n).unwrap().unwrap().state == NoticeState::Unread;
+        to_task(&k.ctx(None), id).unwrap();
+        assert!(!unread(), "nothing to read while it becomes a task");
+        assert!(order(&k, id).converting);
+        reopen(&k.ctx(None), id).unwrap();
+        assert!(unread());
+        close(&k.ctx(None), id).unwrap();
+        assert!(!unread());
+        reopen(&k.ctx(None), id).unwrap();
+        assert!(unread());
+        notice::answer(&k.ctx(None), n, None, Some("and the other?")).unwrap();
+        assert_eq!(order(&k, id).state, OrderState::Working);
+    }
+
+    #[test]
     fn to_task_without_a_sous_changes_nothing() {
         let k = Kit::new();
         let sous = k.agent(Role::Sous, "ps");

@@ -996,7 +996,7 @@ pub fn run(
                         log(format!("closing accepted cooks: {e:#}"));
                     }
                     if let Some(cfg) = inspector.as_ref().and_then(|i| i.config())
-                        && let Err(e) = orders::run(api, ledger, cfg, chrono::Utc::now())
+                        && let Err(e) = orders::run(ledger, cfg, chrono::Utc::now())
                     {
                         log(format!("silent orders: {e:#}"));
                     }
