@@ -82,10 +82,12 @@ impl Order {
     /// How long nothing was heard of it, once that is too long: `remind`, or a day for one that
     /// waits on somebody else. Never for one that waits on the human.
     pub fn silent(&self, remind: Duration, now: DateTime<Utc>) -> Option<Duration> {
-        if self.closed_at.is_some() || self.converting {
+        if self.closed_at.is_some() {
             return None;
         }
         let limit = match self.state {
+            // The sous owes the task, whatever the order waits on.
+            _ if self.converting => remind,
             OrderState::New | OrderState::Working => remind,
             OrderState::Waiting => remind.max(WAITING_SILENCE),
             OrderState::Asks | OrderState::Ready => return None,

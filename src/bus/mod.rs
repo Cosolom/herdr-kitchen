@@ -3,6 +3,7 @@
 
 mod closing;
 mod context;
+mod orders;
 pub mod logic;
 
 use std::collections::HashMap;
@@ -993,6 +994,11 @@ pub fn run(
                     ) && let Err(e) = closing::run(api, ledger, cfg, dir, chrono::Utc::now())
                     {
                         log(format!("closing accepted cooks: {e:#}"));
+                    }
+                    if let Some(cfg) = inspector.as_ref().and_then(|i| i.config())
+                        && let Err(e) = orders::run(api, ledger, cfg, chrono::Utc::now())
+                    {
+                        log(format!("silent orders: {e:#}"));
                     }
                     // A failed tick (the ledger held past its busy timeout by another
                     // process) is logged and tried again on the next one: the bus must not end.

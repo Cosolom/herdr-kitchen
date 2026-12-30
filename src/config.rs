@@ -127,6 +127,9 @@ pub struct Defaults {
     pub language: Option<crate::lang::Lang>,
     /// A notice (`kitchen notice`) unread this long goes to the top of the pass (`4h`).
     pub notice_remind: String,
+    /// An order (`kitchen order`) nothing was heard of this long reads "no news", and its sous is
+    /// reminded (`4h`; one that waits on somebody else: a day at least).
+    pub order_remind: String,
     /// An accepted cook nobody came back to is closed after this long (`4h`; `off`: never).
     pub close_accepted: String,
     /// Step templates every tenant sees (a tenant's own of the same name win).
@@ -176,6 +179,7 @@ impl Default for Defaults {
             )]),
             language: None,
             notice_remind: "4h".into(),
+            order_remind: "4h".into(),
             close_accepted: "4h".into(),
             step_templates: Default::default(),
             agent: None,
@@ -262,6 +266,9 @@ pub struct Tenant {
     /// Overrides `defaults.notice_remind`.
     #[serde(default)]
     pub notice_remind: Option<String>,
+    /// Overrides `defaults.order_remind`.
+    #[serde(default)]
+    pub order_remind: Option<String>,
     /// Overrides `defaults.close_accepted`.
     #[serde(default)]
     pub close_accepted: Option<String>,
@@ -508,6 +515,15 @@ impl Config {
         parse_remind(set).unwrap_or(std::time::Duration::from_secs(4 * 3600))
     }
 
+    /// How long an order of `tenant` may stay without news. `load` has already checked the values.
+    pub fn order_remind(&self, tenant: &str) -> std::time::Duration {
+        let own = self.tenants.iter().find(|t| t.id == tenant);
+        let set = own
+            .and_then(|t| t.order_remind.as_deref())
+            .unwrap_or(&self.defaults.order_remind);
+        parse_wait("order_remind", set).unwrap_or(std::time::Duration::from_secs(4 * 3600))
+    }
+
     /// How long an accepted cook of `tenant` stays open with nothing to do (`None`: for good).
     /// `load` has already checked the values.
     pub fn close_accepted(&self, tenant: &str) -> Option<std::time::Duration> {
@@ -645,6 +661,10 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
         if let Some(s) = &t.notice_remind {
             parse_remind(s).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
         }
+        if let Some(s) = &t.order_remind {
+            parse_wait("order_remind", s)
+                .with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
+        }
         if let Some(s) = &t.close_accepted {
             parse_close(s).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
         }
@@ -652,6 +672,8 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
     parse_close(&file.defaults.close_accepted)
         .with_context(|| format!("{}: defaults", path.display()))?;
     parse_remind(&file.defaults.notice_remind)
+        .with_context(|| format!("{}: defaults", path.display()))?;
+    parse_wait("order_remind", &file.defaults.order_remind)
         .with_context(|| format!("{}: defaults", path.display()))?;
     check_templates(&file.defaults.step_templates)
         .with_context(|| format!("{}: defaults", path.display()))?;
@@ -1393,6 +1415,26 @@ root = "C:/tenant/app"
         for bad in ["soon", "0h", "99999999d"] {
             let e = hours(&tenant_toml(&format!("notice_remind = \"{bad}\""))).unwrap_err();
             assert!(format!("{e:#}").contains("notice_remind"), "{e:#}");
+        }
+    }
+
+    #[test]
+    fn order_remind_is_the_tenants_else_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let hours = |text: &str| {
+            write(dir.path(), text);
+            load(dir.path()).map(|c| c.order_remind("nova").as_secs() / 3600)
+        };
+        assert_eq!(hours(&tenant_toml("")).unwrap(), 4);
+        assert_eq!(hours(&tenant_toml("order_remind = \"2h\"")).unwrap(), 2);
+        let dflt = format!("[defaults]\norder_remind = \"1d\"\n{}", tenant_toml(""));
+        assert_eq!(hours(&dflt).unwrap(), 24);
+        for bad in [
+            tenant_toml("order_remind = \"soon\""),
+            dflt.replace("1d", "0h"),
+        ] {
+            let e = hours(&bad).unwrap_err();
+            assert!(format!("{e:#}").contains("order_remind"), "{e:#}");
         }
     }
 
