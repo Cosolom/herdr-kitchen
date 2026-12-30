@@ -16,7 +16,8 @@ retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked
 autonomy = "command"             # command | plan | auto
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
 # notice_remind = "4h"           # a notice unread this long goes to the top of the pass
-# close_accepted = "4h"          # an accepted cook nobody needs closes after this; "off" = never
+# close_accepted = "4h"          # a cook nobody needs closes after this: accepted, a scheduled one
+#                                # whose run ended, one whose task another took over; "off" = never
 # order_remind = "4h"            # an order without news this long: amber, the sous is reminded once
 
 [[tenant]]

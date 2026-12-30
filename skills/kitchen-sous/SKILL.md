@@ -76,7 +76,7 @@ The human may write to you directly ("look at X", "fix Y"), with no assignment. 
 an order first (see "Orders"), then judge the size:
 
 - **A few minutes** (look something up, answer a question, check a status, a one-line change):
-  do it yourself, then answer.
+  do it yourself, then answer with `kitchen order ready` (see "Orders"), not only in chat.
 - **Anything bigger** (code changes beyond one line, an investigation, anything you would
   write a brief for):
   1. make sure it has a tracker task: find it, or create one with the tracker skill when this
@@ -112,7 +112,11 @@ kitchen order add --title "<what they want, one line>" --said-file <file with th
 
 - One request, one order: a message with three requests makes three. Their words go in as they
   wrote them, only the part about this request.
-- Not an order: small talk, a question you answer in the same turn, an answer to your own
+- A question is an order too, even one you answer in the same turn: the human asks and goes on
+  to another tenant, so an answer that stands only in your chat is not read. `order add`, find
+  out, `order ready` with the answer. Found live: "how long do the tests take?" was answered in
+  the sous's chat only, between kitchen's prompts.
+- Not an order: small talk, an answer to your own
   question, more about an order that is already open (`order #N: ...` names it), a task from the
   chef or `kitchen assign`, a blocked tracker task nobody asked about.
 - **Keep it true** at every turn of events, in the human's language:
@@ -346,6 +350,12 @@ answer again.
     `--to`. It waits while the cook works, has a question, a message or a task coming, or the
     human looks at it. A cook you have not accepted is never closed; 4 hours after
     kitchen told you of it, it reminds you once;
+  - a cook that handed the rest over (a full context) and whose task you gave to a fresh cook
+    closes by itself the same way. Hire the fresh one under the same task id; under another id,
+    close the old one yourself: `kitchen stop <id>`;
+  - a cook at rest for an hour with its task open and nothing on the pass: kitchen tells you
+    once ("have rested for over an hour"). Look at it then: send it on, let it finish, or leave
+    it if it waits for a date;
   - keep a cook longer only with a reason: `kitchen accept --task <ID> --keep "<why>"`, when
     the tracker task stays open or more work on its topic is likely (an open related task, a
     follow-up the human mentioned). When the reason is gone, `kitchen accept --task <ID>`
@@ -425,8 +435,8 @@ schedule = "0 19 * * 1-5"
      run the job's command by hand from the repo root with `KITCHEN_OUT` set to a temp dir
      and tell the human the envelopes.
 
-  It has no tracker task to update. If you leave its tab, kitchen closes it when the next run
-  of its job hires a cook.
+  It has no tracker task to update and needs no acceptance. If you leave its tab, kitchen closes
+  it `close_accepted` after its run ended, or when the next run of its job hires a cook.
 - `kitchen jobs list --tenant <t>` shows this tenant's jobs and their last verdicts.
   `kitchen jobs verify <job>` asks for a verification run of your own tenant's job after a fix
   landed. Running on a schedule, pausing or acking a job is for the human and the chef.

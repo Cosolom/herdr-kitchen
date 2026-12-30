@@ -538,6 +538,18 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Ledger v26 (`orders`, `order_parts`, `order_log`). Not yet seen live (reload migrates the live
   ledger to v26: author's call; tenants need `install-skills`; `order_remind` goes into the live
   `kitchen.toml` only after the reload).
+- **Cooks that hang** (2026-12-30): spec
+  `docs/private/specs/2026-12-26-kitchen-close-accepted-design.md`, items 6-8.
+  - `close_accepted` closes a scheduled cook too, counted from the end of its run, and a cook at
+    rest whose task another cook took over (`Ledger::ended_scheduled`, `taken_over`).
+  - A cook at rest for 1 h with its task open and nothing waiting: its sous is told once a rest
+    (`Ledger::stalled`).
+  - `install-skills` tells a running sous or chef to read its changed skill (`setup::reread`); a
+    question answered at once is an order too (the sous skill).
+
+  Found live: scheduled cooks idle for hours, cooks that handed over at 200k "in progress" for a
+  day, no order written in three hours. Ledger v27 (`agents.rest_since`, `rest_told_at`). Not yet
+  seen live (reload migrates the live ledger to v27: author's call).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

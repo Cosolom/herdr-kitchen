@@ -4,7 +4,7 @@
 
 ```sh
 kitchen install-skills --tenant example-tenant   # once: copies kitchen-sous/cook/chef skills
-kitchen install-skills                           # the same for the chef and every tenant (after an upgrade)
+kitchen install-skills                           # the same for the chef and every tenant (after an upgrade; a running sous or chef is told to read its changed skill)
 kitchen ensure                                   # orcha workspace + bus (runs at Herdr startup)
 kitchen start-chef                               # chef tab in orcha: "start the sous for X, take Y"
 kitchen start-sous --tenant example-tenant       # tab sous@example-tenant in the tenant workspace
@@ -61,7 +61,7 @@ until the cook records a retro (`kitchen retro --file`).
 | `kitchen order close N` / `to-task N` / `reopen N` | you | Closes an order; sends it to the tracker and off the board (at once if it has a task, else once the sous has found or made one); takes either back. |
 | `kitchen open QID` | you | Focuses the asking pane. |
 | `kitchen done [--status done\|failed\|canceled]` | cook | Finishes the task. Exit 5 while a required step is open (`done` only), exit 3 when a retro is required. |
-| `kitchen accept --task ID [--keep "why"] [--tenant T]` | sous / you / chef | Accepts a cook's finished task (`✓` on the board). Kitchen closes the cook `close_accepted` (4h) later, unless it works again, a question, a notice, a message, a draft or a task waits on it, or you have its pane open. `--keep` leaves it open; accepting again without it lets it go. |
+| `kitchen accept --task ID [--keep "why"] [--tenant T]` | sous / you / chef | Accepts a cook's finished task (`✓` on the board). Kitchen closes the cook `close_accepted` (4h) later, unless it works again, a question, a notice, a message, a draft or a task waits on it, or you have its pane open. `--keep` leaves it open; accepting again without it lets it go. A scheduled cook closes the same time after its run ended, with no acceptance; so does a cook at rest whose task another cook took over. |
 | `kitchen retro --file F \| --template` | cook | Records or prints a retro (the cook follows the tenant's retro skill, else `kitchen-retro`). |
 | `kitchen status` | anyone | Brigade per tenant, the pass, the unread notices and the open orders. |
 | `kitchen wt add REPO [--suffix S] [--base B] [--reuse]` | cook | A worktree of one of the tenant's repos for its task, recorded as its own; prints the path. It starts from `origin/<default branch>`, fetched first (a failed fetch: a warning, and the one known here), or from `--base` as it is (its branch is recorded: `wt list` and `gc` compare with it); a repo with no `origin` starts from its local main branch. Refuses one that holds an earlier cook's work unless `--reuse`. |

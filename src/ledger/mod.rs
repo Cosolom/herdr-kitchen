@@ -665,9 +665,13 @@ impl Ledger {
     }
 
     pub fn set_state(&self, id: i64, state: &str) -> anyhow::Result<()> {
+        // `rest_since`: idle and done are one rest (done turns idle once looked at).
         self.conn.execute(
-            "UPDATE agents SET state = ?2 WHERE id = ?1",
-            params![id, state],
+            "UPDATE agents SET state = ?2,
+                 rest_since = CASE WHEN ?2 IN ('idle', 'done') THEN COALESCE(rest_since, ?3) END,
+                 rest_told_at = CASE WHEN ?2 IN ('idle', 'done') THEN rest_told_at END
+             WHERE id = ?1",
+            params![id, state, now()],
         )?;
         Ok(())
     }

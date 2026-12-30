@@ -12,7 +12,7 @@ HERDR_SESSION=kitchen-lab cargo test --test lab -- --ignored --test-threads=1
   changes nothing.
 - Then `kitchen shutdown --maintenance`, a swap of `target/release/kitchen(.exe)` (the old one
   is kept as `.old`), `kitchen ensure --after-maintenance --wait 60`, and `kitchen
-  install-skills` (every tenant gets the skills of the new exe; a session that already read a skill keeps that copy until it reads it again).
+  install-skills` (every tenant gets the skills of the new exe; a running sous or chef whose skill changed is told to read it again; a cook keeps the copy it read).
 - The chef, the sous and the cooks keep their panes and sessions. Scheduled checks cut short by
   the restart end `UNKNOWN` ("maintenance") without reactions and run again when next due.
 - There is no rollback after the swap: the new exe may migrate the ledger.

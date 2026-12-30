@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 26;
+pub const SCHEMA_VERSION: i64 = 27;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -91,6 +91,10 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     // v26: orders (`kitchen order`); the order a notice carries the answer of.
     add_column(conn, "notices", "order_id", "INTEGER")?;
     conn.execute_batch(include_str!("schema_v26.sql"))?;
+    // v27: since when an agent's pane rests; when its sous was told that it rests with its task
+    // open. Live agents get theirs from the bus's first look.
+    add_column(conn, "agents", "rest_since", "TEXT")?;
+    add_column(conn, "agents", "rest_told_at", "TEXT")?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -536,6 +540,26 @@ mod tests {
         assert!(l.open_orders(None).unwrap().is_empty());
         let n = l.notices(None, true).unwrap();
         assert_eq!((n.len(), n[0].order_id), (1, None));
+    }
+
+    #[test]
+    fn a_v26_file_gains_the_rest_times() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        drop(Ledger::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE agents DROP COLUMN rest_since;
+                 ALTER TABLE agents DROP COLUMN rest_told_at; PRAGMA user_version = 26;",
+            )
+            .unwrap();
+        drop(Ledger::open(&path).unwrap());
+        assert_eq!(version(&path), super::SCHEMA_VERSION);
+        let cols = columns(&path, "agents");
+        for c in ["rest_since", "rest_told_at"] {
+            assert!(cols.contains(&c.to_string()), "{c}: {cols:?}");
+        }
     }
 
     #[test]

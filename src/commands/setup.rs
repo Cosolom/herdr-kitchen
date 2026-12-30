@@ -681,7 +681,10 @@ pub fn install_skills(ctx: &Ctx, tenant: &str) -> anyhow::Result<String> {
     if !by_config && !live {
         return Ok("skipped: no Claude role".into());
     }
-    let mut out = install_skills_into(&t.root)?;
+    let (mut out, changed) = install_skills_into(&t.root)?;
+    if changed.contains(&"kitchen-sous") {
+        reread(ctx, ctx.ledger.sous_of(&t.id)?, "kitchen-sous", &t.root)?;
+    }
     if let Some(exe) = kitchen_exe(ctx) {
         out.push_str("; ");
         out.push_str(&super::hooks::install(&t.root, &exe)?);
@@ -692,7 +695,10 @@ pub fn install_skills(ctx: &Ctx, tenant: &str) -> anyhow::Result<String> {
 /// The chef's skills and hooks, in the kitchen home. The hooks act only on the session
 /// registered as the chef, whatever else runs there.
 fn install_home(ctx: &Ctx) -> anyhow::Result<String> {
-    let mut out = install_skills_into(&ctx.cfg.home)?;
+    let (mut out, changed) = install_skills_into(&ctx.cfg.home)?;
+    if changed.contains(&"kitchen-chef") {
+        reread(ctx, ctx.ledger.chef()?, "kitchen-chef", &ctx.cfg.home)?;
+    }
     if let Some(exe) = kitchen_exe(ctx) {
         out.push_str("; ");
         out.push_str(&super::hooks::install(&ctx.cfg.home, &exe)?);
@@ -754,25 +760,54 @@ fn kitchen_exe(ctx: &Ctx) -> Option<std::path::PathBuf> {
     }))
 }
 
-fn install_skills_into(root: &Path) -> anyhow::Result<String> {
+/// A running agent keeps the copy of its skill it read at its start: tell it to read the new one.
+fn reread(
+    ctx: &Ctx,
+    agent: Option<crate::ledger::Agent>,
+    skill: &str,
+    root: &Path,
+) -> anyhow::Result<()> {
+    let Some(a) = agent.filter(|a| a.kind == "claude") else {
+        return Ok(());
+    };
+    let path = root.join(".claude/skills").join(skill).join("SKILL.md");
+    let text = format!(
+        "Kitchen was updated and your `{skill}` skill changed; you still follow the copy you read at \
+         your start. Read `{}` in full now and follow it from here on, instead of the old one. \
+         Do not repeat its start steps, and write nothing to the human about this.",
+        path.display().to_string().replace('\\', "/")
+    );
+    // Queued: the bus sends it once the pane is in no dialog.
+    ctx.ledger.queue_prompt(a.id, "kitchen", &text)?;
+    Ok(())
+}
+
+/// What was done, in words, and the skills whose earlier copy differed.
+fn install_skills_into(root: &Path) -> anyhow::Result<(String, Vec<&'static str>)> {
     let mut out = vec![];
+    let mut changed = vec![];
     for (name, body) in SKILLS {
         let path = root
             .join(".claude")
             .join("skills")
             .join(name)
             .join("SKILL.md");
-        if let Ok(existing) = std::fs::read_to_string(&path)
-            && !existing.contains(MANAGED)
-        {
-            out.push(format!("skipped {name} (not managed by kitchen)"));
-            continue;
+        let text = crate::agent::render_for(body, "claude");
+        if let Ok(existing) = std::fs::read_to_string(&path) {
+            if !existing.contains(MANAGED) {
+                out.push(format!("skipped {name} (not managed by kitchen)"));
+                continue;
+            }
+            // The tenant's git may have changed the line ends.
+            if existing.replace('\r', "") != text.replace('\r', "") {
+                changed.push(name);
+            }
         }
         std::fs::create_dir_all(path.parent().expect("skill dir"))?;
-        std::fs::write(&path, crate::agent::render_for(body, "claude"))?;
+        std::fs::write(&path, text)?;
         out.push(format!("installed {name}"));
     }
-    Ok(out.join("; "))
+    Ok((out.join("; "), changed))
 }
 
 #[cfg(test)]
@@ -1686,6 +1721,31 @@ mod tests {
         let sous =
             std::fs::read_to_string(root.join(".claude/skills/kitchen-sous/SKILL.md")).unwrap();
         assert!(sous.contains("# Kitchen sous"));
+    }
+
+    #[test]
+    fn a_running_sous_is_told_of_a_changed_skill() {
+        let k = Kit::new();
+        let sous = k.agent(Role::Sous, "ps");
+        let path = k.cfg.tenants[0]
+            .root
+            .join(".claude/skills/kitchen-sous/SKILL.md");
+        let queued = || k.ledger.queued_prompts(Some(sous)).unwrap();
+        install_skills(&k.ctx(None), "t").unwrap();
+        assert!(queued().is_empty(), "the first install changes nothing");
+        let crlf = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace('\r', "")
+            .replace('\n', "\r\n");
+        std::fs::write(&path, crlf).unwrap();
+        install_skills(&k.ctx(None), "t").unwrap();
+        assert!(queued().is_empty(), "the same text");
+        std::fs::write(&path, format!("{MANAGED}\nold")).unwrap();
+        install_skills(&k.ctx(None), "t").unwrap();
+        install_skills(&k.ctx(None), "t").unwrap();
+        let q = queued();
+        assert_eq!(q.len(), 1);
+        assert!(q[0].text.contains("kitchen-sous/SKILL.md"), "{}", q[0].text);
     }
 
     #[test]
