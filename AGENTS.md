@@ -538,6 +538,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Ledger v26 (`orders`, `order_parts`, `order_log`). Not yet seen live (reload migrates the live
   ledger to v26: author's call; tenants need `install-skills`; `order_remind` goes into the live
   `kitchen.toml` only after the reload).
+  Since 2026-12-31 the picked order and the two switches look as in the canvas: below, three
+  columns (words, plan and log, a column of buttons from 120 columns on); the switches are
+  rounded frames on the strip's own three rows. Test `orders_shots` (ignored) writes
+  `target/orders-*.svg` to look at. Found live: the panel was plain text, the buttons in a row.
+  Not yet seen live (no ledger migration; reload is the author's call).
 - **Cooks that hang** (2026-12-30): spec
   `docs/private/specs/2026-12-26-kitchen-close-accepted-design.md`, items 6-8.
   - `close_accepted` closes a scheduled cook too, counted from the end of its run, and a cook at

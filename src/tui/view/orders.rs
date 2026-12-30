@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use super::inspector::{button, buttons_left};
+use super::inspector::{Btn, button, button_rows, buttons_left};
 use super::pass::{Rows, first_card, framed, wrapped};
 use super::table::{bar_spans, strip_draw, strip_pack};
 use crate::ledger::{Order, OrderState};
@@ -18,13 +18,17 @@ use crate::tui::markdown;
 use crate::tui::model::{Model, Progress, age};
 use crate::tui::orders::{Group, OrderRow, picked, selected, shown, tenants};
 use crate::tui::theme::{
-    self, AMBER, BLUE, BORDER, DIM, PANEL_BG, RED, SELECTED_BG, SOUS, TEXT, fit,
+    self, AMBER, BLUE, BORDER, DIM, IN_YOU_BG, PANEL_BG, RED, SELECTED_BG, SIDE_BG, SOUS, TEXT, fit,
 };
 
 /// Under this width the details go below whatever the switch says.
 const RIGHT_MIN: u16 = 120;
 /// From this width the details below stand in two columns.
 const TWO_COLUMNS: u16 = 100;
+/// From this width the buttons of the details below are a column of their own at the right.
+const BUTTON_COLUMN: u16 = 120;
+/// Between the columns of the details.
+const GAP: u16 = 3;
 const CARD_MIN: usize = 26;
 
 fn fg(c: Color) -> St {
@@ -104,28 +108,23 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     }
 }
 
-/// The strip and the two switches; the area left under it.
+/// The strip and the two switches; the area left under it. A switch is a rounded frame on the
+/// strip's own three rows: the gap, the tabs, their rule.
 fn strip(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) -> Rect {
-    let segs = [
-        (
-            "list",
-            !app.toggles.orders_cards,
-            Target::OrdersCards(false),
-        ),
-        ("cards", app.toggles.orders_cards, Target::OrdersCards(true)),
-        (
-            "details right",
-            app.toggles.orders_right,
-            Target::OrdersRight(true),
-        ),
-        (
-            "below",
-            !app.toggles.orders_right,
-            Target::OrdersRight(false),
-        ),
+    let (cards, right) = (app.toggles.orders_cards, app.toggles.orders_right);
+    let switches = [
+        [
+            ("list", !cards, Target::OrdersCards(false)),
+            ("cards", cards, Target::OrdersCards(true)),
+        ],
+        [
+            ("details right", right, Target::OrdersRight(true)),
+            ("below", !right, Target::OrdersRight(false)),
+        ],
     ];
-    // Each ` label ` and a space between the two switches.
-    let segs_w = segs.iter().map(|(l, ..)| l.width() + 2).sum::<usize>() as u16 + 2;
+    // Each ` label `, the frames, a space between the switches and one after them.
+    let inside = |s: &[(&str, bool, Target)]| s.iter().map(|(l, ..)| l.width() + 2).sum::<usize>();
+    let segs_w = switches.iter().map(|s| inside(s) + 3).sum::<usize>() as u16;
     let with_segs = area.width >= 2 * segs_w;
     let room = if with_segs {
         area.width - segs_w - 1
@@ -139,26 +138,45 @@ fn strip(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) -> Re
         hits,
         Target::OrderTenant,
     );
-    if with_segs && area.height > 1 {
+    if with_segs && area.height >= 3 {
         let mut x = area.right() - segs_w;
-        for (i, (l, on, t)) in segs.into_iter().enumerate() {
-            if i == 2 {
-                x += 1;
-            }
-            let st = if on {
-                fg(SOUS).bg(SELECTED_BG)
-            } else {
-                fg(DIM)
-            };
-            let at = Rect {
+        for switch in switches {
+            let w = inside(&switch);
+            let line = fg(BORDER);
+            let frame = Rect {
                 x,
-                y: area.y + 1,
-                width: l.width() as u16 + 2,
-                height: 1,
+                y: area.y,
+                width: w as u16 + 2,
+                height: 3,
             };
-            f.render_widget(Paragraph::new(Span::styled(format!(" {l} "), st)), at);
-            hits.add(at, t);
-            x += at.width;
+            let mut row = vec![Span::styled("│", line)];
+            let mut at = x + 1;
+            for (l, on, t) in switch {
+                let st = if on {
+                    fg(SOUS).bg(SELECTED_BG)
+                } else {
+                    fg(DIM)
+                };
+                row.push(Span::styled(format!(" {l} "), st));
+                let width = l.width() as u16 + 2;
+                hits.add(
+                    Rect {
+                        x: at,
+                        width,
+                        ..frame
+                    },
+                    t,
+                );
+                at += width;
+            }
+            row.push(Span::styled("│", line));
+            let rows = vec![
+                Line::styled(format!("╭{}╮", "─".repeat(w)), line),
+                Line::from(row),
+                Line::styled(format!("╰{}╯", "─".repeat(w)), line),
+            ];
+            f.render_widget(Paragraph::new(rows), frame);
+            x += frame.width + 1;
         }
     }
     rest
@@ -540,57 +558,85 @@ fn clock(at: &str, m: &Model) -> String {
     )
 }
 
-/// The title, the author's words, and what goes on (or the answer).
-fn story(r: &OrderRow, m: &Model, w: usize) -> Rows {
-    let o = &r.order;
-    let mut out: Rows = vec![];
-    let mut head = chip(m, &o.tenant);
-    let mut meta = format!("#{}", o.id);
-    if let Some(t) = &o.task_id {
-        meta.push_str(&format!(" · {t}"));
+/// The tenant and the title with the state after it (`below`), or the state and the title under
+/// it (at the right), as the canvas has them. A long title or state wraps.
+fn heading(r: &OrderRow, m: &Model, w: usize, below: bool) -> Rows {
+    let lead = chip(m, &r.order.tenant);
+    let lead_w = width(&lead);
+    let title = (r.order.title.clone(), fg(SOUS).add_modifier(Modifier::BOLD));
+    let state = (format!("{} {}", r.glyph, status(r)), fg(r.color));
+    if below && lead_w + title.0.width() + 2 + state.0.width() <= w {
+        let mut head = lead;
+        head.push(Span::styled(title.0, title.1));
+        head.push(Span::styled(format!("  {}", state.0), state.1));
+        return vec![(Line::from(head), None)];
     }
-    head.push(Span::styled(
-        cut(
-            &format!("{} {}", r.glyph, status(r)),
-            w.saturating_sub(width(&head) + meta.width() + 2),
-        ),
-        fg(r.color),
-    ));
-    head.push(Span::styled(format!("  {meta}"), fg(DIM)));
-    out.push((Line::from(head), None));
-    let bold = fg(SOUS).add_modifier(Modifier::BOLD);
-    wrapped(&mut out, None, &o.title, bold, w, None);
-    let mut part = |label: String, rows: Vec<Line<'static>>| {
-        out.push((Line::raw(""), None));
-        out.push((Line::styled(cut(&label, w), fg(DIM)), None));
-        out.extend(rows.into_iter().map(|l| (l, None)));
+    let (first, second) = if below {
+        (title, state)
+    } else {
+        (state, title)
     };
-    let text = |s: &str| -> Vec<Line<'static>> {
-        s.lines()
-            .flat_map(|l| theme::wrap(l, w))
+    let mut out: Rows = vec![];
+    for (i, piece) in theme::wrap(&first.0, w.saturating_sub(lead_w))
+        .into_iter()
+        .enumerate()
+    {
+        let mut row = if i == 0 {
+            lead.clone()
+        } else {
+            vec![Span::raw(" ".repeat(lead_w))]
+        };
+        row.push(Span::styled(piece, first.1));
+        out.push((Line::from(row), None));
+    }
+    // Below, the state stands under the title; at the right the title takes the whole width.
+    let indent = below.then(|| Span::raw(" ".repeat(lead_w)));
+    wrapped(&mut out, indent, &second.0, second.1, w, None);
+    out
+}
+
+/// The heading, the author's words on their own ground, and what goes on (or the answer).
+fn story(r: &OrderRow, m: &Model, w: usize, below: bool) -> Rows {
+    let o = &r.order;
+    let mut out = heading(r, m, w, below);
+    let text =
+        |s: &str, w: usize| -> Vec<String> { s.lines().flat_map(|l| theme::wrap(l, w)).collect() };
+    let caption = |s: &str| (Line::styled(cut(s, w), fg(DIM)), None);
+
+    let mut said = format!("YOU WROTE · {} · #{}", clock(&o.created_at, m), o.id);
+    if let Some(t) = &o.task_id {
+        said.push_str(&format!(" · {t}"));
+    }
+    out.push((Line::raw(""), None));
+    out.push(caption(&said));
+    // Half a row of the ground above and below the words.
+    let edge = |c: &str| (Line::styled(c.repeat(w), fg(IN_YOU_BG)), None);
+    out.push(edge("▄"));
+    for l in text(&o.said, w.saturating_sub(4)) {
+        let l = fit(&format!("  {l}"), w);
+        out.push((Line::styled(l, fg(TEXT).bg(IN_YOU_BG)), None));
+    }
+    out.push(edge("▀"));
+
+    let plain = |s: &str| -> Vec<Line<'static>> {
+        text(s, w)
+            .into_iter()
             .map(|l| Line::styled(l, fg(TEXT)))
             .collect()
     };
-    part(
-        format!("you wrote · {}", clock(&o.created_at, m)),
-        text(&o.said),
-    );
-    match &o.answer {
-        Some(a) if o.state == OrderState::Ready => part(
-            "the answer".into(),
+    let (label, rows) = match (&o.answer, &o.now) {
+        (Some(a), _) if o.state == OrderState::Ready => (
+            "THE ANSWER",
             markdown::render_cached(a, w, fg(TEXT))
                 .iter()
                 .map(|r| Line::from(r.clone()))
                 .collect(),
         ),
-        _ => part(
-            "now".into(),
-            match &o.now {
-                Some(n) => text(n),
-                None => vec![Line::styled(cut(&status(r), w), fg(DIM))],
-            },
-        ),
-    }
+        (_, Some(n)) => ("NOW", plain(n)),
+        _ => ("NOW", vec![Line::styled(cut(&status(r), w), fg(DIM))]),
+    };
+    out.push(caption(label));
+    out.extend(rows.into_iter().map(|l| (l, None)));
     out
 }
 
@@ -598,7 +644,7 @@ fn plan(r: &OrderRow, w: usize) -> Rows {
     if r.total == 0 {
         return vec![];
     }
-    let mut head = vec![Span::styled("plan  ", fg(DIM))];
+    let mut head = vec![Span::styled("PLAN  ", fg(DIM))];
     head.extend(progress(r));
     let mut out: Rows = vec![(Line::from(head), None)];
     for p in &r.order.parts {
@@ -613,12 +659,12 @@ fn plan(r: &OrderRow, w: usize) -> Rows {
             None => "not started".into(),
         };
         let who = cut(&who, w / 3);
-        let title = w.saturating_sub(3 + who.width());
+        let title = w.saturating_sub(4 + who.width());
         out.push((
             Line::from(vec![
-                Span::styled(format!("{glyph} "), fg(color)),
+                Span::styled(format!("{glyph}  "), fg(color)),
                 Span::styled(fit(&p.title, title), fg(text)),
-                Span::styled(format!(" {who}"), fg(DIM)),
+                Span::styled(format!(" {who}"), fg(color)),
             ]),
             None,
         ));
@@ -643,7 +689,7 @@ fn log(r: &OrderRow, m: &Model, w: usize, max: usize) -> Rows {
     let skip = out.len().saturating_sub(max.saturating_sub(1));
     out.drain(..skip);
     if !out.is_empty() {
-        out.insert(0, (Line::styled("log", fg(DIM)), None));
+        out.insert(0, (Line::styled("LOG", fg(DIM)), None));
     }
     out
 }
@@ -658,53 +704,101 @@ fn draw_details(
     hits: &mut Hits,
 ) {
     let side = if right { Borders::LEFT } else { Borders::TOP };
-    let block = Block::default().borders(side).border_style(fg(BORDER));
+    let block = Block::default()
+        .borders(side)
+        .border_style(fg(BORDER))
+        .style(St::default().bg(SIDE_BG));
     let inner = block.inner(area);
     f.render_widget(block, area);
+    // Two columns at the sides, and a row on top where there are rows to spare.
+    let top = u16::from(inner.height >= 16);
     let inner = Rect {
-        x: inner.x + 1,
-        width: inner.width.saturating_sub(2),
-        ..inner
+        x: inner.x + 2,
+        y: inner.y + top,
+        width: inner.width.saturating_sub(4),
+        height: inner.height - top,
     };
     if inner.width == 0 || inner.height == 0 {
         return;
     }
     hits.add(inner, Target::OrderBody);
-    let w = usize::from(inner.width);
 
-    // Under the text: the buttons, or what becoming a task means.
-    let mut buttons = vec![];
-    let mut note: Rows = vec![];
-    if r.order.converting {
-        let text = "◌ becoming a task: the sous finds or makes a tracker task, then the order \
-                    leaves the board · u takes it back";
-        wrapped(&mut note, None, text, fg(SOUS), w, None);
-    } else {
-        let mut close = button("✓ close", "⏎", false);
-        if r.order.state == OrderState::Ready {
-            close.fill();
+    // The buttons, or what becoming a task means.
+    let note = |w: usize| -> Rows {
+        let mut rows = vec![vec![Span::styled(
+            cut("◌ becoming a task…", w.saturating_sub(4)),
+            fg(SOUS).add_modifier(Modifier::BOLD),
+        )]];
+        let text = "The sous finds or makes a tracker task. The order leaves the board once it \
+                    has the number. u takes it back.";
+        rows.extend(
+            theme::wrap(text, w.saturating_sub(4))
+                .into_iter()
+                .map(|l| vec![Span::styled(l, fg(TEXT))]),
+        );
+        let mut out = vec![];
+        framed(&mut out, "", rows, SOUS, PANEL_BG, w, None);
+        out
+    };
+    let buttons: Vec<(Btn, Target)> = [
+        ("✓ close", '⏎'),
+        ("→ to a task, off the board", 't'),
+        ("write to the sous", 'i'),
+        ("open thread", 'o'),
+    ]
+    .into_iter()
+    .map(|(label, key)| {
+        let mut b = button(label, &key.to_string(), false);
+        if key == '⏎' && r.order.state == OrderState::Ready {
+            b.fill();
+        } else {
+            b.accent(key == '⏎');
         }
-        buttons = vec![
-            (close, Target::OrderKey('⏎')),
-            (
-                button("→ to a task, off the board", "t", false),
-                Target::OrderKey('t'),
-            ),
-            (
-                button("write to the sous", "i", false),
-                Target::OrderKey('i'),
-            ),
-            (button("open thread", "o", false), Target::OrderKey('o')),
-        ];
-    }
+        (b, Target::OrderKey(key))
+    })
+    .collect();
+
+    // Below and wide enough: the buttons are a column at the right, one over the other.
+    let column_w = buttons.iter().map(|(b, _)| b.width()).max().unwrap_or(0) as u16;
+    let column = !right && area.width >= BUTTON_COLUMN && inner.height >= 3 * buttons.len() as u16;
+    let inner = if column {
+        let at = Rect {
+            x: inner.right() - column_w,
+            width: column_w,
+            ..inner
+        };
+        let rows: Vec<Line> = if r.order.converting {
+            let rows = note(usize::from(column_w));
+            rows.into_iter().map(|(l, _)| l).collect()
+        } else {
+            let mut rows = vec![];
+            for (mut b, t) in buttons.clone() {
+                b.stretch(usize::from(column_w));
+                let y = at.y + rows.len() as u16;
+                rows.extend(button_rows(vec![(b, t)], at.x, y, hits).map(Line::from));
+            }
+            rows
+        };
+        f.render_widget(Paragraph::new(rows), at);
+        Rect {
+            width: inner.width - column_w - GAP,
+            ..inner
+        }
+    } else {
+        inner
+    };
+    let w = usize::from(inner.width);
     let flush = Rect {
         x: inner.x - 1,
         width: inner.width + 1,
         ..inner
     };
     let under = |hits: &mut Hits, y: u16| -> Vec<Line<'static>> {
+        if column {
+            return vec![];
+        }
         if r.order.converting {
-            return note.iter().map(|(l, _)| l.clone()).collect();
+            return note(w).into_iter().map(|(l, _)| l).collect();
         }
         buttons_left(buttons.clone(), flush, y, hits)
             .into_iter()
@@ -733,8 +827,8 @@ fn draw_details(
         ..text
     };
     let beside = Rect {
-        x: half.right() + 2,
-        width: text.width.saturating_sub(half.width + 2),
+        x: half.right() + GAP,
+        width: text.width.saturating_sub(half.width + GAP),
         ..text
     };
     let beside_w = usize::from(beside.width);
@@ -748,9 +842,9 @@ fn draw_details(
         aside.extend(log(r, m, beside_w, left));
         let lines: Vec<Line> = aside.into_iter().map(|(l, _)| l).collect();
         f.render_widget(Paragraph::new(lines), beside);
-        (half, story(r, m, usize::from(half.width)))
+        (half, story(r, m, usize::from(half.width), true))
     } else {
-        let mut rows = story(r, m, w);
+        let mut rows = story(r, m, w, !right);
         for more in [plan(r, w), log(r, m, w, usize::MAX)] {
             if !more.is_empty() {
                 rows.push((Line::raw(""), None));
@@ -799,7 +893,7 @@ mod tests {
 
     use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-    use super::super::tests::{fg_at, lines, render, render_hits, spot, text};
+    use super::super::tests::{bg_at, fg_at, lines, render, render_hits, spot, text};
     use super::*;
     use crate::ledger::Part;
     use crate::tui::app::{Act, on_mouse};
@@ -865,11 +959,72 @@ mod tests {
             ] {
                 assert!(t.contains(want), "{want} {right} {w}\n{t}");
             }
-            let (x, y) = spot(&b, "you wrote", "you wrote");
+            let (x, y) = spot(&b, "YOU WROTE", "YOU WROTE");
             let list = spot(&b, "closed today", "closed today").1;
             // Under 120 columns they are below whatever the switch says.
             assert_eq!(x > 60 && y < list, right && w >= RIGHT_MIN, "{t}");
         }
+    }
+
+    /// Canvas `Orders`, details below: the words, the plan, then the buttons as a column.
+    #[test]
+    fn details_below_stand_in_three_columns() {
+        let m = model();
+        let mut a = app(&m);
+        a.sel_order = Some(2);
+        let (b, h) = render_hits(&a, &m, 160, 50);
+        let t = text(&b);
+        let words = spot(&b, "YOU WROTE", "YOU WROTE");
+        let plan = spot(&b, "PLAN", "PLAN");
+        let log = spot(&b, "LOG", "LOG");
+        assert!(words.0 < plan.0 && plan.0 == log.0 && plan.1 < log.1, "{t}");
+        // One over the other, each as wide as the column.
+        let keys = [
+            "✓ close ⏎",
+            "off the board t",
+            "write to the sous i",
+            "open thread o",
+        ];
+        let at: Vec<(u16, u16)> = keys.iter().map(|k| spot(&b, k, k)).collect();
+        assert!(at.windows(2).all(|p| p[1].1 == p[0].1 + 3), "{at:?}\n{t}");
+        assert!(at.iter().all(|p| p.0 > plan.0 + 20), "{at:?}\n{t}");
+        assert_eq!(h.at(156, at[3].1), Some(&Target::OrderKey('o')), "{t}");
+        // The title first, its state after it; the words on their own ground.
+        let title = lines(&b)
+            .into_iter()
+            .rfind(|l| l.contains("Order number 2"))
+            .unwrap();
+        assert!(title.find("number 2") < title.find("●"), "{title}");
+        assert_eq!(bg_at(&b, "please do thing 2", "please"), Some(IN_YOU_BG));
+        assert_eq!(bg_at(&b, "YOU WROTE", "YOU"), Some(SIDE_BG));
+        // Too low for the column: the buttons go under the text or away, nothing overlaps.
+        let t = text(&render(&a, &m, 160, 24));
+        assert!(t.contains("YOU WROTE"), "{t}");
+    }
+
+    #[test]
+    fn the_switches_are_framed_on_the_strips_own_rows() {
+        let m = model();
+        let a = app(&m);
+        let (b, h) = render_hits(&a, &m, 160, 40);
+        let ls = lines(&b);
+        let (x, y) = spot(&b, "│ list  cards │", "│ list");
+        assert_eq!(y, spot(&b, "● all 3", "all").1, "on the tabs' row");
+        assert!(ls[y as usize].contains("│ list  cards │ │ details right  below │"));
+        assert!(
+            ls[y as usize - 1].contains("╭─────────────╮ ╭"),
+            "{}",
+            text(&b)
+        );
+        assert!(
+            ls[y as usize + 1].contains("╰─────────────╯"),
+            "{}",
+            text(&b)
+        );
+        assert_eq!(h.at(x + 9, y - 1), Some(&Target::OrdersCards(true)));
+        assert_eq!(bg_at(&b, "│ list  cards │", "list"), Some(SELECTED_BG));
+        // No room beside the tabs: the keys still work.
+        assert!(!text(&render(&a, &m, 70, 40)).contains("│ list"));
     }
 
     #[test]
@@ -928,7 +1083,7 @@ mod tests {
         o.converting = true;
         let m = build_model(&with(vec![o]), true, None);
         let t = text(&render(&app(&m), &m, 160, 40));
-        assert!(t.contains("◌ becoming a task:"), "{t}");
+        assert!(t.contains("◌ becoming a task…"), "{t}");
         assert!(!t.contains("✓ close"), "{t}");
     }
 
@@ -965,6 +1120,21 @@ mod tests {
         a.scroll_order(false, 500);
         let t = text(&render(&a, &m, 140, 40));
         assert!(t.contains("line 90 of it") && t.contains("✓ close"), "{t}");
+    }
+
+    /// Writes `target/orders-*.svg`: the tab to look at beside the canvas.
+    #[test]
+    #[ignore = "writes target/orders-*.svg to look at"]
+    fn orders_shots() {
+        let m = model();
+        let mut a = app(&m);
+        let root = env!("CARGO_MANIFEST_DIR");
+        for (name, right, sel) in [("below", false, 2), ("ready", false, 3), ("right", true, 2)] {
+            a.toggles.orders_right = right;
+            a.sel_order = Some(sel);
+            let svg = super::super::shots::svg(&render(&a, &m, 170, 44));
+            std::fs::write(format!("{root}/target/orders-{name}.svg"), svg).unwrap();
+        }
     }
 
     #[test]

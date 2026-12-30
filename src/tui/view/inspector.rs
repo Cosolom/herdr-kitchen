@@ -144,8 +144,28 @@ impl Btn {
         }
     }
 
+    /// The key in cream, and the label bold for the main action (canvas `Orders`).
+    pub(super) fn accent(&mut self, bold: bool) {
+        let n = self.inner.len();
+        if bold {
+            for s in &mut self.inner {
+                s.style = s.style.add_modifier(Modifier::BOLD);
+            }
+        } else if n > 3 {
+            self.inner[n - 2].style = self.inner[n - 2].style.fg(SOUS);
+        }
+    }
+
+    /// As wide as `w` with the frame, its label in the middle: a button in a column.
+    pub(super) fn stretch(&mut self, w: usize) {
+        let more = w.saturating_sub(self.width());
+        let n = self.inner.len();
+        self.inner[0].content = " ".repeat(1 + more / 2).into();
+        self.inner[n - 1].content = " ".repeat(1 + more - more / 2).into();
+    }
+
     /// Its width with the frame.
-    fn width(&self) -> usize {
+    pub(super) fn width(&self) -> usize {
         width(&self.inner) + 2
     }
 }
@@ -176,7 +196,7 @@ pub(super) fn button(label: &str, key: &str, held: bool) -> Btn {
 
 /// The three rows (top frame, labels, bottom frame) of `buttons` placed one space apart from
 /// column `x` of the screen, the top row at `y`; each button is a hit target all three rows tall.
-fn button_rows(
+pub(super) fn button_rows(
     buttons: Vec<(Btn, Target)>,
     x: u16,
     y: u16,
