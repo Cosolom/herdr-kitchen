@@ -14,6 +14,7 @@ pub mod handoff;
 pub mod hooks;
 pub mod jobs;
 pub mod notice;
+pub mod order;
 pub mod pass;
 pub mod plain_question;
 pub mod plan;

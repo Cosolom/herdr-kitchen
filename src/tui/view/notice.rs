@@ -315,6 +315,7 @@ mod tests {
                 created_at: "2026-11-21T10:55:00+00:00".into(),
                 remind_at: "2026-11-21T14:55:00+00:00".into(),
                 settled_at: None,
+                order_id: None,
             },
             who: "cook7".into(),
             lang: crate::lang::Lang::Ru,

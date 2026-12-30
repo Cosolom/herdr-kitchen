@@ -44,6 +44,8 @@ pub struct Notice {
     pub remind_at: String,
     /// When it was read or answered.
     pub settled_at: Option<String>,
+    /// The order it carries the answer of (`kitchen order ready`).
+    pub order_id: Option<i64>,
 }
 
 impl Notice {
@@ -55,7 +57,7 @@ impl Notice {
 }
 
 const COLS: &str = "id, tenant, agent_id, task_id, title, body, options_json, links_json, state, \
-                    answer, created_at, remind_at, settled_at";
+                    answer, created_at, remind_at, settled_at, order_id";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Notice> {
     let list = |s: String| serde_json::from_str(&s).unwrap_or_default();
@@ -78,6 +80,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Notice> {
         created_at: r.get(10)?,
         remind_at: r.get(11)?,
         settled_at: r.get(12)?,
+        order_id: r.get(13)?,
     })
 }
 
@@ -127,7 +130,8 @@ impl Ledger {
     }
 
     /// The human read the notice, or answered it (`answer`), and `tell` (agent, text) hears of
-    /// it: one transaction, once. The bus delivers the message as any queued one.
+    /// it: one transaction, once. The bus delivers the message as any queued one. The order whose
+    /// answer it carries closes with a reading and goes on with an answer.
     pub fn settle_notice(
         &self,
         id: i64,
@@ -146,6 +150,9 @@ impl Ledger {
                 ],
             )?;
             anyhow::ensure!(n == 1, "notice #{id} is read already");
+            if let Some(order) = self.notice(id)?.and_then(|n| n.order_id) {
+                self.settle_order_answer(order, answer)?;
+            }
             if let Some((agent, text)) = tell {
                 self.queue_prompt(agent, "you", text)?;
             }

@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 25;
+pub const SCHEMA_VERSION: i64 = 26;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -88,6 +88,9 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     // v25: the context threshold a cook was last warned of; the branch a worktree started from.
     add_column(conn, "agents", "ctx_warned_k", "INTEGER NOT NULL DEFAULT 0")?;
     add_column(conn, "worktrees", "base", "TEXT")?;
+    // v26: orders (`kitchen order`); the order a notice carries the answer of.
+    add_column(conn, "notices", "order_id", "INTEGER")?;
+    conn.execute_batch(include_str!("schema_v26.sql"))?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -511,6 +514,28 @@ mod tests {
             .query_row("SELECT count(*) FROM tasks", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1, "rows are kept");
+    }
+
+    #[test]
+    fn a_v25_file_gains_orders_and_keeps_its_notices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        drop(Ledger::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE orders; DROP TABLE order_parts; DROP TABLE order_log;
+                 DROP INDEX notices_order; ALTER TABLE notices DROP COLUMN order_id;
+                 INSERT INTO notices(tenant, agent_id, task_id, title, body, created_at, remind_at)
+                 VALUES ('t', 1, 'T-1', 'x', 'b', 'x', 'x');
+                 PRAGMA user_version = 25;",
+            )
+            .unwrap();
+        let l = Ledger::open(&path).unwrap();
+        assert_eq!(version(&path), super::SCHEMA_VERSION);
+        assert!(l.open_orders(None).unwrap().is_empty());
+        let n = l.notices(None, true).unwrap();
+        assert_eq!((n.len(), n[0].order_id), (1, None));
     }
 
     #[test]

@@ -204,6 +204,17 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
             writeln!(out, "{}", super::notice::line(ctx, n)?)?;
         }
     }
+    let orders = ctx.ledger.open_orders(scope.as_deref())?;
+    if !orders.is_empty() {
+        writeln!(
+            out,
+            "\nOPEN ORDERS ({}) · in full: kitchen order list",
+            orders.len()
+        )?;
+        for o in &orders {
+            writeln!(out, "{}", super::order::line(o)?)?;
+        }
+    }
     Ok(out)
 }
 
@@ -403,6 +414,24 @@ mod tests {
         assert!(out.contains("[task done, not accepted]"), "{out}");
         k.ledger.accept_task("t", "T-1").unwrap();
         assert!(status(&k.ctx(None)).unwrap().contains("[task done]"));
+    }
+
+    #[test]
+    fn status_lists_open_orders() {
+        let k = Kit::new();
+        assert!(!status(&k.ctx(None)).unwrap().contains("ORDERS"));
+        k.ledger
+            .add_order(&crate::ledger::NewOrder {
+                tenant: "t",
+                title: "Headline variants",
+                said: "x",
+                task_id: None,
+                parts: &["one".into()],
+            })
+            .unwrap();
+        let out = status(&k.ctx(None)).unwrap();
+        assert!(out.contains("OPEN ORDERS (1)"), "{out}");
+        assert!(out.contains("#1 t › new · 0/1"), "{out}");
     }
 
     #[test]

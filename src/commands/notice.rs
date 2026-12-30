@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::Ctx;
-use crate::ledger::{NewNotice, Notice, NoticeState, Role};
+use crate::ledger::{NewNotice, Notice, NoticeState, OrderState, Role};
 
 /// The longest body: the board draws it whole.
 const MAX_BODY: usize = 64 * 1024;
@@ -28,12 +28,6 @@ pub fn send(ctx: &Ctx, s: &Send) -> anyhow::Result<String> {
         .tenant
         .clone()
         .ok_or_else(|| anyhow::anyhow!("{} has no tenant", me.name))?;
-    let one_line = |what: &str, v: &str| -> anyhow::Result<String> {
-        let v = v.trim();
-        anyhow::ensure!(!v.is_empty(), "{what} is empty");
-        anyhow::ensure!(!v.contains(['\n', '\r']), "{what} must be one line");
-        Ok(v.to_string())
-    };
     let task_id = one_line("--task", s.task)?;
     let title = one_line("--title", s.title)?;
     let options = s
@@ -56,22 +50,14 @@ pub fn send(ctx: &Ctx, s: &Send) -> anyhow::Result<String> {
             Ok(l)
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let path = ctx.cwd.join(s.body_file);
-    let body = std::fs::read_to_string(&path)
-        .map_err(|e| anyhow::anyhow!("--body-file {}: {e}", path.display()))?;
-    anyhow::ensure!(!body.trim().is_empty(), "the body file is empty");
-    anyhow::ensure!(
-        body.len() <= MAX_BODY,
-        "the body is over {} KB; put the summary here and link the rest",
-        MAX_BODY / 1024
-    );
+    let body = read_body(ctx, "--body-file", s.body_file)?;
     let id = ctx.ledger.add_notice(&NewNotice {
         remind_after: ctx.cfg.notice_remind(&tenant),
         tenant,
         agent_id: me.id,
         task_id,
         title,
-        body: body.trim_end().to_string(),
+        body,
         options,
         links,
     })?;
@@ -82,6 +68,28 @@ pub fn send(ctx: &Ctx, s: &Send) -> anyhow::Result<String> {
     Ok(format!(
         "Notice #{id} is on the pass. Do not wait for it: a message comes when the human reads or answers it."
     ))
+}
+
+/// `v` trimmed, refused when empty or on several lines.
+pub(super) fn one_line(what: &str, v: &str) -> anyhow::Result<String> {
+    let v = v.trim();
+    anyhow::ensure!(!v.is_empty(), "{what} is empty");
+    anyhow::ensure!(!v.contains(['\n', '\r']), "{what} must be one line");
+    Ok(v.to_string())
+}
+
+/// The text of `file` (given with `flag`), relative to the caller's directory.
+pub(super) fn read_body(ctx: &Ctx, flag: &str, file: &Path) -> anyhow::Result<String> {
+    let path = ctx.cwd.join(file);
+    let body = std::fs::read_to_string(&path)
+        .map_err(|e| anyhow::anyhow!("{flag} {}: {e}", path.display()))?;
+    anyhow::ensure!(!body.trim().is_empty(), "the {flag} file is empty");
+    anyhow::ensure!(
+        body.len() <= MAX_BODY,
+        "the {flag} file is over {} KB; put the summary there and link the rest",
+        MAX_BODY / 1024
+    );
+    Ok(body.trim_end().to_string())
 }
 
 /// The human read it.
@@ -135,6 +143,19 @@ fn settle(ctx: &Ctx, id: i64, option: Option<u8>, text: Option<&str>) -> anyhow:
             format!("The human answered {which}: {t}"),
         ),
         (None, None) => (None, format!("The human read {which}.")),
+    };
+    // The answer of an order: the ledger settles the order with it.
+    let order = match n.order_id {
+        Some(o) => ctx
+            .ledger
+            .order(o)?
+            .filter(|o| o.closed_at.is_none() && o.state == OrderState::Ready),
+        None => None,
+    };
+    let said = match (&order, &kept) {
+        (Some(o), None) => format!("{said} Order #{} is closed.", o.id),
+        (Some(o), Some(_)) => format!("{said}\nOrder #{} goes on.", o.id),
+        (None, _) => said,
     };
     // A cook is often closed by the time its notice is read: its tenant's sous hears instead.
     let sender = ctx.ledger.agent(n.agent_id)?;
@@ -214,7 +235,7 @@ pub(crate) fn line(ctx: &Ctx, n: &Notice) -> anyhow::Result<String> {
 }
 
 /// A timestamp as the human's clock reads it.
-fn minute(t: &str) -> String {
+pub(super) fn minute(t: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(t).map_or_else(
         |_| "?".into(),
         |t| {

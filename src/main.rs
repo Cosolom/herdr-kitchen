@@ -120,6 +120,12 @@ enum Cmd {
         #[arg(long = "link")]
         links: Vec<String>,
     },
+    /// What the human asked a sous for in chat, on the board's `orders` tab until the human
+    /// closes it. The sous writes; close, to-task and reopen are the human's.
+    Order {
+        #[command(subcommand)]
+        cmd: OrderCmd,
+    },
     /// Sous only: ask the human on the pass whether to hire a cook for a task (hire, do it
     /// yourself, not needed). "Hire" assigns the task as the human.
     Propose {
@@ -382,6 +388,81 @@ enum WtCmd {
         #[arg(long)]
         branch: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum OrderCmd {
+    /// Write one down (sous only): one request, one order.
+    Add {
+        #[arg(long)]
+        title: String,
+        /// A file with the human's words as written.
+        #[arg(long)]
+        said_file: PathBuf,
+        /// Its tracker task, when there is one.
+        #[arg(long)]
+        task: Option<String>,
+        /// A part of a big order's plan (repeat).
+        #[arg(long = "part")]
+        parts: Vec<String>,
+    },
+    /// Say where it stands (sous only).
+    Set {
+        id: i64,
+        /// new, working, waiting (on somebody else) or asks (the human must do something).
+        #[arg(long)]
+        state: Option<String>,
+        /// With waiting: whom or what it waits on. With asks: what the human must do.
+        #[arg(long)]
+        on: Option<String>,
+        /// A line or a few on what is going on.
+        #[arg(long)]
+        now: Option<String>,
+        #[arg(long)]
+        task: Option<String>,
+    },
+    /// The answer (sous only): the order is ready, and the answer goes on the pass.
+    Ready {
+        id: i64,
+        /// A markdown file with the answer.
+        #[arg(long)]
+        body_file: PathBuf,
+    },
+    /// Plan a big order in parts (sous only); a plan that exists grows by these.
+    Plan {
+        id: i64,
+        #[arg(required = true)]
+        parts: Vec<String>,
+    },
+    /// Give a part its task (done once that is accepted), mark it done, or rename it (sous only).
+    Part {
+        id: i64,
+        n: i64,
+        #[arg(long)]
+        task: Option<String>,
+        #[arg(long)]
+        done: bool,
+        #[arg(long)]
+        title: Option<String>,
+    },
+    /// The human asked for a tracker task and here it is: the order leaves the board (sous only).
+    Tasked {
+        id: i64,
+        #[arg(long)]
+        task: String,
+    },
+    /// Open orders in full: an agent sees its tenant's, the chef and the human all.
+    List {
+        /// Closed ones too.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Done with it (human only).
+    Close { id: i64 },
+    /// Off the board into the tracker (human only); without a task the sous finds or makes one.
+    ToTask { id: i64 },
+    /// Undo a close or a to-task (human only).
+    Reopen { id: i64 },
 }
 
 #[derive(Subcommand)]
@@ -709,6 +790,47 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
                 },
             ),
         },
+        Cmd::Order { cmd } => {
+            use commands::order;
+            match cmd {
+                OrderCmd::Add {
+                    title,
+                    said_file,
+                    task,
+                    parts,
+                } => order::add(&c, &title, &said_file, task.as_deref(), &parts),
+                OrderCmd::Set {
+                    id,
+                    state,
+                    on,
+                    now,
+                    task,
+                } => order::set(
+                    &c,
+                    id,
+                    &order::Set {
+                        state: state.as_deref(),
+                        on: on.as_deref(),
+                        now: now.as_deref(),
+                        task: task.as_deref(),
+                    },
+                ),
+                OrderCmd::Ready { id, body_file } => order::ready(&c, id, &body_file),
+                OrderCmd::Plan { id, parts } => order::plan(&c, id, &parts),
+                OrderCmd::Part {
+                    id,
+                    n,
+                    task,
+                    done,
+                    title,
+                } => order::part(&c, id, n, title.as_deref(), task.as_deref(), done),
+                OrderCmd::Tasked { id, task } => order::tasked(&c, id, &task),
+                OrderCmd::List { all } => order::list(&c, all),
+                OrderCmd::Close { id } => order::close(&c, id),
+                OrderCmd::ToTask { id } => order::to_task(&c, id),
+                OrderCmd::Reopen { id } => order::reopen(&c, id),
+            }
+        }
         Cmd::Propose {
             task,
             title,
