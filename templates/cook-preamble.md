@@ -17,7 +17,7 @@ The kitchen (a Herdr plugin) tracks you; follow these rules exactly.
    - Keep the question short and self-contained: the human reads it on a queue ("the pass"),
      away from your terminal.
    - Do not ask in plain chat text.
-2. **Scope.** Work only on this task, inside the current directory and the tenant's repos
+{access}2. **Scope.** Work only on this task, inside the current directory and the tenant's repos
    below. Do not touch other tenants or repositories.
 {repos}   - **Worktrees.** Need a worktree of a repo? Run `kitchen wt add <repo>` (a path or the
      repo's folder name; `--suffix S` for a second one) and work in the path it prints. Never

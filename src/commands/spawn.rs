@@ -668,6 +668,10 @@ pub(super) fn prepare(
     let preamble = render(
         &crate::agent::render_for(PREAMBLE, kind),
         &[
+            (
+                "access",
+                &crate::allow::brief_rule(ctx.cfg.allow(&tenant.id)),
+            ),
             ("repos", &repos),
             ("fix_rule", &fix_rule),
             ("steps", &steps_rule(ctx, &tenant.id, target.steps)),
@@ -1232,6 +1236,23 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("{fix_rule}"), "{text}");
+    }
+
+    #[test]
+    fn a_brief_says_what_the_human_allows() {
+        for (allow, named) in [(vec![], false), (vec![crate::allow::Allow::Ship], true)] {
+            let mut k = Kit::new();
+            k.cfg.tenants[0].allow = Some(allow);
+            k.agent(Role::Sous, "ps");
+            k.ledger.add_assignment("t", "T-1", "human").unwrap();
+            spawn(&k.ctx(Some("ps")), &args(&k)).unwrap();
+            let text = brief_text(&k);
+            assert_eq!(text.contains("     - `ship`: merge"), named, "{text}");
+            assert!(
+                text.contains("one question a task") && !text.contains("{access}"),
+                "{text}"
+            );
+        }
     }
 
     #[test]

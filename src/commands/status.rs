@@ -47,6 +47,9 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
             ctx.ledger.active_cooks(&t.id)?,
             t.max_cooks
         )?;
+        if let Some(l) = crate::allow::status_line(ctx.cfg.allow(&t.id)) {
+            writeln!(out, "  {l}")?;
+        }
         // The step templates the sous picks from at hire (`spawn --steps`).
         let tpls = ctx.cfg.templates(&t.id);
         if !tpls.is_empty() {
@@ -299,6 +302,18 @@ mod tests {
         let out = status(&k.ctx(None)).unwrap();
         assert!(
             out.contains("  templates: bugfix (a bug in code), none"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn status_names_what_is_allowed() {
+        let mut k = Kit::new();
+        assert!(!status(&k.ctx(None)).unwrap().contains("allowed"));
+        k.cfg.defaults.allow = crate::allow::Allow::ALL.to_vec();
+        let out = status(&k.ctx(None)).unwrap();
+        assert!(
+            out.contains("\n  allowed without asking: hire, server-read, ship, server-write\n"),
             "{out}"
         );
     }

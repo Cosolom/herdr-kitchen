@@ -342,6 +342,7 @@ pub(crate) mod testkit {
                     daily_budget_usd: 10.0,
                     max_cooks: 3,
                     autonomy: None,
+                    allow: None,
                     retro_ctx_threshold_k: None,
                     tracker_skill: None,
                     task_prefix: None,

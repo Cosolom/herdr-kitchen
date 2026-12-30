@@ -1140,6 +1140,17 @@ impl Ledger {
     /// with its `task`. An open proposal of the same tenant and task is returned instead
     /// (`true`: filed now).
     pub fn open_proposal(&self, q: &NewQuestion, task: &str) -> anyhow::Result<(i64, bool)> {
+        self.file_proposal(q, task, |_, _| Ok(()))
+    }
+
+    /// `open_proposal`, then `then` with the new question's id, in one transaction: a proposal
+    /// the human's `allow = ["hire"]` answers is never seen open. Not run for one already open.
+    pub fn file_proposal(
+        &self,
+        q: &NewQuestion,
+        task: &str,
+        then: impl FnOnce(&Ledger, i64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<(i64, bool)> {
         self.immediate(|l| {
             let open: Option<i64> = l
                 .conn
@@ -1159,7 +1170,9 @@ impl Ledger {
                  VALUES (?1, ?2, 'proposal', ?3, ?4, ?5, ?6, ?7)",
                 params![q.tenant, q.agent_id, q.text, serde_json::to_string(&q.options)?, q.type_option, q.raw, now()],
             )?;
-            Ok((l.conn.last_insert_rowid(), true))
+            let id = l.conn.last_insert_rowid();
+            then(l, id)?;
+            Ok((id, true))
         })
     }
 
@@ -2368,6 +2381,7 @@ mod tests {
             daily_budget_usd: 10.0,
             max_cooks: 3,
             autonomy: None,
+            allow: None,
             retro_ctx_threshold_k: None,
             tracker_skill: None,
             task_prefix: None,

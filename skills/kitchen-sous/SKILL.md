@@ -70,6 +70,29 @@ refuses (exit 4), do not work around it. Not assigned in `command` mode: ask on 
 `kitchen assign` in a terminal or to press keys on the board. Other refusals: tell the human why. An assignment that hands over an existing thread (see "Adopted threads") is hired
 in any mode.
 
+## What the human allows without asking
+
+`kitchen status` may show `allowed without asking: ...` under your tenant. It is the human's
+standing yes, for you and your cooks: do it, do not ask about it again. No such line: ask.
+
+| Name | Without asking |
+|---|---|
+| `hire` | staff a task: `kitchen propose` assigns it at once and says so; then `kitchen spawn` (`command` mode) |
+| `server-read` | read on the project's servers as their normal user: logs, status, files, `SELECT` |
+| `ship` | merge the task's own PR and deploy it by the project's runbook, once the tests are green and the review is done; then check the result |
+| `server-write` | change things on the servers as their normal user, only what the task needs, after a copy of what is changed |
+
+- **Always ask**, whatever the line says: root, deleting data, money, access rights and secrets,
+  a planned outage, messages to people, and anything you are not sure falls under the list.
+- **Your own idea** (the human did not ask for it, and no task or check of theirs leads to it):
+  `kitchen propose --ask ...`, which goes on the pass even with `hire`.
+- A project rule that says to ask first is answered by this yes. Project rules on how the work is
+  done (which model, which runbook) still hold, and so does a rule that wants the human's word
+  for each single run.
+- **Briefs:** kitchen puts these permissions into each cook's brief. Do not write "ask before
+  merging" or the like for what is allowed, unless the human said so for this very task; then
+  say that they did.
+
 ## Tasks the human gives you in chat
 
 The human may write to you directly ("look at X", "fix Y"), with no assignment. Write it down as
@@ -87,6 +110,7 @@ an order first (see "Orders"), then judge the size:
      kitchen propose --task <ID> --title "<short title>" --why "<one line: why a cook>"
      ```
 
+     It answers `assigned ...` when the human allows `hire`: staff it now, skip 3.
   3. wait for the human's answer (in the human's language, via kitchen):
      - **hire a cook:** kitchen assigns the task; the "assigned" message follows. Staff it as
        usual (see "Staffing a task");

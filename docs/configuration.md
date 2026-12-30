@@ -14,6 +14,7 @@ agent_cmd = ["claude"]          # sous and chef
 # effort = "high"                # passed to the agent as its effort
 retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked above this
 autonomy = "command"             # command | plan | auto
+# allow = ["hire"]               # what agents do without asking (see "Standing permissions")
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
 # notice_remind = "4h"           # a notice unread this long goes to the top of the pass
 # close_accepted = "4h"          # a cook nobody needs closes after this: accepted, a scheduled one
@@ -31,6 +32,7 @@ tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the s
 # task_prefix = "ACME"           # `assign 123` means ACME-123; a link or text becomes an
                                  # intake task the sous turns into a tracker task
 # autonomy = "auto"              # per-tenant override
+# allow = []                     # instead of defaults.allow for this tenant; [] = ask everything
 # subtasks_cmd = ["bash", "scripts/kitchen-subtasks.sh"]  # a cook task's subtasks (see cooks.md, "Subtasks")
 # subtasks_every = "5m"          # how often it runs per task (at least 1m)
 # agent_settings = { outputStyle = "Explanatory" }  # over the defaults for this tenant; {} = off
@@ -132,6 +134,31 @@ output = 0.0
 | `command` (default) | only tasks you assigned (`kitchen assign`) |
 | `plan` | only tasks in an approved plan ([staffing plans](cooks.md#staffing-plans-plan-autonomy)) |
 | `auto` | the next tasks it picks, within `max_cooks` and the daily budget |
+
+## Standing permissions
+
+`allow = [...]` (in `[defaults]`, or per tenant: a tenant's list replaces the default one) names
+what agents do without a question on the pass. Default: nothing.
+
+| Name | Without asking |
+|---|---|
+| `hire` | in `command` autonomy `kitchen propose` assigns the task at once; `max_cooks` and the daily budget still hold |
+| `server-read` | read on the project's servers as their normal user: logs, status, files, `SELECT` |
+| `ship` | merge the task's own PR and deploy it, once the tests are green and the review is done |
+| `server-write` | change things on the servers as their normal user, within the task, after a copy |
+
+- **Always asked:** root, deleting data, money, access rights and secrets, a planned outage,
+  messages to people. A sous's own idea too (`kitchen propose --ask`).
+- **Who enforces it:** kitchen carries out `hire`. The others are instructions: a cook reads them
+  in its brief, a sous in `kitchen status`. Kitchen does not stand between an agent and a server.
+- **Your project's rules** on how the work is done still hold; one that says "ask first" counts as
+  answered, unless it wants your word for each single run.
+- **Scheduled jobs** follow the `prod` line of their `checks.toml`.
+- **What was done:** a proposal hired this way is kept in the ledger as answered `hire (allowed)`,
+  its cook is on the board as any other; a cook names in its summary what it merged, deployed or
+  changed on a server.
+- **When:** `hire` at once; a cook at its hiring, a sous at its next `kitchen status`. The skills'
+  part arrives with `kitchen install-skills`.
 
 ## Language
 

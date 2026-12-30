@@ -4,6 +4,7 @@
 //! piece of logic is testable without a running Herdr server.
 
 pub mod agent;
+pub mod allow;
 pub mod bus;
 pub mod clipboard;
 pub mod commands;

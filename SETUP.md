@@ -140,6 +140,42 @@ How freely a sous hires cooks. Explain each in one line:
 - `plan`: it proposes a staffing plan, the human approves on the pass;
 - `auto`: it hires on its own within the limits.
 
+**Then: what may the agents do without asking?** Agents ask before they hire, open a server or
+merge, and most of those questions get the same answer. Each one can be allowed for good. Show the
+whole table, in the user's language, before you ask:
+
+| Name | What it allows without a question | What can go wrong | Asked → approved as proposed |
+|---|---|---|---|
+| `hire` | in `command` mode the sous hires a cook for a task it proposes; `max_cooks` and the daily budget still stop it | more cooks at once, so more spend; work you would have put off | 498 → 97% |
+| `server-read` | reading on the project's servers as their normal user: logs, status, files, `SELECT` | load from a heavy query; private data in an agent's context | 92 → 89% |
+| `ship` | merging the task's own PR and deploying it, once tests are green and the review is done | a bug the tests miss goes live before you see it | 107 → 86% |
+| `server-write` | changing things on a server as its normal user, within the task, after a copy | a wrong change on a live server | 128 → 79% |
+
+- **The numbers** are one author's kitchen over ten days (2578 questions in all, sorted by
+  keywords, so approximate): how often agents asked, and how often the answer was plain "hire" or
+  the option they recommended. Say so: they show what tends to be routine, not what is safe here.
+- **Always asked, whatever is allowed:** root, deleting data, money, access rights and secrets, a
+  planned outage, messages to people.
+- **Say what enforces it:** kitchen itself carries out `hire`. The other three are instructions to
+  the agents: kitchen does not stand between an agent and a server, and the agent's own permission
+  mode stays as it is.
+- **Offer these sets**, or any list of the user's own:
+  1. nothing (recommended to start with: see for a week what you always approve);
+  2. `hire`, `server-read`;
+  3. those and `ship`;
+  4. all four.
+- A project may differ: ask in step 5 only if the user says so (a live shop and a pet project
+  rarely want the same). A tenant's `allow` replaces the list; `[]` there asks about everything.
+
+Written into `[defaults]` (leave the line out for "nothing"):
+
+```toml
+allow = ["hire", "server-read", "ship", "server-write"]
+```
+
+It needs a kitchen newer than release v0.4.0, which refuses the field: with that release skip this
+question and say it comes with the next one.
+
 ## 5. Tenants (a loop)
 
 Ask "add a project?" until the user says no (at least one). For each:
@@ -157,6 +193,7 @@ Ask "add a project?" until the user says no (at least one). For each:
 | `task_prefix` | the tracker's prefix (`ACME` → `assign 123` means `ACME-123`) | none |
 | `repos` | other git repos with this project's code, for cooks' worktrees (`/*` = every repo in a folder) | none |
 | `language` | only if it differs from step 2 | none |
+| `allow` | only if it differs from step 4 | none |
 
 - **Write `max_cooks` and `daily_budget_usd` always**, even at the default (the code's own
   default for `max_cooks` is 3).

@@ -115,6 +115,9 @@ pub struct Defaults {
     /// Peak context (thousands of tokens) at which a cook must write a retro.
     pub retro_ctx_threshold_k: u32,
     pub autonomy: Autonomy,
+    /// What agents do without asking (`hire`, `server-read`, `ship`, `server-write`; spec
+    /// 2026-12-31-kitchen-standing-permissions). Empty: they ask about everything.
+    pub allow: Vec<crate::allow::Allow>,
     /// Default card style in the TUI: 'a', 'b' or 'c'.
     pub card_style: char,
     /// Event kinds that raise a Herdr notification.
@@ -169,6 +172,7 @@ impl Default for Defaults {
             cook_cmd: None,
             retro_ctx_threshold_k: 200,
             autonomy: Autonomy::Command,
+            allow: vec![],
             card_style: 'c',
             notify: ["question", "cook_done", "cook_idle", "check_fail"]
                 .map(String::from)
@@ -218,6 +222,9 @@ pub struct Tenant {
     pub max_cooks: u32,
     #[serde(default)]
     pub autonomy: Option<Autonomy>,
+    /// Replaces `defaults.allow` for this tenant; `[]` asks about everything.
+    #[serde(default)]
+    pub allow: Option<Vec<crate::allow::Allow>>,
     #[serde(default)]
     pub retro_ctx_threshold_k: Option<u32>,
     /// Name of the tenant's own tracker skill (youtrack, clickup, ...).
@@ -490,6 +497,15 @@ impl Config {
             out.extend(t.step_templates.clone());
         }
         out
+    }
+
+    /// What `tenant`'s agents do without asking: its own list, else the defaults'.
+    pub fn allow(&self, tenant: &str) -> &[crate::allow::Allow] {
+        self.tenants
+            .iter()
+            .find(|t| t.id == tenant)
+            .and_then(|t| t.allow.as_deref())
+            .unwrap_or(&self.defaults.allow)
     }
 
     /// The language set for `tenant` (or the defaults'), if any.
@@ -1133,6 +1149,49 @@ retro_ctx_threshold_k = 120
         let t = cfg.tenant("t").unwrap();
         assert_eq!(t.autonomy(&cfg.defaults), Autonomy::Auto);
         assert_eq!(t.retro_threshold_k(&cfg.defaults), 120);
+    }
+
+    #[test]
+    fn a_tenants_allow_replaces_the_defaults() {
+        use crate::allow::Allow;
+        let tenant = |id: &str, extra: &str| {
+            format!(
+                "[[tenant]]\nid = \"{id}\"\nworkspace = \"{id}\"\nroot = \"C:/tmp/{id}\"\n{extra}\n"
+            )
+        };
+        let cfg = loaded(&format!(
+            "[defaults]\nallow = [\"hire\", \"server-read\", \"ship\", \"server-write\"]\n{}{}{}",
+            tenant("a", ""),
+            tenant("b", "allow = [\"hire\"]"),
+            tenant("c", "allow = []"),
+        ));
+        assert_eq!(cfg.allow("a"), Allow::ALL);
+        assert_eq!(cfg.allow("b"), [Allow::Hire]);
+        assert!(cfg.allow("c").is_empty(), "an empty list turns it off");
+        assert!(
+            loaded(&tenant("a", "")).allow("a").is_empty(),
+            "off by default"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &tenant("a", "allow = [\"root\"]"));
+        let e = format!("{:#}", load(dir.path()).unwrap_err());
+        assert!(e.contains("root") && e.contains("server-read"), "{e}");
+    }
+
+    /// SETUP.md explains each permission by its name and gives the sets as a block that loads.
+    #[test]
+    fn the_setup_guide_offers_every_permission() {
+        let guide =
+            std::fs::read_to_string(format!("{}/SETUP.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for a in crate::allow::Allow::ALL {
+            assert!(guide.contains(&format!("| `{}` |", a.name())), "{a:?}");
+        }
+        let line = guide
+            .lines()
+            .find(|l| l.starts_with("allow = ["))
+            .expect("an example");
+        let cfg = loaded(&format!("[defaults]\n{line}\n"));
+        assert_eq!(cfg.defaults.allow, crate::allow::Allow::ALL);
     }
 
     #[test]

@@ -550,6 +550,21 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Found live: scheduled cooks idle for hours, cooks that handed over at 200k "in progress" for a
   day, no order written in three hours. Ledger v27 (`agents.rest_since`, `rest_told_at`). Not yet
   seen live (reload migrates the live ledger to v27: author's call).
+- **Standing permissions** (2026-12-31): `allow = ["hire", "server-read", "ship",
+  "server-write"]` in `[defaults]` or a tenant (`src/allow.rs`; default none): what agents do
+  without a question on the pass. Spec
+  `docs/private/specs/2026-12-31-kitchen-standing-permissions-design.md`, plan
+  `docs/private/plans/2026-12-31-kitchen-standing-permissions.md`.
+  - `hire`: `kitchen propose` assigns at once in `command` autonomy (`propose --ask`: on the pass
+    all the same, for the sous's own idea); the others are words in the cook's brief and in
+    `kitchen status`.
+  - Every brief: access is one question a task. `SETUP.md` step 4 asks for the list, with each
+    item's risk and numbers.
+
+  Found live: 2578 questions in ten days, a third of them hires, server access and merges, approved
+  as proposed 79-97 % of the time. No ledger migration. Not yet seen live (reload is the author's
+  call; tenants need `install-skills`; `allow` goes into the live `kitchen.toml` only after the
+  reload).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

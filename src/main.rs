@@ -127,8 +127,12 @@ enum Cmd {
         cmd: OrderCmd,
     },
     /// Sous only: ask the human on the pass whether to hire a cook for a task (hire, do it
-    /// yourself, not needed). "Hire" assigns the task as the human.
+    /// yourself, not needed). "Hire" assigns the task as the human. With `allow = ["hire"]`
+    /// it is assigned at once.
     Propose {
+        /// Ask on the pass even where hiring is allowed: your own idea, not the human's.
+        #[arg(long)]
+        ask: bool,
         #[arg(long)]
         task: String,
         #[arg(long, default_value = "")]
@@ -832,13 +836,14 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
             }
         }
         Cmd::Propose {
+            ask,
             task,
             title,
             why,
             session,
             short,
             r#ref,
-        } => commands::propose::propose_with(
+        } => commands::propose::propose_or_ask(
             &c,
             &commands::propose::Proposal {
                 task,
@@ -848,6 +853,7 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
                 short,
                 r#ref,
             },
+            ask,
         ),
         Cmd::Autonomy { tenant, mode } => commands::autonomy::set(&c, &tenant, mode.parse()?),
         Cmd::StartChef => commands::setup::start_chef(&c),

@@ -30,6 +30,8 @@ task. These rules repeat its preamble.
   draft's text in it and options that fit (for a draft: send, edit, do not send). Never leave
   it only in the chat.
 - Ask early, before spending effort on a branch that the answer could invalidate.
+- What your brief lists under **Allowed without asking** has the human's yes already: do it and do
+  not ask. Any other access or go-ahead you will need: one question for the whole task, early.
 - Write questions, options and summaries in the language your brief's **Language** rule names.
 
 ## Your name and your steps
@@ -73,7 +75,7 @@ task. These rules repeat its preamble.
 3. If it exits with "retro required", write a retro first (see below), then run
    `kitchen done` again.
 4. Write a short final summary:
-   - what changed (files, branch, PR);
+   - what changed (files, branch, PR), and everything you merged, deployed or changed on a server;
    - what the human or sous should check;
    - anything left undone;
    - if the bus hired you for a job (your brief names a job's bad checks, or a checkup run):
