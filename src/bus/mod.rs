@@ -3,8 +3,8 @@
 
 mod closing;
 mod context;
-mod orders;
 pub mod logic;
+mod orders;
 
 use std::collections::HashMap;
 use std::path::Path;

@@ -9,6 +9,7 @@ pub mod editor;
 pub mod inspector;
 pub mod markdown;
 pub mod model;
+pub mod orders;
 pub mod presence;
 pub mod runtime;
 pub mod seen;

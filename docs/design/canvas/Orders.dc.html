@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitchen — orders</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1b1c26; color: #dcd8c8; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="display: flex; align-items: center; gap: 28px; padding: 0 20px; height: 52px; flex-shrink: 0; box-sizing: border-box; border-bottom: 1px solid #3a3d54; background: #222433">
+    <span style="font-weight: 700; color: #ead9a2; font-size: 16px">kitchen</span>
+    <nav style="display: flex; align-self: stretch; border-left: 1px solid #3a3d54">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">brigade</a>
+      <a href="Pass.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">the pass <span style="color: #f07272">3</span></a>
+      <a href="Orders.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54; background: #2f3247; color: #ead9a2; box-shadow: inset 0 -2px 0 #ead9a2">orders <span style="color: #dcd8c8">{{total}}</span></a>
+      <a href="History.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">history</a>
+      <a href="Inspector.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid #3a3d54">inspector <span style="color: #f07272">1</span></a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <span style="color: #9195ad">what you asked in chat, until you close it</span>
+  </div>
+
+  <!-- An order is one thing the author asked a sous for in chat; the sous writes it down (one
+       message may hold several) and keeps its status. Kept in the ledger, so it outlives a
+       reboot and a sous's restart. Blocked tracker tasks are not orders.
+       The strip is the one of `Tenants`, with `all` first: the whole list. A tenant's dot rolls up
+       its orders (red: your word is needed, blue: an answer is ready, amber: moving, dim: waits
+       on others or none), the number counts them. -->
+  <div role="tablist" aria-label="Tenants" style="display: flex; align-items: flex-start; margin-top: 8px; padding: 0 12px; flex-shrink: 0; background: repeating-linear-gradient(transparent 0 36px, #3a3d54 36px 37px, transparent 37px 40px)">
+    <sc-for list="{{strip}}" as="t" hint-placeholder-count="9">
+      <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="position: relative; display: block; padding: 0; border: 0; height: 40px; background: transparent; font-family: inherit; font-size: 13px; cursor: pointer; white-space: nowrap">
+        <span style="position: absolute; top: -2px; left: 0; right: 0; height: 3px; background: {{t.barColor}}"></span>
+        <span style="display: block; padding: 8px 0; border-right: 1px solid #3a3d54">
+          <span style="display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 10px; background: {{t.bg}}">
+            <span style="font-size: 14px; color: {{t.dotColor}}">{{t.dot}}</span>
+            <span style="color: {{t.color}}; font-weight: {{t.weight}}">{{t.name}}</span>
+            <span style="color: {{t.countColor}}">{{t.count}}</span>
+          </span>
+        </span>
+        <span style="display: block; height: 3px; margin-top: -1px; background: {{t.barColor}}"></span>
+      </button>
+    </sc-for>
+    <!-- Two switches, kept in .state/tui.toml: `v` the view (a list in blocks per tenant, those that
+         need you first; or cards in columns by state), `d` where the picked order shows. -->
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; gap: 12px; padding: 2px 8px 0 0">
+      <sc-for list="{{switches}}" as="w" hint-placeholder-count="2">
+        <div role="group" aria-label="{{w.label}}" style="display: flex; border: 1px solid #3a3d54; border-radius: 6px; overflow: hidden; background: #1b1c26">
+          <sc-for list="{{w.segs}}" as="s" hint-placeholder-count="2">
+            <button type="button" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="height: 28px; padding: 0 12px; border: 0; background: {{s.bg}}; color: {{s.color}}; font-family: inherit; font-size: 12px; cursor: pointer">{{s.label}}</button>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="flex: 1; min-height: 0; display: flex; flex-direction: {{dir}}">
+
+  <!-- The picked order at the right. -->
+  <sc-if value="{{right}}" hint-placeholder-val="{{false}}">
+    <div style="order: 2; width: 540px; flex-shrink: 0; box-sizing: border-box; border-left: 1px solid #3a3d54; display: flex; flex-direction: column; gap: 18px; padding: 20px 26px; background: #1f2030">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 13px">
+          <span style="{{d.badgeStyle}}">{{d.badge}}</span>
+          <span style="color: {{d.color}}">{{d.glyph}} {{d.status}}</span>
+        </div>
+        <span style="font-size: 18px; line-height: 1.4; color: #ead9a2; font-weight: 700">{{d.title}}</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">you wrote · {{d.at}}</span>
+        <div style="padding: 12px 14px; background: #2c3050; border-radius: 6px; font-size: 13px; line-height: 1.55">{{d.said}}</div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">now</span>
+        <div style="font-size: 14px; line-height: 1.55; white-space: pre-line">{{d.now}}</div>
+      </div>
+      <!-- A big order: one cook cannot do it. The sous writes a plan, a part per cook's task; a
+           part is done once its task is accepted, so the bar moves by itself. -->
+      <sc-if value="{{d.hasPlan}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; gap: 12px; font-size: 12px"><span style="color: #9195ad; text-transform: uppercase; letter-spacing: 0.06em">plan</span><span><span style="color: #7fbbe3">{{d.barOn}}</span><span style="color: #7a7e98">{{d.barOff}}</span> {{d.count}}</span></div>
+          <sc-for list="{{d.parts}}" as="p" hint-placeholder-count="7">
+            <div style="display: flex; gap: 10px; font-size: 13px; line-height: 1.6"><span style="width: 14px; flex-shrink: 0; color: {{p.color}}">{{p.glyph}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{p.textColor}}">{{p.title}}</span><span style="color: {{p.color}}">{{p.who}}</span></div>
+          </sc-for>
+        </div>
+      </sc-if>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">log</span>
+        <sc-for list="{{d.log}}" as="l" hint-placeholder-count="3">
+          <div style="display: flex; gap: 14px; font-size: 13px; line-height: 1.5"><span style="color: #9195ad; flex-shrink: 0; width: 48px">{{l.at}}</span><span>{{l.text}}</span></div>
+        </sc-for>
+      </div>
+      <div style="flex-grow: 1"></div>
+      <sc-if value="{{d.converting}}" hint-placeholder-val="{{false}}">
+        <div style="border: 1px solid #ead9a2; border-radius: 6px; padding: 14px 16px; background: #24263a; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5">
+          <span style="color: #ead9a2; font-weight: 700">◌ becoming a task…</span>
+          <span>The sous looks for a tracker task on it, or makes one. The order leaves the board once it has the task's number.</span>
+        </div>
+      </sc-if>
+      <sc-if value="{{d.idle}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px">
+          <button type="button" onClick="{{d.close}}" style="height: 44px; padding: 0 5px; background: transparent; color: {{d.closeColor}}; border: 1px solid {{d.closeBorder}}; border-radius: 6px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer"><span style="display: block; padding: 0 13px; line-height: 32px; background: {{d.closeFill}}">✓ close ⏎</span></button>
+          <button type="button" onClick="{{d.convert}}" style="height: 44px; padding: 0 16px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">→ to a task, off the board <span style="color: #ead9a2">t</span></button>
+          <button type="button" style="height: 44px; padding: 0 16px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">write to the sous <span style="color: #ead9a2">i</span></button>
+          <button type="button" style="height: 44px; padding: 0 16px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">open thread <span style="color: #ead9a2">o</span></button>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- List: a block per tenant, as in the brigade (`Main`). -->
+  <sc-if value="{{isList}}" hint-placeholder-val="{{true}}">
+  <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 12px; overflow: hidden">
+    <sc-for list="{{blocks}}" as="b" hint-placeholder-count="4">
+      <div style="display: flex; flex-direction: column; border-left: 4px solid {{b.color}}">
+        <div style="display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 20px 0 14px; background: {{b.tint}}; font-size: 13px">
+          <span style="{{b.badgeStyle}}">{{b.badge}}</span>
+          <sc-for list="{{b.sums}}" as="s" hint-placeholder-count="2"><span style="color: {{s.color}}">{{s.text}}</span></sc-for>
+        </div>
+        <sc-for list="{{b.rows}}" as="r" hint-placeholder-count="2">
+          <button type="button" onClick="{{r.pick}}" style="display: grid; grid-template-columns: {{listGrid}}; column-gap: 14px; align-items: center; width: 100%; height: 28px; padding: 0 20px 0 24px; border: 0; background: {{r.bg}}; box-shadow: inset 4px 0 0 {{r.mark}}; color: #dcd8c8; font-family: inherit; font-size: 14px; text-align: left; cursor: pointer">
+            <span style="color: {{r.color}}; font-size: 17px; line-height: 1">{{r.glyph}}</span>
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
+            <span style="font-size: 12px; white-space: nowrap"><span style="color: #7fbbe3">{{r.barOn}}</span><span style="color: #7a7e98">{{r.barOff}}</span> <span>{{r.count}}</span></span>
+            <span style="color: {{r.color}}; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.status}}</span>
+            <span style="color: #9195ad; font-size: 13px; text-align: right">{{r.age}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </sc-for>
+    <div style="padding: 0 18px; color: #9195ad; font-size: 13px">{{closedLine}}</div>
+  </div>
+  </sc-if>
+
+  <!-- Cards: a column per state, a card per order; closed ones have a column only where there is
+       room for four. -->
+  <sc-if value="{{isCards}}" hint-placeholder-val="{{false}}">
+  <div style="flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: {{cardGrid}}; align-content: start; gap: 16px; padding: 8px 20px 12px; overflow: hidden">
+    <sc-for list="{{columns}}" as="g" hint-placeholder-count="4">
+      <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+        <div style="display: flex; align-items: center; gap: 10px; height: 28px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em"><span style="color: {{g.color}}">{{g.label}}</span><span style="color: #9195ad">{{g.count}}</span></div>
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+          <button type="button" onClick="{{r.pick}}" style="display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; border: 1px solid {{r.cardBorder}}; border-radius: 6px; background: {{r.cardBg}}; color: {{r.cardText}}; font-family: inherit; font-size: 13px; line-height: 1.4; text-align: left; cursor: pointer">
+            <span style="display: flex; align-items: center; gap: 8px; width: 100%"><span style="{{r.badgeStyle}}">{{r.badge}}</span><span style="color: {{r.color}}; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px">{{r.glyph}} {{r.status}}</span><span style="color: #9195ad; font-size: 12px">{{r.age}}</span></span>
+            <span>{{r.title}}</span>
+            <sc-if value="{{r.hasPlan}}" hint-placeholder-val="{{false}}"><span style="font-size: 12px"><span style="color: #7fbbe3">{{r.barOn}}</span><span style="color: #7a7e98">{{r.barOff}}</span> {{r.count}}</span></sc-if>
+          </button>
+        </sc-for>
+      </div>
+    </sc-for>
+    <sc-if value="{{right}}" hint-placeholder-val="{{false}}"><div style="grid-column: 1 / -1; color: #9195ad; font-size: 13px">{{closedLine}}</div></sc-if>
+  </div>
+  </sc-if>
+
+  <!-- The picked order below, as the thread under the brigade. -->
+  <sc-if value="{{below}}" hint-placeholder-val="{{false}}">
+  <div style="height: 326px; flex-shrink: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) 380px 280px; gap: 32px; padding: 16px 20px; border-top: 1px solid #3a3d54; background: #1f2030">
+    <div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+      <div style="display: flex; align-items: center; gap: 12px; font-size: 13px">
+        <span style="{{d.badgeStyle}}">{{d.badge}}</span>
+        <span style="font-size: 16px; color: #ead9a2; font-weight: 700">{{d.title}}</span>
+        <span style="color: {{d.color}}">{{d.glyph}} {{d.status}}</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">you wrote · {{d.at}}</span>
+        <div style="padding: 10px 14px; background: #2c3050; border-radius: 6px; font-size: 13px; line-height: 1.5">{{d.said}}</div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">now</span>
+        <div style="font-size: 14px; line-height: 1.5; white-space: pre-line">{{d.now}}</div>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+      <sc-if value="{{d.hasPlan}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 3px">
+          <div style="display: flex; gap: 12px; font-size: 12px"><span style="color: #9195ad; text-transform: uppercase; letter-spacing: 0.06em">plan</span><span><span style="color: #7fbbe3">{{d.barOn}}</span><span style="color: #7a7e98">{{d.barOff}}</span> {{d.count}}</span></div>
+          <sc-for list="{{d.parts}}" as="p" hint-placeholder-count="7">
+            <div style="display: flex; gap: 10px; font-size: 13px; line-height: 1.45"><span style="width: 14px; flex-shrink: 0; color: {{p.color}}">{{p.glyph}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{p.textColor}}">{{p.title}}</span><span style="color: {{p.color}}">{{p.who}}</span></div>
+          </sc-for>
+        </div>
+      </sc-if>
+      <div style="display: flex; flex-direction: column; gap: 3px">
+        <span style="color: #9195ad; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em">log</span>
+        <sc-for list="{{d.log}}" as="l" hint-placeholder-count="3">
+          <div style="display: flex; gap: 14px; font-size: 13px; line-height: 1.45"><span style="color: #9195ad; flex-shrink: 0; width: 48px">{{l.at}}</span><span>{{l.text}}</span></div>
+        </sc-for>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <sc-if value="{{d.converting}}" hint-placeholder-val="{{false}}">
+        <div style="border: 1px solid #ead9a2; border-radius: 6px; padding: 12px 14px; background: #24263a; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5">
+          <span style="color: #ead9a2; font-weight: 700">◌ becoming a task…</span>
+          <span>The sous finds or makes a tracker task. The order leaves once it has the number.</span>
+        </div>
+      </sc-if>
+      <sc-if value="{{d.idle}}" hint-placeholder-val="{{true}}">
+        <button type="button" onClick="{{d.close}}" style="height: 44px; padding: 0 5px; background: transparent; color: {{d.closeColor}}; border: 1px solid {{d.closeBorder}}; border-radius: 6px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer"><span style="display: block; line-height: 32px; background: {{d.closeFill}}">✓ close ⏎</span></button>
+        <button type="button" onClick="{{d.convert}}" style="height: 44px; padding: 0 8px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">→ to a task, off the board <span style="color: #ead9a2">t</span></button>
+        <button type="button" style="height: 44px; padding: 0 8px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">write to the sous <span style="color: #ead9a2">i</span></button>
+        <button type="button" style="height: 44px; padding: 0 8px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">open thread <span style="color: #ead9a2">o</span></button>
+      </sc-if>
+    </div>
+  </div>
+  </sc-if>
+
+  </div>
+
+  <div style="display: flex; gap: 22px; align-items: center; height: 34px; flex-shrink: 0; box-sizing: border-box; padding: 0 20px; border-top: 1px solid #3a3d54; background: #222433; color: #9195ad; font-size: 12px">
+    <span style="color: #dcd8c8">{{said}}</span>
+    <span style="flex-grow: 1"></span>
+    <span><span style="color: #ead9a2">[ ]</span> tenant</span>
+    <span><span style="color: #ead9a2">v</span> list / cards</span>
+    <span><span style="color: #ead9a2">d</span> details right / below</span>
+    <span><span style="color: #ead9a2">↑↓</span> pick</span>
+    <span><span style="color: #ead9a2">⏎</span> close</span>
+    <span><span style="color: #ead9a2">t</span> to a task</span>
+    <span><span style="color: #ead9a2">u</span> undo</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":"enum","options":["list","cards"],"default":"list"},"details":{"editor":"enum","options":["right","below"],"default":"below"},"tenant":{"editor":"enum","options":["all","acme","nova","market","harbor"],"default":"all"},"selected":{"editor":"enum","options":["big, with a plan","answer ready","needs your word","with a cook","no news","waiting on others"],"default":"big, with a plan"},"convert":{"editor":"enum","options":["none","asked"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const C = { red: '#f07272', blue: '#7fbbe3', amber: '#e3b566', dim: '#9195ad', cream: '#ead9a2', text: '#dcd8c8', line: '#3a3d54' };
+    const B = { acme: ['ACM', '#f2a65a'], nova: ['NOV', '#6fb3ff'], market: ['MRK', '#f27ea9'], 'bot-b': ['MSB', '#9ad46a'],
+      'bot-a': ['BTA', '#c58af9'], harbor: ['HRB', '#5bc0de'], beacon: ['BCN', '#e3d26f'], 'bot-c': ['BTC', '#ff8f70'] };
+    const CHIP = 'display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; color: #1b1c26; font-size: 11px; font-weight: 700; flex-shrink: 0; background: ';
+    const batch = 'home page: the headline sounds wrong, give me options. membership: swap the picture when the plan changes. and ask Nick if the quiz keeps its old answers';
+    const all = [
+      { id: 'answer ready', g: 'you', t: 'acme', title: 'Headline options for the home page', glyph: '◇', color: C.blue, status: 'answer ready', age: '2h', at: 'today 13:01 · 1 of 3 in one message', said: batch,
+        now: 'Three options:\n1. A new scent every month\n2. Your next favorite, monthly\n3. Try before you commit',
+        log: [['13:02', 'written down'], ['13:20', 'the sous works on it'], ['13:48', 'answer ready']] },
+      { id: 'needs your word', g: 'you', t: 'acme', title: 'Ask Nick if the quiz keeps its old answers', glyph: '●', color: C.red, status: 'draft waits on the pass', age: '2h', at: 'today 13:01 · 3 of 3 in one message', said: batch,
+        now: 'The message to Nick is written. It is on the pass: send it or change it.',
+        log: [['13:02', 'written down'], ['13:15', 'draft on the pass']] },
+      { id: 'big, with a plan', g: 'moving', t: 'market', title: 'Search inside all documents', glyph: '●', color: C.amber, status: '2 cooks at work', task: 'MRK-140', age: '1d', at: 'yesterday 10:12', said: 'I want to search inside the documents, not only by their names. on the phone too',
+        now: 'The core is live. The results list and the phone screen are being built.',
+        parts: [['done', 'text index', 'MRK-141'], ['done', 'search in the core', 'MRK-142'], ['done', 'access rules', 'MRK-143'], ['work', 'results list', 'MRK-144'], ['work', 'phone screen', 'MRK-145'], ['next', 'old documents', ''], ['next', 'check on real data', '']],
+        log: [['1d ago', 'plan of 7 parts'], ['09:40', 'part 3 accepted'], ['13:05', 'parts 4 and 5 started']] },
+      { id: 'with a cook', g: 'moving', t: 'acme', title: 'Membership picture follows the plan', glyph: '●', color: C.amber, status: 'cook ACME-2795 plan-images', task: 'ACME-2795', age: '2h', at: 'today 13:01 · 2 of 3 in one message', said: batch,
+        now: 'The cook has the pictures switching. Tests are left, then the PR.',
+        log: [['13:02', 'written down'], ['13:10', 'task ACME-2795, cook hired'], ['14:30', 'pictures switch, tests next']] },
+      { id: 'sous', g: 'moving', t: 'market', title: 'Compare the two warehouse quotes', glyph: '●', color: C.amber, status: 'the sous works on it', age: '40m', at: 'today 14:22', said: 'compare the two warehouse quotes, which one is cheaper at our volume',
+        now: 'Reading the second quote.', log: [['14:23', 'written down'], ['14:25', 'the sous works on it']] },
+      { id: 'no news', g: 'moving', t: 'nova', title: 'Why do welcome emails land in spam', glyph: '○', color: C.amber, status: 'not started · no news 6h', age: '6h', at: 'today 09:04', said: 'also look why the welcome emails land in spam',
+        now: 'Nothing yet. Kitchen reminded the sous at 13:04.', log: [['09:05', 'written down'], ['13:04', 'kitchen reminded the sous']] },
+      { id: 'waiting on others', g: 'others', t: 'harbor', title: 'Company number from Emily', glyph: '◌', color: C.dim, status: 'waiting on Emily', age: '1d', at: 'yesterday 11:25', said: 'check that Emily sent the company number',
+        now: 'Not sent yet. The sous asked her again this morning.', log: [['1d ago', 'not there, asked Emily'], ['09:30', 'asked again']] },
+      { id: 'bank', g: 'others', t: 'market', title: 'Bank reply about the second account', glyph: '◌', color: C.dim, status: 'waiting on the bank', age: '3d', at: 'Nov 17 16:10', said: 'write to the bank about the second account and keep an eye on the reply',
+        now: 'The letter is sent. No reply so far.', log: [['3d ago', 'letter sent']] }
+    ];
+    const shut = [['acme', 'Photo sizes for the banner', '1h'], ['nova', 'Who has access to billing', '3h'], ['market', 'Move Friday call to 15:00', '4h']];
+
+    const st = this.state || {};
+    const view = st.view || (this.props.view ?? 'list');
+    const details = st.details || (this.props.details ?? 'below');
+    const tenant = st.tenant || (this.props.tenant ?? 'all');
+    const gone = st.gone || [];
+    const live = all.filter(o => !gone.includes(o.id));
+    const seen = live.filter(o => tenant === 'all' || o.t === tenant);
+    const want = st.sel || (this.props.selected ?? 'big, with a plan');
+    const cur = seen.find(o => o.id === want) || seen[0];
+    const asked = st.asked || ((this.props.convert ?? 'none') === 'asked' && cur ? [cur.id] : []);
+    const keep = { gone, asked, tenant, view, details };
+    const seg = (key, now, pairs) => pairs.map(([v, label]) => ({ label, on: v === now, bg: v === now ? '#2f3247' : 'transparent', color: v === now ? C.cream : C.dim,
+      pick: () => this.setState({ ...keep, [key]: v, sel: cur ? cur.id : '' }) }));
+    const switches = [{ label: 'View', segs: seg('view', view, [['list', 'list'], ['cards', 'cards']]) },
+      { label: 'Details', segs: seg('details', details, [['right', 'details right'], ['below', 'below']]) }];
+    const PS = { done: ['✓', C.dim, C.dim], work: ['●', C.amber, C.text], next: ['○', C.dim, C.text] };
+    const row = o0 => {
+      const o = asked.includes(o0.id) ? { ...o0, glyph: '◌', color: C.cream, status: 'becoming a task' } : o0;
+      const on = cur && o.id === cur.id;
+      const ps = o.parts || [], n = ps.length, k = ps.filter(p => p[0] === 'done').length, f = n ? Math.round(6 * k / n) : 0;
+      return { ...o, hasPlan: n > 0, barOn: '▰'.repeat(f), barOff: n ? '▱'.repeat(6 - f) : '', count: n ? k + '/' + n : '',
+        parts: ps.map(([s, title, who]) => ({ title, who: who || 'not started', glyph: PS[s][0], color: PS[s][1], textColor: PS[s][2] })),
+        badge: B[o.t][0], badgeStyle: CHIP + B[o.t][1],
+        bg: on ? '#2f3247' : 'transparent', mark: on ? C.cream : 'transparent',
+        cardBorder: on ? C.cream : C.line, cardBg: on ? '#2f3247' : '#222433', cardText: C.text,
+        pick: () => this.setState({ ...keep, sel: o.id, said: '' }) };
+    };
+
+    const G = [['you', 'needs you', C.red], ['moving', 'moving', C.amber], ['others', 'waiting on others', C.dim]];
+    const cut = G.map(([k, label, color]) => { const rows = seen.filter(o => o.g === k).map(row); return { k, label, color, rows, count: rows.length }; });
+
+    const names = Object.keys(B);
+    // Tenants that need you first, else the settings' order.
+    const needs = t => seen.some(o => o.t === t && o.g === 'you') ? 0 : 1;
+    const blocks = names.filter(t => seen.some(o => o.t === t)).sort((a, b) => needs(a) - needs(b)).map(t => {
+      const mine = G.map(([k]) => seen.filter(o => o.t === t && o.g === k));
+      const sums = [[mine[0].length, '● ', ' needs you', C.red], [mine[1].length, '● ', ' moving', C.amber], [mine[2].length, '◌ ', ' waiting', C.dim]]
+        .filter(s => s[0]).map(([n, a, b, color]) => ({ text: a + n + b, color }));
+      return { color: B[t][1], tint: B[t][1] + '1f', badge: B[t][0], badgeStyle: CHIP + B[t][1], sums, rows: mine.flat().map(row) };
+    });
+
+    const mineShut = [...all.filter(o => gone.includes(o.id)).map(o => [o.t, o.title, 'now']), ...shut].filter(s => tenant === 'all' || s[0] === tenant);
+    const columns = [...cut, ...(details === 'right' ? [] : [{ label: 'closed today', color: C.dim, count: mineShut.length,
+      rows: mineShut.map(([t, title, age]) => ({ badge: B[t][0], badgeStyle: CHIP + B[t][1] + '; opacity: 0.6', glyph: '✓', color: C.dim, status: 'closed', age, title, hasPlan: false,
+        cardBorder: '#2b2d40', cardBg: 'transparent', cardText: C.dim, pick: () => {} })) }])];
+
+    const dotOf = os => os.some(o => o.color === C.red) ? ['●', C.red] : os.some(o => o.color === C.blue) ? ['●', C.blue]
+      : os.some(o => o.g === 'moving') ? ['●', C.amber] : os.length ? ['◌', C.dim] : ['·', C.dim];
+    const strip = ['all', ...names].map(t => {
+      const os = live.filter(o => t === 'all' || o.t === t), on = t === tenant, dot = dotOf(os), hue = t === 'all' ? C.cream : B[t][1];
+      return { on, name: t === 'all' ? 'all' : B[t][0], count: os.length || '', dot: dot[0], dotColor: dot[1], color: on ? hue : os.length ? C.text : C.dim, weight: on ? 700 : 400,
+        countColor: on ? C.text : C.dim, bg: on ? '#2f3247' : 'transparent', barColor: on ? hue : 'transparent',
+        pick: () => this.setState({ ...keep, tenant: t, sel: cur ? cur.id : '', said: '' }) };
+    });
+
+    const right = details === 'right' && !!cur;
+    const base = { isList: view === 'list', isCards: view === 'cards', right, below: details === 'below' && !!cur, dir: details === 'right' ? 'row' : 'column', switches,
+      listGrid: details === 'right' ? '18px minmax(0, 1fr) 104px 210px 40px' : '18px minmax(0, 1fr) 110px 260px 50px',
+      cardGrid: 'repeat(' + (details === 'right' ? 3 : 4) + ', minmax(0, 1fr))', strip, blocks, columns, total: live.length,
+      closedLine: mineShut.length ? '▸ closed today ' + mineShut.length : 'nothing closed today' };
+    if (!cur) return { ...base, said: st.said || 'nothing open here', d: { title: 'Nothing open here', log: [], parts: [], idle: false, converting: false, hasPlan: false, badge: '', badgeStyle: '', color: C.dim, glyph: '', status: '', at: '', said: '', now: '' } };
+    const ready = cur.id === 'answer ready', conv = asked.includes(cur.id);
+    const off = said => this.setState({ ...keep, gone: [...gone, cur.id], sel: '', said });
+    const d = { ...row(cur), log: cur.log.map(([at, text]) => ({ at, text })), converting: conv, idle: !conv,
+      closeColor: ready ? '#1b1c26' : C.text, closeBorder: ready ? C.cream : C.line, closeFill: ready ? C.cream : 'transparent',
+      close: () => off('closed: ' + cur.title + ' · u undo'),
+      convert: () => cur.task ? off('it is ' + cur.task + ' already · off the board · u undo')
+        : this.setState({ ...keep, asked: [...asked, cur.id], sel: cur.id, said: 'asked sous ' + cur.t + ' for a task' }) };
+    return { ...base, said: st.said || seen.length + ' open', d };
+  }
+}
+</script>
+</body>
+</html>

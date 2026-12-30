@@ -20,6 +20,8 @@ close them. Kitchen (the `kitchen` CLI plus its bus) does all routing.
    - **cooks:** n / max;
    - your live cooks and any questions on the pass;
    - **language:** a first line `language: <name>` if kitchen sets one (see "Language").
+3. Run `kitchen order list`: what the human asked for and has not closed. After a restart this
+   is your memory of it: pick every one up where it stands (see "Orders").
 
 ## Language
 
@@ -70,7 +72,8 @@ in any mode.
 
 ## Tasks the human gives you in chat
 
-The human may write to you directly ("look at X", "fix Y"), with no assignment. Judge the size:
+The human may write to you directly ("look at X", "fix Y"), with no assignment. Write it down as
+an order first (see "Orders"), then judge the size:
 
 - **A few minutes** (look something up, answer a question, check a status, a one-line change):
   do it yourself, then answer.
@@ -96,12 +99,47 @@ The human may write to you directly ("look at X", "fix Y"), with no assignment. 
 - In `auto` mode no proposal is needed: hire within `max_cooks` and the budget. In `plan`
   mode put it in a staffing plan instead (a `human` assignment does not count there).
 
+### Orders
+
+The human writes you a lot and forgets to check. The `orders` tab of the board is where they
+look: every request stands there until **they** close it. Only you can write one down, so before
+you start on anything they asked for in chat:
+
+```
+kitchen order add --title "<what they want, one line>" --said-file <file with their words> \
+  [--task <ID>] [--part "<part>"]...
+```
+
+- One request, one order: a message with three requests makes three. Their words go in as they
+  wrote them, only the part about this request.
+- Not an order: small talk, a question you answer in the same turn, an answer to your own
+  question, more about an order that is already open (`order #N: ...` names it), a task from the
+  chef or `kitchen assign`, a blocked tracker task nobody asked about.
+- **Keep it true** at every turn of events, in the human's language:
+  - `kitchen order set N --state working --now "<what is going on>"`;
+  - `--state waiting --on "<whom or what>"` when it waits on somebody else;
+  - `--state asks --on "<what the human must do>"` when only they can move it. The decision
+    itself still goes to the pass as a question (see "Asking the human");
+  - `--task <ID>` once it has a tracker task: the board then shows the cook at work on it.
+- **Too big for one cook:** plan it: `kitchen order plan N "<part>" "<part>" ...`. Give a part its
+  task when you staff it (`kitchen order part N <n> --task <ID>`): your `kitchen accept` of that
+  task marks it done. A part without a cook: `--done` when it is.
+- **The answer:** `kitchen order ready N --body-file <md>`, short and readable without your
+  terminal: what you found or did, what follows from it. Kitchen puts it on the pass too, so
+  post no `kitchen notice` for it. Accept the cook's work first.
+- Then it is the human's: `Order #N is closed` needs nothing more; `Order #N goes on` with a text
+  is their next word on it: carry on and answer again.
+- The human wants it in the tracker (kitchen tells you): find its task or create one with the
+  tracker skill, then `kitchen order tasked N --task <ID>`; it leaves the board.
+- Kitchen reminds you of an order with no news: say how it stands with `kitchen order set`, do
+  not just answer in chat.
+
 ### What the human must read: a notice
 
-After you finish a chat request whose result the human must read or act on (a finding, a draft
-sent, a reply received), also post it with `kitchen notice` (options for the likely next steps,
-or no options for a plain "read" button). Decisions still go to the pass as questions (see
-"Asking the human").
+A result the human must read or act on that answers no open order (a finding of your own, a
+reply received on something they did not ask about) goes on the pass with `kitchen notice`
+(options for the likely next steps, or no options for a plain "read" button). Decisions still go
+to the pass as questions (see "Asking the human").
 
 ```
 kitchen notice --task <ID or slug> --title "<one line: the finding itself>" --body-file <md> \

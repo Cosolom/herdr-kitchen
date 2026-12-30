@@ -382,8 +382,7 @@ mod tests {
         let k = Kit::new();
         k.agent(Role::Sous, "ps");
         k.agent(Role::Cook, "pc");
-        k.api
-            .add_pane("po", "w1", crate::herdr::AgentStatus::Idle);
+        k.api.add_pane("po", "w1", crate::herdr::AgentStatus::Idle);
         k.ledger
             .register_agent(NewAgent {
                 tenant: Some("other".into()),

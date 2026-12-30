@@ -2058,9 +2058,10 @@ fn history_rows_are_clickable() {
 fn f1_help_lists_keys_for_every_tab_and_the_mouse() {
     let mut a = app(Tab::Brigade, View::Table);
     a.help = true;
-    let t = text(&render(&a, &model(), 120, 56));
+    let t = text(&render(&a, &model(), 120, 62));
     for s in [
         "KEYS",
+        "orders",
         "brigade",
         "the pass",
         "plan",
@@ -2097,7 +2098,7 @@ fn header_tabs_and_totals_in_canvas_colors() {
     );
     assert_eq!(fg_at(&b, "kitchen", "history"), Some(theme::DIM));
     assert_eq!(
-        fg_at(&b, "kitchen", "1 │ history"),
+        fg_at(&b, "kitchen", "1 │ orders"),
         Some(theme::RED),
         "pass count"
     );
@@ -2218,7 +2219,7 @@ fn tabs_have_dividers_and_the_active_tab_includes_its_count() {
     let b = render(&a, &model(), 200, 30);
     let ls = lines(&b);
     assert!(
-        ls[1].contains("│ brigade │ the pass 1 │ history │ inspector │"),
+        ls[1].contains("│ brigade │ the pass 1 │ orders │ history │ inspector │"),
         "{}",
         ls[1]
     );

@@ -52,11 +52,18 @@ until the cook records a retro (`kitchen retro --file`).
 | `kitchen notice --task ID --title "…" --body-file F [--option A …] [--link URL …]` | sous / cook | Puts information in front of you; nobody waits on it and it is not counted as a question. At most 9 options, `http(s)` links only. The sender hears of it once: `The human read notice #N (…)`, or what you chose or wrote. If the sender has closed since, its tenant's sous hears instead. |
 | `kitchen notice list [--unread]` | anyone | Notices with their state and time, newest first (an agent sees its own tenant's). |
 | `kitchen notice read N` / `kitchen notice answer N --option K \| --text T` | you | Confirms a notice, or answers it (an option, a text, or both). |
+| `kitchen order add --title "…" --said-file F [--task ID] [--part "…" …]` | sous | Writes down what you asked it for in chat (the board's `orders` tab): one request, one order. |
+| `kitchen order set N [--state new\|working\|waiting\|asks] [--on "…"] [--now "…"] [--task ID]` | sous | Says where an order stands; `--on` names whom it waits on, or what you must do. |
+| `kitchen order plan N "…" …` / `kitchen order part N n [--task ID] [--done] [--title "…"]` | sous | Plans a big order in parts. A part with a task is done once that task is accepted. |
+| `kitchen order ready N --body-file F` | sous | The answer: on the order and, as a notice, on the pass. Reading that notice closes the order; an answer to it sends the order back to work. |
+| `kitchen order tasked N --task ID` | sous | The tracker task you asked for exists: the order leaves the board. |
+| `kitchen order list [--all]` | anyone | Open orders in full, `--all` the closed ones too (an agent sees its own tenant's). |
+| `kitchen order close N` / `to-task N` / `reopen N` | you | Closes an order; sends it to the tracker and off the board (at once if it has a task, else once the sous has found or made one); takes either back. |
 | `kitchen open QID` | you | Focuses the asking pane. |
 | `kitchen done [--status done\|failed\|canceled]` | cook | Finishes the task. Exit 5 while a required step is open (`done` only), exit 3 when a retro is required. |
 | `kitchen accept --task ID [--keep "why"] [--tenant T]` | sous / you / chef | Accepts a cook's finished task (`✓` on the board). Kitchen closes the cook `close_accepted` (4h) later, unless it works again, a question, a notice, a message, a draft or a task waits on it, or you have its pane open. `--keep` leaves it open; accepting again without it lets it go. |
 | `kitchen retro --file F \| --template` | cook | Records or prints a retro (the cook follows the tenant's retro skill, else `kitchen-retro`). |
-| `kitchen status` | anyone | Brigade per tenant, the pass and the unread notices. |
+| `kitchen status` | anyone | Brigade per tenant, the pass, the unread notices and the open orders. |
 | `kitchen wt add REPO [--suffix S] [--base B] [--reuse]` | cook | A worktree of one of the tenant's repos for its task, recorded as its own; prints the path. It starts from `origin/<default branch>`, fetched first (a failed fetch: a warning, and the one known here), or from `--base` as it is (its branch is recorded: `wt list` and `gc` compare with it); a repo with no `origin` starts from its local main branch. Refuses one that holds an earlier cook's work unless `--reuse`. |
 | `kitchen wt list [--tenant T] [--fetch]` | sous / you / chef | Every worktree of the tenants' repos: state (`merged`, `unmerged`, `dirty`, `in-use`, `busy`, `unknown`, `missing`), owner, `misplaced`, age, leftovers. A sous sees its own tenant. |
 | `kitchen wt gc [--tenant T] [--apply]` | sous / you / chef | Fetch and classify; `--apply` removes owned merged worktrees and empty leftovers (see [worktrees](configuration.md#worktrees)). |

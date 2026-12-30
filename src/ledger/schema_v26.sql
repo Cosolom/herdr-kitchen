@@ -33,4 +33,6 @@ CREATE TABLE IF NOT EXISTS order_log (
     text     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS order_log_order ON order_log(order_id);
+-- A part's task may be named by its tracker number (`spawn --ref`).
+CREATE INDEX IF NOT EXISTS tasks_ref ON tasks(tenant, ref);
 CREATE INDEX IF NOT EXISTS notices_order ON notices(order_id) WHERE state = 'unread';

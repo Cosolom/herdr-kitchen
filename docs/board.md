@@ -15,6 +15,7 @@ even when the bus is not running.
 |---|---|
 | brigade | chef → tenants (sous) → cooks → commis, as a table with a block per tenant (below); all levels, or one level at a time like folders. `$` and tokens as own / subtree. What needs you stands out (below). The top bar's segments switch levels (`tree │ one level`), focus (`all │ needs you`); the settings (`,`) show or hide columns (`progress ctx model $ tok`); kept in `.state/tui.toml`. |
 | the pass | every question waiting for you as a card, by tenant priority then age: the question with its own line breaks, what the asker's terminal showed before it, options and buttons to click, staffing plans with checkboxes. On a low screen the terminal gives way first, then the frames, then the question's end; every option stays. A queue longer than the screen scrolls after the selection, `↑ N more` / `↓ N more` count the rest. After the questions, the unread notices from `kitchen notice` (`◇`): information nobody waits on, so the tab counts them apart (`the pass 3 ◇2`). The text is markdown, a click opens a link; one button `Got it`, or the options it came with. Unread for `notice_remind` (4h), a notice turns amber and goes to the top. |
+| orders | what you asked each sous for in chat, until you close it (below). |
 | history | tasks newest first: status, $, tokens, context peak, retro, duration. |
 | inspector | scheduled jobs per tenant: tenants with check counts (`✓ ▲ ✕ ?`), each job's kind, schedule, last and next run, verdict and the ladder step it reached, checks expanded under a job with several; the selected row's message, last runs, ladder, log, or its cook's thread. |
 
@@ -39,6 +40,24 @@ check, `←→` tenant, `r` run now, `p` pause / resume the job or the check, `P
 A run you asked for shows until the bus takes it (its tick is 10 s): NEXT reads `◌ now`, or
 `◌ after` when a run of the job is at work; the button reads `[◌ requested r]`; the log's top
 line says when it starts. A paused job (or tenant, or all) refuses `r` with an error.
+
+**Orders** are your requests to a sous in chat. The sous writes each one down and keeps its
+state; it stands there, over restarts, until you close it. The strip on top picks a tenant or
+`all`: a red dot needs your word, a blue one has an answer, an amber one moves. A row reads what
+goes on (`cook 123 seo`, `waiting on Sam`, `answer ready`) and, for a big order, its plan
+(`▰▰▰▱▱▱ 3/7`). No news for `order_remind` (4h; a day while it waits on somebody else): the row
+turns amber with `no news 6h`, and the sous is reminded once. The picked order shows your words,
+the state or the answer, the plan and the log.
+
+- `↑↓` pick, `[` / `]` tenant, `v` list / cards, `d` details right / below (always below under 120
+  columns); all kept in `.state/tui.toml`. `PgUp` / `PgDn` or the wheel scroll the details.
+- `⏎` closes the order. Its answer is also a notice on the pass, and it is one thing: `Got it`
+  there closes the order, closing the order reads the notice. `i` on that notice sends the order
+  back to work with your text.
+- `t` sends it to the tracker and off the board: at once if it has a task, else once the sous has
+  found or made one.
+- `u` undoes the last close or `t`. `i` writes to the sous about it, `o` opens the cook on it (or
+  the sous).
 
 Anywhere: `F5` (or a click on `F5 reload`) asks, then rebuilds and
 restarts kitchen through the plugin's reload action. **`F1` shows every key.**

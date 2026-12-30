@@ -12,7 +12,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "general",
         &[
-            "Tab / 1-4  switch tab · / filter · Esc clear the filter, then one level up · F1 this help · q quit",
+            "Tab / 1-5  switch tab · / filter · Esc clear the filter, then one level up · F1 this help · q quit",
             "F5 rebuild & restart kitchen (asks first; the bus and the board come back, agents keep running)",
             ", settings: the strip's tenant style (short / full), the table's columns (←→ pick, space show / hide) and the tenants' order (shift+↑↓ or K / J move); Tab next section, ⏎ save",
         ],
@@ -39,6 +39,13 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "↑↓ move · n next · 1-9 answer with that option · i type your own answer",
             "o (or a double click on a question) open the asker in herdr · s let sous decide · z snooze 30m",
             "◇ a notice, nobody waits: ⏎ got it (or 1-9 / i) · PgUp PgDn or wheel scroll · click a link",
+        ],
+    ),
+    (
+        "orders",
+        &[
+            "what you asked a sous for in chat, until you close it · ↑↓ pick (cards: ←→ column) · [ ] tenant · v list / cards · d details right / below",
+            "⏎ close · t to a tracker task, off the board · u undo the last of these · i write to the sous · o open the cook or the sous · PgUp PgDn or wheel scroll the details",
         ],
     ),
     (

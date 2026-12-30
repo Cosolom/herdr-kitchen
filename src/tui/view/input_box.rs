@@ -161,7 +161,13 @@ pub fn bottom_title(app: &App, m: &Model) -> Option<String> {
         Input::Answer { qid, .. } => Some(format!("answer #{qid}")),
         Input::Notice { id, .. } => Some(format!("answer notice #{id}")),
         Input::Message { agent, .. } => Some(
-            match app.selected_node(m).filter(|n| n.agent_id == Some(*agent)) {
+            match app
+                .selected_node(m)
+                .filter(|n| n.agent_id == Some(*agent))
+                .or_else(|| {
+                    let all = &m.tree.children;
+                    all.iter().find(|n| n.agent_id == Some(*agent)).cloned()
+                }) {
                 Some(n) => to(&n),
                 None => "message".into(),
             },

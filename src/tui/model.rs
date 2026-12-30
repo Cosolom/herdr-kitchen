@@ -275,6 +275,11 @@ pub struct Inputs {
     pub plan_items: HashMap<i64, Vec<crate::ledger::PlanItem>>,
     /// Unread notices (`kitchen notice`), newest first.
     pub notices: Vec<NoticeIn>,
+    /// Open orders (`kitchen order`), oldest first, those closed today, and how long each tenant's
+    /// may stay without news.
+    pub orders: Vec<crate::ledger::Order>,
+    pub orders_closed: Vec<crate::ledger::Order>,
+    pub order_remind: HashMap<String, std::time::Duration>,
     /// Newest tasks first (history tab).
     pub history: Vec<TaskRow>,
     /// Subtask lists of live cooks' tasks, by (tenant, task id).
@@ -753,6 +758,9 @@ pub struct Model {
     pub delegated: Vec<PassRow>,
     /// Unread notices, newest first. Apart from `pass`: nothing counts them as questions.
     pub notices: Vec<NoticeRow>,
+    /// Open orders, oldest first, and those closed today (the orders tab).
+    pub orders: Vec<super::orders::OrderRow>,
+    pub orders_closed: Vec<crate::ledger::Order>,
     pub history: Vec<HistRow>,
     pub totals: Totals,
     pub snoozed: u32,
@@ -863,6 +871,8 @@ pub fn build_model(i: &Inputs, bus_up: bool, herdr_stale: Option<std::time::Dura
                 lang: n.lang,
             })
             .collect(),
+        orders: super::orders::rows(i),
+        orders_closed: i.orders_closed.clone(),
         history: history_rows(&i.history, i.now),
         totals: totals(i),
         snoozed: i.snoozed,

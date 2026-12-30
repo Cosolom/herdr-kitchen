@@ -244,6 +244,7 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
     for (tab, label) in [
         (Tab::Brigade, "brigade"),
         (Tab::Pass, "the pass"),
+        (Tab::Orders, "orders"),
         (Tab::History, "history"),
         (Tab::Inspector, "inspector"),
     ] {
@@ -273,6 +274,12 @@ pub fn header(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Vec<Line<'st
                     lit(fg(if late { AMBER } else { BLUE })),
                 ));
             }
+        }
+        // Open orders, in the color of what they need of the human.
+        if tab == Tab::Orders && !m.orders.is_empty() {
+            let has = |c| m.orders.iter().any(|r| r.color == c);
+            let color = [RED, BLUE].into_iter().find(|c| has(*c)).unwrap_or(DIM);
+            row.push(Span::styled(format!(" {}", m.orders.len()), lit(fg(color))));
         }
         // Inspector: what needs a look (WARN, FAIL, UNKNOWN, a job file error), as the rows
         // count it; nothing when all is well.
@@ -518,7 +525,16 @@ pub fn footer(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Line<'static
             ("q", "quit"),
         ],
         Tab::Pass if let Some(n) = app.notice(m) => {
-            if n.notice.options.is_empty() {
+            if n.notice.options.is_empty() && n.notice.order_id.is_some() {
+                &[
+                    ("↑↓", "move"),
+                    ("⏎", "got it"),
+                    ("i", "type"),
+                    ("PgUp PgDn", "scroll"),
+                    ("o", "open"),
+                    ("n", "next"),
+                ]
+            } else if n.notice.options.is_empty() {
                 &[
                     ("↑↓", "move"),
                     ("⏎", "got it"),
@@ -548,6 +564,20 @@ pub fn footer(app: &App, m: &Model, area: Rect, hits: &mut Hits) -> Line<'static
             ("⏎", "approve plan"),
             ("e", "return"),
             ("x", "reject"),
+        ],
+        Tab::Orders => &[
+            ("↑↓", "pick"),
+            ("[ ]", "tenant"),
+            ("v", "list / cards"),
+            ("d", "details right / below"),
+            ("⏎", "close"),
+            ("t", "to a task"),
+            ("i", "write"),
+            ("o", "open"),
+            ("u", "undo"),
+            ("PgUp PgDn", "scroll"),
+            ("/", "filter"),
+            ("q", "quit"),
         ],
         Tab::History => &[
             ("↑↓", "move"),

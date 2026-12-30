@@ -39,6 +39,9 @@ pub fn execute(ctx: &Ctx, act: &Act) -> anyhow::Result<String> {
         Act::ResendAsk(qid) => commands::ask::resend(ctx, *qid),
         Act::DropAsk(qid) => commands::ask::drop_answer(ctx, *qid),
         Act::Snooze(qid) => pass::snooze(ctx, *qid, 30),
+        Act::OrderClose(id) => commands::order::close(ctx, *id),
+        Act::OrderToTask(id) => commands::order::to_task(ctx, *id),
+        Act::OrderReopen(id) => commands::order::reopen(ctx, *id),
         Act::NoticeRead(id) => commands::notice::read(ctx, *id),
         Act::NoticeAnswer { id, option, text } => {
             commands::notice::answer(ctx, *id, *option, text.as_deref())
@@ -334,6 +337,17 @@ pub fn read_thread(
 /// How much of a plain agent's screen the thread shows.
 const PLAIN_LINES: u32 = 60;
 
+/// When today began by the human's clock, as the ledger writes times (UTC).
+fn today_utc() -> String {
+    let now = chrono::Local::now();
+    now.date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|t| t.and_local_timezone(chrono::Local).earliest())
+        .unwrap_or(now)
+        .with_timezone(&chrono::Utc)
+        .to_rfc3339()
+}
+
 /// Everything one refresh needs. `api = None` (or a failed snapshot) keeps the ledger
 /// data and reports Herdr as not answering.
 pub fn load_inputs(ledger: &Ledger, cfg: &Config, api: Option<&dyn HerdrApi>) -> (Inputs, bool) {
@@ -413,6 +427,13 @@ pub fn load_inputs_seen(
                 notice,
             });
         }
+        i.orders = ledger.open_orders(None)?;
+        i.orders_closed = ledger.orders_closed_since(&today_utc())?;
+        i.order_remind = cfg
+            .tenants
+            .iter()
+            .map(|t| (t.id.clone(), cfg.order_remind(&t.id)))
+            .collect();
         for q in ledger.queued_prompts(None)? {
             *i.queued.entry(q.agent_id).or_default() += 1;
         }

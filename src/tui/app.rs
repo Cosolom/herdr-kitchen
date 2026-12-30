@@ -20,9 +20,19 @@ pub enum Tab {
     #[default]
     Brigade,
     Pass,
+    Orders,
     History,
     Inspector,
 }
+
+/// The tabs as the header lists them; `1`…`5` pick by place.
+pub const TABS: [Tab; 5] = [
+    Tab::Brigade,
+    Tab::Pass,
+    Tab::Orders,
+    Tab::History,
+    Tab::Inspector,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Levels {
@@ -179,6 +189,11 @@ pub struct Toggles {
     pub tenant_style: TenantStyle,
     /// The strip's picked tenant (`None`: the chef).
     pub strip_pick: Option<String>,
+    /// The orders tab: cards in columns instead of the list (`v`), the picked order's details at
+    /// the right instead of below (`d`), and its strip's tenant (`None`: all).
+    pub orders_cards: bool,
+    pub orders_right: bool,
+    pub orders_pick: Option<String>,
 }
 
 /// The board settings dialog (`,`; canvas `Settings`): edited here, applied on ⏎.
@@ -418,6 +433,10 @@ pub enum Act {
         option: Option<u8>,
         text: Option<String>,
     },
+    /// The human is done with an order; wants it in the tracker instead; takes either back.
+    OrderClose(i64),
+    OrderToTask(i64),
+    OrderReopen(i64),
     Message {
         agent: i64,
         text: String,
@@ -585,6 +604,14 @@ pub enum Target {
         idx: u32,
     },
     HistoryRow(usize),
+    /// Orders: a row or a card, a strip item (`None`: all), the two switches (cards; details at
+    /// the right), a button acting as its key, and the details (for the wheel).
+    OrderRow(i64),
+    OrderTenant(Option<String>),
+    OrdersCards(bool),
+    OrdersRight(bool),
+    OrderKey(char),
+    OrderBody,
     /// Inspector: a tenant in the list, a row of the job table.
     InspTenant(String),
     /// A row of the job table (or the tree), by key: a click acts on the row drawn there even
@@ -847,6 +874,26 @@ impl App {
         self.notice_scroll = (id, to);
     }
 
+    /// How far the selected order's details are scrolled: another order starts at its top.
+    pub fn order_scroll(&self) -> usize {
+        match (self.sel_order, self.order_scroll) {
+            (Some(id), (of, by)) if id == of => by,
+            _ => 0,
+        }
+    }
+
+    pub fn scroll_order(&mut self, up: bool, by: usize) {
+        let Some(id) = self.sel_order else { return };
+        let max = self.order_max.get();
+        let cur = self.order_scroll().min(max);
+        let to = if up {
+            cur.saturating_sub(by)
+        } else {
+            (cur + by).min(max)
+        };
+        self.order_scroll = (id, to);
+    }
+
     /// Before a new model is shown: let go of the decisions whose outcome it knows, put the
     /// rows of the others back. A question gone while selected hands the selection to its
     /// agent's next one (a multi-question dialog's next tab).
@@ -942,6 +989,16 @@ pub struct App {
     /// last drawn frame (set by the view).
     notice_scroll: (i64, usize),
     pub notice_max: std::cell::Cell<usize>,
+    /// The selected order, and its place in the shown list, to land nearby when it leaves.
+    pub sel_order: Option<i64>,
+    last_order_idx: usize,
+    /// Orders closed or sent to a task from this board, the last one on top (`u`).
+    pub order_undo: Vec<i64>,
+    /// How far an order's details are scrolled (its number, rows), how far they can be in the
+    /// last drawn frame, and the list's first row (or the column's first card) there.
+    order_scroll: (i64, usize),
+    pub order_max: std::cell::Cell<usize>,
+    pub orders_top: std::cell::Cell<usize>,
     pub sel_history: usize,
     /// Inspector: the selected tenant and row of its job table.
     pub sel_insp_tenant: Option<String>,
@@ -1738,6 +1795,13 @@ impl App {
                 self.pick_pass(items.get(i).copied());
             }
         }
+        let orders = super::orders::shown(self, m);
+        let at = orders
+            .iter()
+            .position(|r| Some(r.order.id) == self.sel_order)
+            .unwrap_or_else(|| self.last_order_idx.min(orders.len().saturating_sub(1)));
+        self.last_order_idx = at;
+        self.sel_order = orders.get(at).map(|r| r.order.id);
         self.sel_history = self.sel_history.min(m.history.len().saturating_sub(1));
         if self
             .sel_insp_tenant
@@ -2135,15 +2199,14 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
         }
         KeyCode::Char('q') => return Some(Act::Quit),
         KeyCode::Tab | KeyCode::BackTab => {
-            let tabs = [Tab::Brigade, Tab::Pass, Tab::History, Tab::Inspector];
-            let i = tabs.iter().position(|t| *t == app.toggles.tab).unwrap_or(0);
-            let d = if k.code == KeyCode::Tab { 1 } else { 3 };
-            app.toggles.tab = tabs[(i + d) % 4];
+            let n = TABS.len();
+            let i = TABS.iter().position(|t| *t == app.toggles.tab).unwrap_or(0);
+            let d = if k.code == KeyCode::Tab { 1 } else { n - 1 };
+            app.toggles.tab = TABS[(i + d) % n];
             return None;
         }
-        KeyCode::Char(c @ '1'..='4') if app.toggles.tab != Tab::Pass => {
-            app.toggles.tab =
-                [Tab::Brigade, Tab::Pass, Tab::History, Tab::Inspector][c as usize - '1' as usize];
+        KeyCode::Char(c @ '1'..='5') if app.toggles.tab != Tab::Pass => {
+            app.toggles.tab = TABS[c as usize - '1' as usize];
             return None;
         }
         KeyCode::Char('/') => {
@@ -2174,6 +2237,7 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
             act
         }
         Tab::Pass => on_pass(app, m, k),
+        Tab::Orders => super::orders::on_key(app, m, k),
         Tab::History => {
             match k.code {
                 KeyCode::Up | KeyCode::Char('k') => {
@@ -2374,6 +2438,11 @@ fn mouse(
                 app.scroll_thread(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
                 return None;
             }
+            // Over an order's details the wheel scrolls them.
+            if matches!(hits.at(ev.column, ev.row), Some(Target::OrderBody)) {
+                app.scroll_order(ev.kind == MouseEventKind::ScrollUp, THREAD_WHEEL);
+                return None;
+            }
             // Over a notice's text the wheel scrolls it.
             if matches!(
                 hits.at(ev.column, ev.row),
@@ -2527,7 +2596,36 @@ fn mouse(
             (app.sel_notice == Some(id))
                 .then(|| on_pass(app, m, plain(KeyCode::Char((b'0' + n) as char))))?
         }
-        Target::NoticeBody => None,
+        Target::NoticeBody | Target::OrderBody => None,
+        Target::OrderRow(id) => {
+            app.sel_order = Some(id);
+            app.sync(m);
+            // As elsewhere: a double click opens the pane (`o`).
+            (double && app.sel_order == Some(id))
+                .then(|| super::orders::on_key(app, m, plain(KeyCode::Char('o'))))?
+        }
+        Target::OrderTenant(t) => {
+            app.toggles.orders_pick = t;
+            app.sync(m);
+            None
+        }
+        Target::OrdersCards(on) => {
+            app.toggles.orders_cards = on;
+            None
+        }
+        Target::OrdersRight(on) => {
+            app.toggles.orders_right = on;
+            None
+        }
+        Target::OrderKey(c) => super::orders::on_key(
+            app,
+            m,
+            plain(if c == '⏎' {
+                KeyCode::Enter
+            } else {
+                KeyCode::Char(c)
+            }),
+        ),
         Target::Url(url) => crate::subtasks::is_web_url(&url).then_some(Act::OpenUrl(url)),
         Target::PassKey(c) => on_pass(
             app,
@@ -3340,7 +3438,8 @@ fn on_notice(app: &mut App, n: &NoticeRow, k: KeyEvent) -> Option<Act> {
                 text: None,
             })
         }
-        KeyCode::Char('i') if options > 0 => {
+        // The answer of an order takes words too: the order goes on with them.
+        KeyCode::Char('i') if options > 0 || n.notice.order_id.is_some() => {
             app.open(Input::Notice {
                 id,
                 text: Editor::new(true),
@@ -3891,7 +3990,7 @@ mod tests {
         let m = model(vec![]);
         let mut app = App::default();
         app.sync(&m);
-        for tab in [Tab::Brigade, Tab::Pass, Tab::History, Tab::Inspector] {
+        for tab in TABS {
             app.toggles.tab = tab;
             assert_eq!(on_key(&mut app, &m, key(KeyCode::F(5))), None);
             assert_eq!(app.input, Input::Confirm(Pending::Reload), "{tab:?}");
@@ -4675,7 +4774,11 @@ mod tests {
             "digits answer on the pass, never switch tabs there"
         );
         on_key(&mut app, &m, key(KeyCode::Tab));
+        assert_eq!(app.toggles.tab, Tab::Orders);
+        on_key(&mut app, &m, ch('4'));
         assert_eq!(app.toggles.tab, Tab::History);
+        on_key(&mut app, &m, key(KeyCode::BackTab));
+        assert_eq!(app.toggles.tab, Tab::Orders);
         on_key(&mut app, &m, ch('1'));
         assert_eq!(app.toggles.tab, Tab::Brigade);
     }

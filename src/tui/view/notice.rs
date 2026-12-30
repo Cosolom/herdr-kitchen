@@ -172,7 +172,7 @@ fn choices(n: &NoticeRow, app: &App, w: usize, compact: bool) -> Rows {
             Some(Target::NoticeOption { id, n: k }),
         );
     }
-    if !n.notice.options.is_empty() {
+    if !n.notice.options.is_empty() || n.notice.order_id.is_some() {
         let key = DraftKey::Notice(id);
         answer_line(&mut out, app, &key, "type your own answer", w, compact);
     }
@@ -412,6 +412,34 @@ mod tests {
         }
         assert_eq!(press(&mut a, &m, KeyCode::Enter), Some(Act::NoticeRead(9)));
         assert_eq!(click(&mut a, &m, "Ознакомлен"), Some(Act::NoticeRead(9)));
+    }
+
+    #[test]
+    fn the_answer_of_an_order_takes_words_too() {
+        let mut n = note(9, &[]);
+        n.notice.order_id = Some(4);
+        let m = model(&[], vec![n]);
+        let mut a = app(&m, 9);
+        let t = text(&render(&a, &m, 140, 40));
+        assert!(
+            t.contains("Ознакомлен ⏎") && t.contains("type your own"),
+            "{t}"
+        );
+        press(&mut a, &m, KeyCode::Char('i'));
+        assert!(
+            matches!(a.input, Input::Notice { id: 9, .. }),
+            "{:?}",
+            a.input
+        );
+        press(&mut a, &m, KeyCode::Char('x'));
+        assert_eq!(
+            press(&mut a, &m, KeyCode::Enter),
+            Some(Act::NoticeAnswer {
+                id: 9,
+                option: None,
+                text: Some("x".into()),
+            })
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod history;
 mod input_box;
 mod inspector;
 mod notice;
+mod orders;
 mod pass;
 mod settings;
 mod table;
@@ -94,6 +95,7 @@ pub fn draw(f: &mut Frame, app: &App, m: &Model) -> Hits {
             thread::draw(f, bottom, app, m, &mut hits);
         }
         Tab::Pass => pass::draw(f, body, app, m, &mut hits),
+        Tab::Orders => orders::draw(f, body, app, m, &mut hits),
         Tab::History => history::draw(f, body, app, m, &mut hits),
         Tab::Inspector => inspector::draw(f, body, app, m, &mut hits),
     }
@@ -134,6 +136,8 @@ fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
             | Target::PassKey(_)
             | Target::NoticeRow(_)
             | Target::NoticeOption { .. }
+            | Target::OrderRow(_)
+            | Target::OrderKey(_)
             | Target::Url(_)
             | Target::PlanItem { .. }
     ) {
@@ -154,4 +158,4 @@ fn light_hover(f: &mut Frame, app: &App, hits: &Hits) {
 #[cfg(test)]
 mod shots;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

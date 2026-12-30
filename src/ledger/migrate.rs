@@ -488,7 +488,7 @@ mod tests {
         drop(Ledger::open(&path).unwrap());
         let c = Connection::open(&path).unwrap();
         c.execute_batch(
-            "DROP TABLE IF EXISTS steps;
+            "DROP TABLE IF EXISTS steps; DROP INDEX tasks_ref;
              ALTER TABLE tasks DROP COLUMN ref; ALTER TABLE tasks DROP COLUMN short;
              ALTER TABLE tasks DROP COLUMN steps_template; ALTER TABLE tasks DROP COLUMN steps_why;
              ALTER TABLE handoffs DROP COLUMN ref; ALTER TABLE handoffs DROP COLUMN short;

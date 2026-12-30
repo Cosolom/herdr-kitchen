@@ -20,9 +20,12 @@
     "Settings.dc.html": {"x": 3040, "y": 4740, "w": 1440, "h": 900, "title": "Board settings — tenant style and order", "is_interactive": true},
     "Cards.dc.html": {"x": 0, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant A · outline", "is_interactive": true},
     "CardsB.dc.html": {"x": 1520, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant B · detailed", "is_interactive": true},
-    "CardsC.dc.html": {"x": 3040, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant C · state-colored", "is_interactive": true}
+    "CardsC.dc.html": {"x": 3040, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant C · state-colored", "is_interactive": true},
+    "Orders.dc.html": {"x": 4560, "y": 0, "w": 1440, "h": 900, "title": "Orders — list, details below", "is_interactive": true},
+    "OrdersB.dc.html": {"x": 4560, "y": 1020, "w": 1440, "h": 900, "title": "Orders — list, details at the right", "is_interactive": true},
+    "OrdersC.dc.html": {"x": 4560, "y": 2040, "w": 1440, "h": 900, "title": "Orders — cards", "is_interactive": true}
   },
-  "order": ["Main.dc.html", "Pass.dc.html", "Legend.dc.html", "History.dc.html", "Inspector.dc.html", "PassNotice.dc.html", "Thread.dc.html", "ThreadChef.dc.html", "Subtasks.dc.html", "ThreadText.dc.html", "Tenants.dc.html", "TenantsFull.dc.html", "Settings.dc.html","Cards.dc.html", "CardsB.dc.html", "CardsC.dc.html"],
+  "order": ["Main.dc.html", "Pass.dc.html", "Legend.dc.html", "History.dc.html", "Inspector.dc.html", "PassNotice.dc.html", "Thread.dc.html", "ThreadChef.dc.html", "Subtasks.dc.html", "ThreadText.dc.html", "Tenants.dc.html", "TenantsFull.dc.html", "Settings.dc.html","Cards.dc.html", "CardsB.dc.html", "CardsC.dc.html", "Orders.dc.html", "OrdersB.dc.html", "OrdersC.dc.html"],
   "notes": {
     "title": {"x": 0, "y": -320, "text": "Kitchen — Herdr plugin (draft v0.1)", "kind": "title1", "maxW": 4040},
     "thread": {"x": 0, "y": 2040, "text": "Pick an agent, talk to it below", "kind": "title1", "maxW": 4480},

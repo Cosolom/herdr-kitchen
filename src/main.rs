@@ -1026,7 +1026,23 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
     }
 }
 
+/// The main thread's stack is 1 MB on Windows, too little for the parser of this many commands
+/// in a debug build: everything runs on a thread with room.
+const STACK: usize = 8 * 1024 * 1024;
+
 fn main() {
+    let work = std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(STACK)
+        .spawn(work)
+        .expect("a thread to run on");
+    // A panic has said its message there.
+    if work.join().is_err() {
+        std::process::exit(101);
+    }
+}
+
+fn work() {
     let cli = Cli::parse();
     match run(cli.cmd) {
         Ok(out) => {

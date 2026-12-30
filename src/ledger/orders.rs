@@ -196,9 +196,7 @@ impl Ledger {
         let mut st = self.conn.prepare(&format!(
             "SELECT {COLS} FROM orders WHERE {cond} ORDER BY id"
         ))?;
-        let rows = st
-            .query_map([arg], row)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let rows = st.query_map([arg], row)?.collect::<Result<Vec<_>, _>>()?;
         rows.into_iter().map(|o| self.fill_order(o)).collect()
     }
 
@@ -206,7 +204,8 @@ impl Ledger {
         let mut st = self.conn.prepare_cached(
             "SELECT p.n, p.title, p.task_id, p.done_at IS NOT NULL OR COALESCE(
                  (SELECT t.accepted_at IS NOT NULL FROM tasks t
-                  WHERE t.tenant = ?2 AND t.task_id = p.task_id ORDER BY t.id DESC LIMIT 1), 0)
+                  WHERE (t.tenant = ?2 AND t.task_id = p.task_id)
+                     OR (t.tenant = ?2 AND t.ref = p.task_id) ORDER BY t.id DESC LIMIT 1), 0)
              FROM order_parts p WHERE p.order_id = ?1 ORDER BY p.n",
         )?;
         o.parts = st
@@ -422,7 +421,9 @@ impl Ledger {
             return Ok(());
         }
         match answer {
-            None => self.close_order(id, "read and closed", None, None).map(|_| ()),
+            None => self
+                .close_order(id, "read and closed", None, None)
+                .map(|_| ()),
             Some(a) => {
                 let c = OrderChange {
                     state: Some(OrderState::Working),
@@ -510,6 +511,10 @@ mod tests {
         l.finish_task(cook, "done", None, None, "none").unwrap();
         assert!(!done(), "not accepted");
         l.accept_task("t", "T-1").unwrap();
+        assert!(done());
+        // The tracker number the cook was hired with names the task as well.
+        l.set_task_names(1, Some("ACME-7"), "x").unwrap();
+        l.change_part(id, 1, None, Some("ACME-7"), false).unwrap();
         assert!(done());
         l.lift_acceptance(cook).unwrap();
         assert!(!done(), "lifted");

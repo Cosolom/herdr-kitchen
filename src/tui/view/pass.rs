@@ -173,7 +173,12 @@ fn card(item: PassItem, w: usize, app: &App, m: &Model) -> Option<Card> {
 
 /// The first card shown of a queue taller than its room: `top` moved only as far as the
 /// selected card needs to be whole on the screen, and back when rows would stay empty.
-fn first_card(heights: &[usize], selected: Option<usize>, top: usize, room: usize) -> usize {
+pub(super) fn first_card(
+    heights: &[usize],
+    selected: Option<usize>,
+    top: usize,
+    room: usize,
+) -> usize {
     let mut top = top.min(heights.len().saturating_sub(1));
     if let Some(sel) = selected {
         top = top.min(sel);

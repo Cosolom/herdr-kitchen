@@ -522,6 +522,22 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   reads `the pass 3 ◇2`) and in the skills: the sous posts one after a chat request, the chef lists
   the unread ones at day start. Not yet run live (reload migrates the live ledger to v22: author's
   call; tenants need `install-skills`).
+- **Orders** (2026-12-30, canvas `Orders`): what the author asks a sous for in chat, on a tab of its
+  own until the author closes it. Spec `docs/private/specs/2026-12-30-kitchen-orders-design.md`,
+  plan `docs/private/plans/2026-12-30-kitchen-orders.md`.
+  - The sous writes them (`kitchen order add / set / plan / part / ready / tasked`); only the
+    author closes one, sends it to the tracker (`to-task`) or takes that back.
+  - The answer is a notice on the pass too (`notices.order_id`): reading it closes the order, a
+    text sends it back to work.
+  - A big order's plan: a part is done once the sous accepts its task.
+  - No news for `order_remind` (4h; a day while waiting on others): one reminder (`bus::orders`).
+  - The board: `tui::orders` (rows, keys), `view::orders`; `v` list / cards, `d` details right /
+    below.
+  - Not now, the author's word: asking a sous that wrote nothing down after a chat message.
+
+  Ledger v26 (`orders`, `order_parts`, `order_log`). Not yet seen live (reload migrates the live
+  ledger to v26: author's call; tenants need `install-skills`; `order_remind` goes into the live
+  `kitchen.toml` only after the reload).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

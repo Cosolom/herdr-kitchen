@@ -17,6 +17,7 @@ autonomy = "command"             # command | plan | auto
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
 # notice_remind = "4h"           # a notice unread this long goes to the top of the pass
 # close_accepted = "4h"          # an accepted cook nobody needs closes after this; "off" = never
+# order_remind = "4h"            # an order without news this long: amber, the sous is reminded once
 
 [[tenant]]
 id = "example-tenant"
@@ -35,6 +36,7 @@ tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the s
 # language = "en"                # over defaults.language for this tenant
 # notice_remind = "2h"           # over defaults.notice_remind for this tenant
 # close_accepted = "1d"          # over defaults.close_accepted for this tenant
+# order_remind = "2h"            # over defaults.order_remind for this tenant
 # repos = ["/path/to/code", "/path/to/sites/*"]  # code repos besides root (see "Worktrees")
 # agent = "claude"               # this tenant's sous and cooks (see "Agents")
 ```

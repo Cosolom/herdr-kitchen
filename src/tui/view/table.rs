@@ -311,7 +311,7 @@ fn row_progress(r: &VisRow, m: &Model) -> Option<Vec<Span<'static>>> {
 }
 
 /// The progress bar, `done/total` and skips of `p`.
-fn bar_spans(p: crate::tui::model::Progress) -> Vec<Span<'static>> {
+pub(super) fn bar_spans(p: crate::tui::model::Progress) -> Vec<Span<'static>> {
     let (done, total) = (p.done, p.total.max(1));
     let color = if done >= total { theme::GREEN } else { TEXT };
     let filled = (done * SUB_BAR).div_ceil(total).min(SUB_BAR);
@@ -693,7 +693,7 @@ fn path(app: &App, m: &Model) -> String {
 /// One strip tab as drawn: where it starts on its line, its width (without the divider after
 /// it), the item it picks (`None` is the chef), its spans, and the color of the thick rule
 /// under it when it is the picked one.
-struct StripTab {
+pub(super) struct StripTab {
     x: u16,
     width: u16,
     item: Option<String>,
@@ -708,8 +708,7 @@ struct StripTab {
 fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<Vec<StripTab>> {
     use crate::tui::app::{TenantStyle, strip_items, strip_node};
     use crate::tui::model::Dot;
-    let mut lines: Vec<Vec<StripTab>> = vec![vec![]];
-    let mut x = 0u16;
+    let mut out = vec![];
     for item in strip_items(app, m) {
         let Some(node) = strip_node(app, m, item.as_deref()) else {
             continue;
@@ -755,6 +754,23 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<Vec<StripTab>> {
             Span::styled(text, ground(fg(name_color).add_modifier(weight))),
             Span::styled(" ", ground(St::default())),
         ];
+        out.push((item, spans, picked.then_some(name_color)));
+    }
+    strip_pack(out, width)
+}
+
+/// Tabs (the item, its spans, the bar's color when picked) on as many lines as `width` needs.
+pub(super) fn strip_pack(
+    tabs: Vec<(
+        Option<String>,
+        Vec<Span<'static>>,
+        Option<ratatui::style::Color>,
+    )>,
+    width: u16,
+) -> Vec<Vec<StripTab>> {
+    let mut lines: Vec<Vec<StripTab>> = vec![vec![]];
+    let mut x = 0u16;
+    for (item, spans, bar) in tabs {
         let w: u16 = spans.iter().map(|s| s.width() as u16).sum();
         if x > 0 && x + w + 1 > width {
             lines.push(vec![]);
@@ -765,7 +781,7 @@ fn strip_lines(app: &App, m: &Model, width: u16) -> Vec<Vec<StripTab>> {
             width: w,
             item,
             spans,
-            bar: picked.then_some(name_color),
+            bar,
         });
         x += w + 1;
     }
@@ -810,6 +826,47 @@ fn strip_rule(tabs: &[StripTab], width: u16) -> Line<'static> {
     Line::from(spans)
 }
 
+/// Draws the strip at the top of `area`, a click on a tab being `target` of its item; the area
+/// left under it.
+pub(super) fn strip_draw(
+    f: &mut Frame,
+    area: Rect,
+    lines: Vec<Vec<StripTab>>,
+    hits: &mut Hits,
+    target: fn(Option<String>) -> Target,
+) -> Rect {
+    let mut out = vec![];
+    for tabs in lines {
+        let rule = strip_rule(&tabs, area.width);
+        out.push(strip_gap(&tabs));
+        let y = area.y + out.len() as u16;
+        let mut spans = vec![];
+        for t in tabs {
+            let divider = strip_divider(&t);
+            hits.add(
+                Rect {
+                    x: area.x + t.x,
+                    y,
+                    width: t.width,
+                    height: 1,
+                },
+                target(t.item),
+            );
+            spans.extend(t.spans);
+            spans.push(Span::styled("│", fg(divider)));
+        }
+        out.push(Line::from(spans));
+        out.push(rule);
+    }
+    let h = (out.len() as u16).min(area.height);
+    f.render_widget(Paragraph::new(out), Rect { height: h, ..area });
+    Rect {
+        y: area.y + h,
+        height: area.height - h,
+        ..area
+    }
+}
+
 pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
     let (main, side) = if area.width >= super::SIDE_PASS_MIN_WIDTH {
         let [a, b] = Layout::horizontal([Constraint::Min(80), Constraint::Length(44)]).areas(area);
@@ -818,36 +875,8 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         (area, None)
     };
     let main = if app.toggles.levels == crate::tui::app::Levels::Tenants {
-        let mut out = vec![];
-        for tabs in strip_lines(app, m, main.width) {
-            let rule = strip_rule(&tabs, main.width);
-            out.push(strip_gap(&tabs));
-            let y = main.y + out.len() as u16;
-            let mut spans = vec![];
-            for t in tabs {
-                let divider = strip_divider(&t);
-                hits.add(
-                    Rect {
-                        x: main.x + t.x,
-                        y,
-                        width: t.width,
-                        height: 1,
-                    },
-                    Target::Strip(t.item),
-                );
-                spans.extend(t.spans);
-                spans.push(Span::styled("│", fg(divider)));
-            }
-            out.push(Line::from(spans));
-            out.push(rule);
-        }
-        let h = (out.len() as u16).min(main.height);
-        f.render_widget(Paragraph::new(out), Rect { height: h, ..main });
-        Rect {
-            y: main.y + h,
-            height: main.height - h,
-            ..main
-        }
+        let tabs = strip_lines(app, m, main.width);
+        strip_draw(f, main, tabs, hits, Target::Strip)
     } else {
         main
     };

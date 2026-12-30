@@ -152,7 +152,9 @@ mod tests {
         k.cfg.tenants[0].order_remind = Some("8h".into());
         assert_eq!(after(&k, 5), 0);
         assert_eq!(after(&k, 9), 1);
-        k.ledger.convert_order(id, (sous, "make it a task")).unwrap();
+        k.ledger
+            .convert_order(id, (sous, "make it a task"))
+            .unwrap();
         assert_eq!(after(&k, 9), 2);
     }
 }
