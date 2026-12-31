@@ -62,6 +62,10 @@ the state or the answer, the plan and the log.
 Anywhere: `F5` (or a click on `F5 reload`) asks, then rebuilds and
 restarts kitchen through the plugin's reload action. **`F1` shows every key.**
 
+With the standard Russian ЙЦУКЕН layout, plain and Shift letter shortcuts use the same key positions:
+`Shift+Ф` assigns a task, `ш` opens a message or answer, and `н` confirms a prompt (`y`).
+Messages, task descriptions and filter text keep the characters you type.
+
 Writing: a message, an answer, an assign and a plan comment open a box that word-wraps and grows
 up to 8 rows (then scrolls). The thread ends in it; elsewhere it sits above the status line. `⏎`
 sends, `Esc` cancels, the arrows, `Home`/`End` and `Ctrl+←→` move the cursor, `Ctrl+Z`/`Ctrl+Y`
