@@ -458,6 +458,11 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   steps 49 of 50 → 0; with the patched Herdr `kitchen2` 20 ms, a typed letter 18 ms. Found live:
   the board was seen painting. Not yet seen live (no ledger migration; reload is the author's
   call).
+- **A click leaves the open box** (2027-01-01): a click outside it keeps the text as a draft (the
+  filter goes on filtering) and does its own thing at once; in the box (`Target::OpenBox`) it does
+  nothing. The board keeps the mouse while a box is open, so the wheel scrolls there too and text
+  is selected only after `y`. Found live: clicks seemed dead while a box had the focus. Not yet
+  seen live (no ledger migration; reload is the author's call).
 - **Accepted cooks close by themselves** (2026-12-26): the bus closes a hand-hired cook
   `close_accepted` (4h; `off`) after its acceptance, unless its pane works or is focused, or a
   question, notice, message, draft or task waits on it (`bus::closing`); `kitchen accept --keep

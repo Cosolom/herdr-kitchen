@@ -83,8 +83,16 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, m: &Model, hits: &mut Hits) {
         height: area.height - 1 - h,
         ..area
     };
+    let open = matches!(body, BoxBody::Editing(_));
     input_box::draw(f, input, box_title, body, app.open_stash());
-    hits.add(input, Target::WriteBox);
+    hits.add(
+        input,
+        if open {
+            Target::OpenBox
+        } else {
+            Target::WriteBox
+        },
+    );
     if rest.height > 0 {
         draw_body(f, rest, node, app, m, hits);
     }

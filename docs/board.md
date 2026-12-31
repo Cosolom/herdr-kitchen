@@ -78,10 +78,11 @@ are kept 7 days. The clipboard is read with PowerShell on Windows, `wl-paste` (W
 Mouse: click a tab, a row or a question to select it; double click acts like `⏎`; click
 an answer option to answer, a plan item to check it, the thread's input box to write (as `i`);
 the wheel scrolls what is under it (over a subtask list, the list; over the brigade, its rows:
-the selection stays, and the next key brings it back on screen). A click never does anything a key could not, except opening a subtask's link. While a text
-box is open (`i`, `a`, `A`, `/`) the board lets the mouse go, so the terminal selects and copies
-text; clicks come back after `⏎` or `esc`. Otherwise hold Shift to select text, if your terminal
-supports it.
+the selection stays, and the next key brings it back on screen). A click never does anything a key could not, except opening a subtask's link.
+A click outside an open text box leaves it, keeps its text as a draft (`i` brings it back) and
+does what it does anywhere, all at once; the filter `/` goes on filtering. To select and copy text
+with the mouse press `y` first (in a box: `esc`, then `y`), and `y` or `esc` when done; or hold
+Shift, if your terminal supports it.
 
 **The agent thread.** Under the brigade, the selected agent's conversation: who wrote each turn
 (`you`, `sous acme`, `chef`, `kitchen`; a turn typed in the agent's own pane shows as `you`), the

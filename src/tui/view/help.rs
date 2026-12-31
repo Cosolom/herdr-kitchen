@@ -85,7 +85,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "click an option to answer · click a plan item to check it · click the input box to write (= i)",
             "click hide / half / full · wheel scrolls · on the pass the mouse lights what a click picks",
             "click an inspector button ([↻ run now] [→ sous] [‖ pause …] [ack]) to do what its key does",
-            "while you type, or after y, the mouse selects text to copy (clicks come back after ⏎ / esc / y) · F12 shows raw mouse events",
+            "a click outside an open box leaves it (the text stays as a draft) · after y the mouse selects text to copy, until y / esc · F12 shows raw mouse events",
         ],
     ),
 ];

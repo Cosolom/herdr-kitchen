@@ -638,6 +638,8 @@ pub enum Target {
     SubtaskList,
     /// The thread's input box: a click writes, as `i` does.
     WriteBox,
+    /// The box open for writing: a click in it leaves it open, one elsewhere closes it.
+    OpenBox,
     /// A run of tool calls in the thread (its `tool_run_key`): a click folds or unfolds it.
     ToolRun(String),
     /// A tool call with an output (its `tool_run_key`): a click shows or hides the output.
@@ -1755,10 +1757,21 @@ impl App {
         }
     }
 
-    /// Whether the board captures the mouse. A text box lets it go, so the terminal (Herdr)
-    /// can select and copy text with it; clicks come back once the box closes.
+    /// Whether the board captures the mouse: always but in select mode (`y`), which leaves it to
+    /// the terminal (Herdr) to select and copy text. A text box keeps it, so that a click
+    /// elsewhere leaves the box; when it let the mouse go, clicks seemed dead.
     pub fn wants_mouse(&self) -> bool {
-        !self.select && matches!(self.input, Input::None | Input::Confirm(_))
+        !self.select
+    }
+
+    /// A click elsewhere leaves the open text: a box's is kept as its draft (as Esc does), the
+    /// filter goes on filtering (as ⏎ does).
+    fn blur(&mut self) {
+        if matches!(self.input, Input::Filter(_)) {
+            self.input = Input::None;
+        } else {
+            self.park();
+        }
     }
 
     /// Whether a letter goes into a text (a box, the filter) rather than being a hotkey.
@@ -2399,7 +2412,16 @@ fn mouse(
         app.hover = Some((ev.column, ev.row));
         return None;
     }
-    if app.input != Input::None {
+    if app.takes_text() {
+        // A click outside the open box leaves it and then does what it does anywhere; the
+        // wheel scrolls what is under it and leaves the box open.
+        if ev.kind == MouseEventKind::Down(MouseButton::Left) {
+            if hits.at(ev.column, ev.row) == Some(&Target::OpenBox) {
+                return None;
+            }
+            app.blur();
+        }
+    } else if app.input != Input::None {
         return None;
     }
     app.pending_g = false;
@@ -2465,6 +2487,10 @@ fn mouse(
             }
             if app.toggles.tab == Tab::Brigade {
                 app.scroll_brigade(ev.kind == MouseEventKind::ScrollDown);
+                return None;
+            }
+            // The arrow keys are the open box's.
+            if app.takes_text() {
                 return None;
             }
             let code = if ev.kind == MouseEventKind::ScrollDown {
@@ -2540,6 +2566,7 @@ fn mouse(
             None
         }
         Target::WriteBox => on_brigade(app, m, plain(KeyCode::Char('i'))),
+        Target::OpenBox => None,
         Target::ToolRun(key) => {
             if !app.tool_runs.remove(&key) {
                 app.tool_runs.insert(key);
@@ -5859,14 +5886,56 @@ mod tests {
     }
 
     #[test]
-    fn clicks_are_ignored_while_typing() {
+    fn a_click_outside_the_open_box_closes_it_and_does_its_own_thing() {
         let m = model(vec![]);
         let mut app = App::default();
         app.sync(&m);
-        app.input = Input::Filter("x".into());
-        let h = hits(vec![Target::Tab(Tab::History)]);
+        let h = hits(vec![Target::OpenBox, Target::Tab(Tab::History)]);
+        let text = Editor::with_text(true, "half a thought");
+        app.input = Input::Message { agent: 1, text };
         on_mouse(&mut app, &m, &h, click(1, 0), Instant::now());
-        assert_eq!(app.toggles.tab, Tab::Brigade);
+        assert!(app.takes_text(), "a click in the box leaves it open");
+        on_mouse(&mut app, &m, &h, click(1, 1), Instant::now());
+        assert_eq!(app.input, Input::None);
+        assert_eq!(
+            app.toggles.tab,
+            Tab::History,
+            "the same click opens the tab"
+        );
+        let draft = app.drafts.get(&DraftKey::Message(1)).unwrap();
+        assert_eq!(draft.text(), "half a thought", "kept as Esc keeps it");
+
+        // A click on nothing closes it too; the filter keeps filtering, as after ⏎.
+        app.input = Input::Filter("x".into());
+        app.filter = "x".into();
+        on_mouse(&mut app, &m, &h, click(1, 30), Instant::now());
+        assert_eq!((&app.input, app.filter.as_str()), (&Input::None, "x"));
+
+        // A question `y / n` still waits for its key.
+        app.input = Input::Confirm(Pending::Reload);
+        on_mouse(&mut app, &m, &h, click(1, 1), Instant::now());
+        assert_eq!(app.input, Input::Confirm(Pending::Reload));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_thread_while_a_box_is_open() {
+        let m = model(vec![]);
+        let mut app = App::default();
+        app.sync(&m);
+        let text = Editor::with_text(true, "one\ntwo");
+        app.input = Input::Message { agent: 1, text };
+        let before = app.input.clone();
+        let wheel = |row| MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            ..click(1, row)
+        };
+        let h = hits(vec![Target::ThreadText]);
+        on_mouse(&mut app, &m, &h, wheel(0), Instant::now());
+        assert!(app.thread_scroll > 0);
+        // Elsewhere it would act as an arrow key, which is the box's.
+        app.toggles.tab = Tab::Pass;
+        on_mouse(&mut app, &m, &h, wheel(30), Instant::now());
+        assert_eq!(app.input, before);
     }
 
     #[test]
@@ -6046,7 +6115,7 @@ mod tests {
     }
 
     #[test]
-    fn a_text_box_lets_the_mouse_go_so_the_terminal_can_select() {
+    fn a_text_box_keeps_the_mouse_so_a_click_can_leave_it() {
         let mut app = App::default();
         assert!(app.wants_mouse());
         for input in [
@@ -6070,10 +6139,11 @@ mod tests {
             },
         ] {
             app.input = input;
-            assert!(!app.wants_mouse(), "{:?}", app.input);
+            assert!(app.wants_mouse(), "{:?}", app.input);
         }
-        app.input = Input::Confirm(Pending::Reload);
-        assert!(app.wants_mouse());
+        // Select mode (`y`) outlives a box opened in it.
+        app.select = true;
+        assert!(!app.wants_mouse());
     }
 
     #[test]

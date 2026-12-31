@@ -3331,6 +3331,27 @@ mod input_box {
     }
 
     #[test]
+    fn an_open_box_is_its_own_click_target() {
+        let mut a = thread_app(ThreadSize::Half);
+        a.input = Input::Message {
+            agent: 7,
+            text: Editor::with_text(true, "hello cook"),
+        };
+        let (b, hits) = render_hits(&a, &model(), 160, 40);
+        assert_eq!(
+            hit_at(&b, &hits, "hello cook", "hello cook"),
+            Some(Target::OpenBox)
+        );
+        let mut a = app(Tab::Pass, View::Table);
+        a.input = Input::Answer {
+            qid: 1,
+            text: Editor::with_text(false, "green"),
+        };
+        let (b, hits) = render_hits(&a, &model(), 160, 40);
+        assert_eq!(hit_at(&b, &hits, "green", "green"), Some(Target::OpenBox));
+    }
+
+    #[test]
     fn an_answer_box_sits_above_the_status_line() {
         let mut a = app(Tab::Pass, View::Table);
         a.input = Input::Answer {

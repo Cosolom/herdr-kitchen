@@ -60,6 +60,7 @@ pub fn draw(f: &mut Frame, app: &App, m: &Model) -> Hits {
             b,
             app.open_stash(),
         );
+        hits.add(boxed, Target::OpenBox);
     }
     let bar = St::default().bg(theme::BAR_BG);
     f.render_widget(
