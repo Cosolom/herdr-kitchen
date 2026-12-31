@@ -629,7 +629,7 @@ fn story(r: &OrderRow, m: &Model, w: usize, below: bool) -> Rows {
             "THE ANSWER",
             markdown::render_cached(a, w, fg(TEXT))
                 .iter()
-                .map(|r| Line::from(r.clone()))
+                .map(|r| Line::from(r.spans.clone()))
                 .collect(),
         ),
         (_, Some(n)) => ("NOW", plain(n)),

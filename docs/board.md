@@ -78,7 +78,7 @@ are kept 7 days. The clipboard is read with PowerShell on Windows, `wl-paste` (W
 Mouse: click a tab, a row or a question to select it; double click acts like `⏎`; click
 an answer option to answer, a plan item to check it, the thread's input box to write (as `i`);
 the wheel scrolls what is under it (over a subtask list, the list; over the brigade, its rows:
-the selection stays, and the next key brings it back on screen). A click never does anything a key could not, except opening a subtask's link. While a text
+the selection stays, and the next key brings it back on screen). While a text
 box is open (`i`, `a`, `A`, `/`) the board lets the mouse go, so the terminal selects and copies
 text; clicks come back after `⏎` or `esc`. Otherwise hold Shift to select text, if your terminal
 supports it.
@@ -92,6 +92,11 @@ blank row opens where the speaker changes. Two or more tool calls in a row fold 
 (`▸ 4 calls · PowerShell ×4 · last: …`): a click unfolds that run, `f` unfolds or folds them all.
 A Codex agent's command has its own `▸`: a click shows its output (the last 40 lines, the exit
 code first when it failed).
+Drag across the visible conversation to highlight a fragment; release to copy it. The page stays
+still while the button is down, even if the agent writes more or you move the wheel. A change
+to the panel dimensions cancels the gesture. Soft wraps
+within URLs and paths don't add line breaks. Tables copy as the displayed grid, including wrapped
+cell rows. Double-click a turn to copy its original text, including markdown.
 Select the chef row to talk to the chef. `i` (or `m`) writes to the agent, `t` switches the panel
 between hide / half / full, `PgUp` / `PgDn` scroll. A waiting agent's question and its options sit beside the thread; a cook
 whose task has subtasks gets a `tasks` tab there (`s` switches). The

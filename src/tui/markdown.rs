@@ -8,12 +8,38 @@
 
 use ratatui::style::{Modifier, Style as St};
 use ratatui::text::Span;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use crate::tui::theme::{self, COOK, DIM, GUIDE, SOUS};
 
 /// One drawn row: spans whose widths add up to at most the width asked for.
-pub type Row = Vec<Span<'static>>;
+type Spans = Vec<Span<'static>>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub spans: Spans,
+    /// Separator to restore before this row when copying across a line boundary.
+    pub join: &'static str,
+    /// Leading guide/continuation spans that are drawn but aren't part of the text.
+    pub guides: usize,
+}
+
+impl Default for Row {
+    fn default() -> Self {
+        Self::from(vec![])
+    }
+}
+
+impl From<Spans> for Row {
+    fn from(spans: Spans) -> Self {
+        Self {
+            spans,
+            join: "\n",
+            guides: 0,
+        }
+    }
+}
 
 /// A run of text in one style.
 type Piece = (String, St);
@@ -72,7 +98,7 @@ pub fn render(text: &str, w: usize, base: St) -> Vec<Row> {
                 block.push(lines[i]);
                 i += 1;
             }
-            rows.extend(table(&block, w, base));
+            rows.extend(table(&block, w, base).into_iter().map(Row::from));
             blank = false;
             continue;
         }
@@ -99,7 +125,7 @@ pub fn render(text: &str, w: usize, base: St) -> Vec<Row> {
         if line.trim().is_empty() {
             // One blank row between paragraphs, none before the first.
             if !rows.is_empty() && !blank {
-                rows.push(vec![]);
+                rows.push(Row::from(vec![]));
             }
             blank = true;
             continue;
@@ -142,15 +168,14 @@ fn quote(inner: &str, w: usize, base: St) -> Vec<Row> {
         base.add_modifier(Modifier::ITALIC),
     );
     if rows.is_empty() {
-        rows.push(vec![]);
+        rows.push(Row::from(vec![]));
     }
-    rows.into_iter()
-        .map(|r| {
-            let mut out = vec![bar(if r.is_empty() { "│" } else { "│ " })];
-            out.extend(r);
-            out
-        })
-        .collect()
+    for r in &mut rows {
+        let guide = bar(if r.spans.is_empty() { "│" } else { "│ " });
+        r.spans.insert(0, guide);
+        r.guides += 1;
+    }
+    rows
 }
 
 /// `## Title` → `Title`.
@@ -249,13 +274,13 @@ fn split(word: &[Piece], room: usize) -> (Word, Word) {
     for (text, st) in word {
         let mut h = String::new();
         let mut t = String::new();
-        for c in text.chars() {
-            let cw = c.width().unwrap_or(0);
+        for c in text.graphemes(true) {
+            let cw = c.width();
             if tail.is_empty() && t.is_empty() && (used + cw <= room || used == 0) {
-                h.push(c);
+                h.push_str(c);
                 used += cw;
             } else {
-                t.push(c);
+                t.push_str(c);
             }
         }
         if !h.is_empty() {
@@ -278,7 +303,8 @@ fn wrap(
 ) -> Vec<Row> {
     let hang = lead.as_ref().map_or(0, |(l, _)| l.width());
     let room = w.saturating_sub(hang).max(1);
-    let mut lines: Vec<Word> = vec![];
+    let mut lines = vec![];
+    let mut join = "\n";
     let mut cur: Word = vec![];
     let mut used = 0;
     for word in words {
@@ -290,29 +316,35 @@ fn wrap(
             continue;
         }
         if used > 0 {
-            lines.push(std::mem::take(&mut cur));
+            lines.push((join, std::mem::take(&mut cur)));
+            join = " ";
         }
         let mut word = word.clone();
         while word_width(&word) > room {
             let (head, tail) = split(&word, room);
-            lines.push(head);
+            lines.push((join, head));
+            join = "";
             word = tail;
         }
         used = word_width(&word);
         cur = word;
     }
-    lines.push(cur);
+    lines.push((join, cur));
     lines
         .into_iter()
         .enumerate()
-        .map(|(i, l)| {
-            let mut row: Row = match &lead {
+        .map(|(i, (join, l))| {
+            let mut row: Spans = match &lead {
                 Some((text, c)) if i == 0 => vec![Span::styled(text.clone(), base.fg(*c))],
                 Some(_) => vec![Span::styled(" ".repeat(hang), base)],
                 None => vec![],
             };
             row.extend(l.into_iter().map(|(t, s)| Span::styled(t, s)));
-            row
+            Row {
+                spans: row,
+                join,
+                guides: usize::from(i > 0 && lead.is_some()),
+            }
         })
         .collect()
 }
@@ -337,7 +369,7 @@ fn is_rule(cells: &[&str]) -> bool {
 /// lines, a rule under every row, columns as wide as their text, the header centered. When
 /// that is too wide the widest column gives way and its cells wrap; with no room for a column
 /// each, the lines are cut as they are.
-fn table(lines: &[&str], w: usize, base: St) -> Vec<Row> {
+fn table(lines: &[&str], w: usize, base: St) -> Vec<Spans> {
     let body: Vec<Vec<&str>> = lines
         .iter()
         .map(|l| cells(l))
@@ -382,7 +414,7 @@ fn table(lines: &[&str], w: usize, base: St) -> Vec<Row> {
         widths[widest] -= 1;
     }
     let guide = St::default().fg(GUIDE);
-    let rule = |l: &str, m: &str, r: &str| -> Row {
+    let rule = |l: &str, m: &str, r: &str| -> Spans {
         let mut s = l.to_string();
         for (c, cw) in widths.iter().enumerate() {
             s.push_str(&"─".repeat(cw + 2));
@@ -395,15 +427,18 @@ fn table(lines: &[&str], w: usize, base: St) -> Vec<Row> {
         let wrapped: Vec<Vec<Row>> = (0..n).map(|c| wrap(&r[c], widths[c], None, base)).collect();
         let height = wrapped.iter().map(Vec::len).max().unwrap_or(1);
         for li in 0..height {
-            let mut row: Row = vec![Span::styled("│", guide)];
+            let mut row: Spans = vec![Span::styled("│", guide)];
             for c in 0..n {
-                let cell = wrapped[c].get(li).cloned().unwrap_or_default();
+                let cell = wrapped[c]
+                    .get(li)
+                    .map(|r| r.spans.as_slice())
+                    .unwrap_or_default();
                 let used: usize = cell.iter().map(|s| s.content.width()).sum();
                 let free = widths[c].saturating_sub(used);
                 // The header is centered, the rest flush left.
                 let left = if ri == 0 { free / 2 } else { 0 };
                 row.push(Span::styled(" ".repeat(1 + left), base));
-                row.extend(cell);
+                row.extend_from_slice(cell);
                 row.push(Span::styled(" ".repeat(free - left + 1), base));
                 row.push(Span::styled("│", guide));
             }
@@ -423,24 +458,33 @@ fn code(line: &str, w: usize) -> Vec<Row> {
     let bar = || Span::styled("│ ", St::default().fg(GUIDE));
     let line = line.replace('\t', "    ");
     if line.is_empty() {
-        return vec![vec![Span::styled("│", St::default().fg(GUIDE))]];
+        return vec![Row {
+            spans: vec![Span::styled("│", St::default().fg(GUIDE))],
+            join: "\n",
+            guides: 1,
+        }];
     }
     let room = w.saturating_sub(2).max(1);
     let mut rows = vec![];
     let mut cur = String::new();
     let mut used = 0;
-    for c in line.chars() {
-        let cw = c.width().unwrap_or(0);
+    for c in line.graphemes(true) {
+        let cw = c.width();
         if used + cw > room && used > 0 {
             rows.push(std::mem::take(&mut cur));
             used = 0;
         }
-        cur.push(c);
+        cur.push_str(c);
         used += cw;
     }
     rows.push(cur);
     rows.into_iter()
-        .map(|r| vec![bar(), Span::styled(r, St::default().fg(COOK))])
+        .enumerate()
+        .map(|(i, r)| Row {
+            spans: vec![bar(), Span::styled(r, St::default().fg(COOK))],
+            join: if i == 0 { "\n" } else { "" },
+            guides: 1,
+        })
         .collect()
 }
 
@@ -451,7 +495,12 @@ mod tests {
 
     fn plain(rows: &[Row]) -> Vec<String> {
         rows.iter()
-            .map(|r| r.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|r| {
+                r.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect()
     }
 
@@ -479,7 +528,7 @@ mod tests {
     /// The style of the span holding `needle`.
     fn style_of(rows: &[Row], needle: &str) -> St {
         rows.iter()
-            .flatten()
+            .flat_map(|r| &r.spans)
             .find(|s| s.content.contains(needle))
             .map(|s| s.style)
             .expect(needle)
@@ -632,7 +681,7 @@ mod tests {
         );
         let code = rows
             .iter()
-            .flatten()
+            .flat_map(|r| &r.spans)
             .find(|s| s.content == "b")
             .expect("the code cell");
         assert_eq!(code.style.fg, Some(theme::COOK));
@@ -678,6 +727,7 @@ mod tests {
         for w in [6, 11, 23, 40] {
             for r in render(text, w, base()) {
                 let width: usize = r
+                    .spans
                     .iter()
                     .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
                     .sum();

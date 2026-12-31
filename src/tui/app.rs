@@ -677,11 +677,14 @@ impl App {
 /// Clickable areas of the last drawn frame. When areas overlap, the one added last (drawn
 /// on top, e.g. a row inside a card) wins.
 #[derive(Debug, Clone, Default)]
-pub struct Hits(Vec<(ratatui::layout::Rect, Target)>);
+pub struct Hits {
+    targets: Vec<(ratatui::layout::Rect, Target)>,
+    pub(super) thread: Option<std::rc::Rc<super::selection::Page>>,
+}
 
 impl Hits {
     pub fn add(&mut self, r: ratatui::layout::Rect, t: Target) {
-        self.0.push((r, t));
+        self.targets.push((r, t));
     }
 
     pub fn at(&self, x: u16, y: u16) -> Option<&Target> {
@@ -691,7 +694,7 @@ impl Hits {
     /// The target at a point and the area it covers.
     pub fn hit(&self, x: u16, y: u16) -> Option<(ratatui::layout::Rect, &Target)> {
         let p = ratatui::layout::Position { x, y };
-        self.0
+        self.targets
             .iter()
             .rev()
             .find(|(r, _)| r.contains(p))
@@ -951,6 +954,7 @@ pub struct App {
     /// The selected agent's thread and how many lines it is scrolled up from the newest.
     pub thread: Option<ThreadView>,
     pub thread_scroll: usize,
+    pub(super) thread_drag: Option<super::selection::Drag>,
     /// How far the thread can scroll in the last drawn frame (set by the view; `None` before
     /// the first), so PgUp and the wheel stop at the oldest line.
     pub thread_max: std::cell::Cell<Option<usize>>,
@@ -2046,6 +2050,7 @@ impl App {
     /// Another agent is selected: its thread starts at the newest line, its panel on its
     /// default tab.
     fn reset_thread_view(&mut self) {
+        self.thread_drag = None;
         self.thread_scroll = 0;
         self.thread_max.set(None);
         self.tool_runs.clear();
@@ -2141,6 +2146,21 @@ impl App {
 
 /// Handle one key. Returns the action to run, if any.
 pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
+    let action = key(app, m, k);
+    if app.thread_drag.is_some()
+        && (app.input != Input::None
+            || app.help
+            || app.select
+            || app.settings.is_some()
+            || app.toggles.tab != Tab::Brigade
+            || app.toggles.thread == ThreadSize::Hide)
+    {
+        app.thread_drag = None;
+    }
+    action
+}
+
+fn key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
         return Some(Act::Quit);
     }
@@ -2397,7 +2417,27 @@ fn mouse(
 ) -> Option<Act> {
     if matches!(ev.kind, MouseEventKind::Moved | MouseEventKind::Drag(_)) {
         app.hover = Some((ev.column, ev.row));
+        if ev.kind == MouseEventKind::Moved {
+            app.thread_drag = None; // No button held: release may have happened outside the pane.
+        } else if ev.kind == MouseEventKind::Drag(MouseButton::Left)
+            && let Some(drag) = &mut app.thread_drag
+        {
+            drag.update(ev.column, ev.row);
+        }
         return None;
+    }
+    if matches!(
+        ev.kind,
+        MouseEventKind::ScrollUp
+            | MouseEventKind::ScrollDown
+            | MouseEventKind::ScrollLeft
+            | MouseEventKind::ScrollRight
+    ) && app
+        .thread_drag
+        .as_ref()
+        .is_some_and(|drag| drag.matches(&hits.thread))
+    {
+        return None; // The pressed page stays still until release.
     }
     if app.input != Input::None {
         return None;
@@ -2423,7 +2463,7 @@ fn mouse(
         return None;
     }
     let plain = |c: KeyCode| KeyEvent::new(c, KeyModifiers::NONE);
-    match ev.kind {
+    let click = match ev.kind {
         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if !app.help => {
             // Over the subtask list the wheel scrolls the list, up to its end.
             if matches!(
@@ -2474,14 +2514,38 @@ fn mouse(
             };
             return on_key(app, m, plain(code));
         }
-        MouseEventKind::Down(MouseButton::Left) => {}
+        MouseEventKind::Down(MouseButton::Left) => {
+            if !app.help {
+                app.thread_drag = super::selection::Drag::start(hits, ev.column, ev.row);
+                if app.thread_drag.is_some() {
+                    // A plain click may fold a tool or complete a double click. Wait until
+                    // release so neither happens when the user meant to select text.
+                    return None;
+                }
+            }
+            hits.at(ev.column, ev.row).cloned()
+        }
+        MouseEventKind::Up(MouseButton::Left) => {
+            let mut drag = app.thread_drag.take()?;
+            if !drag.matches(&hits.thread) {
+                app.status = "selection canceled: thread layout changed".into();
+                app.last_click = None;
+                return None;
+            }
+            drag.update(ev.column, ev.row);
+            if drag.moved() {
+                app.last_click = None;
+                return drag.copy().map(Act::Copy);
+            }
+            drag.target
+        }
         _ => return None,
-    }
+    };
     if app.help {
         app.help = false;
         return None;
     }
-    let t = hits.at(ev.column, ev.row)?.clone();
+    let t = click?;
     let double = app
         .last_click
         .as_ref()

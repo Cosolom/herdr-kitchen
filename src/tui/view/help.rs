@@ -23,7 +23,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "↑↓ move · ← fold, then parent · → unfold, then first child",
             "cards: ↑↓←→ move between cards; ↑ from the top row selects the chef (then i writes to it)",
             "⏎ open the agent in herdr (one level: go into) · Esc one level up",
-            "the selected agent's thread is below: i (or m) write to it · t hide / half / full · PgUp PgDn (or the wheel over it) scroll · f unfolds tool calls (a click: one run) · a double click on a turn copies its text",
+            "the selected agent's thread is below: i (or m) write to it · t hide / half / full · PgUp PgDn (or the wheel over it) scroll · f unfolds tool calls (a click: one run) · drag to copy text, double click to copy a whole turn",
             "s right panel: question / subtasks (wheel scrolls the list, a click opens a subtask's link)",
             "a answer its question · r a cook's retro · C /compact · R restart chef / sous (/clear + skill)",
             "x stop a cook · e fold / unfold · S start the sous · A assign to the sous · M autonomy",
