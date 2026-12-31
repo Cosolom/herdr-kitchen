@@ -177,7 +177,8 @@ const SET_TEXT: &str = "$s = [Console]::OpenStandardInput(); $m = New-Object Sys
 /// Put `text` on the clipboard.
 pub fn set_text(text: &str) -> anyhow::Result<()> {
     use std::io::Write;
-    let (program, args): (&str, &[&str]) = match tool()? {
+    let backend = tool()?;
+    let (program, args): (&str, &[&str]) = match backend {
         Tool::PowerShell => (
             "powershell",
             &[
@@ -192,11 +193,17 @@ pub fn set_text(text: &str) -> anyhow::Result<()> {
         Tool::WlClipboard => ("wl-copy", &[]),
         Tool::Xclip => ("xclip", &["-selection", "clipboard", "-i"]),
     };
+    // Linux clipboard owners fork after accepting the text. Their serving process may
+    // keep stderr open until another application replaces the selection.
+    let stderr = match backend {
+        Tool::WlClipboard | Tool::Xclip => std::process::Stdio::null(),
+        _ => std::process::Stdio::piped(),
+    };
     let mut child = Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
+        .stderr(stderr)
         .spawn()
         .map_err(|e| missing(program, e))?;
     child
@@ -207,7 +214,8 @@ pub fn set_text(text: &str) -> anyhow::Result<()> {
     let out = child.wait_with_output()?;
     anyhow::ensure!(
         out.status.success(),
-        "writing the clipboard failed: {}",
+        "{program} failed to write the clipboard ({}): {}",
+        out.status,
         String::from_utf8_lossy(&out.stderr).trim()
     );
     Ok(())
