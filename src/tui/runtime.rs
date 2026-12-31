@@ -944,7 +944,12 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
                     app.status = format!("an answer to this question is on its way{kept}");
                     continue;
                 }
-                app.status = "sending…".into();
+                app.status = if matches!(a, Act::Copy(_)) {
+                    "copying…"
+                } else {
+                    "sending…"
+                }
+                .into();
                 let _ = req_tx.send(Req::Act(a));
             }
             save_changed(&state, &mut saved, &app.toggles);

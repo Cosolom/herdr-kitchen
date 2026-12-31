@@ -16,6 +16,7 @@ use crate::tui::app::{
     App, Hits, Input, SideTab, Target, ThreadRow, ThreadSize, side_tabs, subtask_rows,
 };
 use crate::tui::model::{Model, Node, NodeRole};
+use crate::tui::selection::{Page, Row as SelectRow, Viewport};
 use crate::tui::theme::{self, BAR_BG, BORDER, DIM, GUIDE, RED, SIDE_BG, SOUS, TEXT, fit, wrap};
 use crate::tui::view::input_box::{self, BoxBody};
 
@@ -161,21 +162,37 @@ fn draw_body(f: &mut Frame, body: Rect, node: Option<Node>, app: &App, m: &Model
             SideTab::Steps => steps(f, side, &node, m),
         }
     }
-    match app.thread.as_ref().filter(|t| t.agent == agent) {
+    let thread = app.thread.as_ref().filter(|t| t.agent == agent);
+    let viewport = Viewport {
+        agent,
+        area: talk,
+        frame: f.area(),
+        plain: thread.is_some_and(|t| t.plain.is_some()),
+    };
+    match thread {
         None => placeholder(f, talk, "reading the thread…"),
-        Some(crate::tui::app::ThreadView { plain: Some(p), .. }) => plain_screen(f, talk, p),
+        Some(crate::tui::app::ThreadView { plain: Some(p), .. }) => {
+            plain_screen(f, viewport, p, app, hits)
+        }
         Some(t) if !t.found => placeholder(
             f,
             talk,
             "no session yet: the thread shows up once the agent starts",
         ),
-        Some(t) => conversation(f, talk, &node, &t.rows, app, hits),
+        Some(t) => conversation(f, viewport, &node, &t.rows, app, hits),
     }
 }
 
 /// A plain agent's thread (canvas `Thread` prop `plain`): a dim line saying what it is, then
 /// the pane's screen as Herdr reads it, its last lines at the bottom.
-fn plain_screen(f: &mut Frame, area: Rect, p: &crate::tui::app::PlainScreen) {
+fn plain_screen(
+    f: &mut Frame,
+    viewport: Viewport,
+    p: &crate::tui::app::PlainScreen,
+    app: &App,
+    hits: &mut Hits,
+) {
+    let area = viewport.area;
     if area.height == 0 {
         return;
     }
@@ -192,21 +209,28 @@ fn plain_screen(f: &mut Frame, area: Rect, p: &crate::tui::app::PlainScreen) {
         height: area.height - 1,
         ..area
     };
+    if draw_pressed(f, viewport, app, hits) {
+        return;
+    }
     let lines: Vec<&str> = p.screen.trim_end().lines().collect();
     let shown = &lines[lines.len().saturating_sub(body.height as usize)..];
-    let text: Vec<Line> = shown
-        .iter()
-        .map(|l| Line::styled(fit(&format!(" {l}"), body.width as usize), fg(TEXT)))
-        .collect();
-    let top = body.height.saturating_sub(text.len() as u16);
-    f.render_widget(
-        Paragraph::new(text),
-        Rect {
-            y: body.y + top,
-            height: body.height - top,
-            ..body
-        },
-    );
+    let height = shown.len() as u16;
+    let mut page = Page::new(viewport, height);
+    for line in shown {
+        let line = Line::from(vec![
+            Span::raw(" "),
+            Span::styled(
+                fit_left(line, body.width.saturating_sub(1) as usize),
+                fg(TEXT),
+            ),
+        ]);
+        page.push(SelectRow {
+            line,
+            body: 1..2,
+            join: "\n",
+        });
+    }
+    draw_page(f, page, hits);
 }
 
 fn placeholder(f: &mut Frame, area: Rect, text: &str) {
@@ -341,11 +365,18 @@ fn title(node: Option<&Node>, app: &App, m: &Model, area: Rect, hits: &mut Hits)
 fn talk_row(
     label: &str,
     color: Color,
-    body: Vec<Span<'static>>,
+    body: impl Into<crate::tui::markdown::Row>,
     at: &str,
     text_w: usize,
     bg: Option<Color>,
-) -> Line<'static> {
+) -> SelectRow {
+    let crate::tui::markdown::Row {
+        spans: body,
+        join,
+        guides,
+    } = body.into();
+    let body_start = 1 + usize::from(bg.is_some());
+    let selectable = body_start + guides..body_start + body.len();
     let used = width(&body);
     let mut spans = vec![Span::styled(
         format!("{:>w$}  ", fit_left(label, LABEL_W), w = LABEL_W),
@@ -373,7 +404,11 @@ fn talk_row(
         }
     }
     spans.push(Span::styled(format!("{at:>w$}", w = TIME_W), fg(GUIDE)));
-    Line::from(spans)
+    SelectRow {
+        line: Line::from(spans),
+        body: selectable,
+        join,
+    }
 }
 
 /// `▸ 3 calls · PowerShell ×2 · Read · last: README.md`.
@@ -412,7 +447,7 @@ fn folded_run(run: &[ThreadRow], text_w: usize) -> Vec<Span<'static>> {
 /// A row of the conversation: drawn, or a said turn's `k`-th row, drawn only if it shows
 /// (a thread holds hundreds of turns; the pane shows a screenful).
 enum Pending<'a> {
-    Ready(Line<'static>),
+    Ready(SelectRow),
     Turn {
         r: &'a ThreadRow,
         k: usize,
@@ -423,8 +458,8 @@ enum Pending<'a> {
     },
 }
 
-impl From<Line<'static>> for Pending<'_> {
-    fn from(line: Line<'static>) -> Self {
+impl From<SelectRow> for Pending<'_> {
+    fn from(line: SelectRow) -> Self {
         Pending::Ready(line)
     }
 }
@@ -496,12 +531,16 @@ fn run_with_outputs(
 /// belong to the agent's turn); a run of tool calls folds to one row a click unfolds.
 fn conversation(
     f: &mut Frame,
-    area: Rect,
+    viewport: Viewport,
     node: &Node,
     rows: &[ThreadRow],
     app: &App,
     hits: &mut Hits,
 ) {
+    if draw_pressed(f, viewport, app, hits) {
+        return;
+    }
+    let area = viewport.area;
     let text_w = (area.width as usize)
         .saturating_sub(LABEL_W + 2 + TIME_W)
         .max(10);
@@ -519,7 +558,15 @@ fn conversation(
         if prev.as_ref().is_some_and(|p| {
             *p != speaker || (r.turn == Turn::In && i > 0 && rows[i - 1].turn == Turn::In)
         }) {
-            out.push((Line::raw("").into(), None));
+            out.push((
+                SelectRow {
+                    line: Line::default(),
+                    body: 0..0,
+                    join: "\n",
+                }
+                .into(),
+                None,
+            ));
         }
         prev = Some(speaker);
         if r.turn == Turn::Tool {
@@ -604,10 +651,14 @@ fn conversation(
     }
     if node.disp == crate::tui::model::Disp::Working && scroll_is_newest(app) {
         out.push((
-            Line::from(vec![
-                Span::raw(" ".repeat(LABEL_W + 2)),
-                Span::styled("● working", fg(theme::WORKING)),
-            ])
+            talk_row(
+                "",
+                GUIDE,
+                vec![Span::styled("● working", fg(theme::WORKING))],
+                "",
+                text_w,
+                None,
+            )
             .into(),
             None,
         ));
@@ -624,7 +675,7 @@ fn conversation(
     let start = end.saturating_sub(h);
     // Bottom-aligned: the newest line sits right above the input line.
     let pad = h.saturating_sub(end - start) as u16;
-    let mut shown = vec![];
+    let mut page = Page::new(viewport, area.height - pad);
     for (k, (pending, target)) in out.drain(start..end).enumerate() {
         let (line, target) = match pending {
             Pending::Ready(line) => (line, target),
@@ -659,16 +710,22 @@ fn conversation(
                 t,
             );
         }
-        shown.push(line);
+        page.push(line);
     }
-    f.render_widget(
-        Paragraph::new(shown),
-        Rect {
-            y: area.y + pad,
-            height: area.height - pad,
-            ..area
-        },
-    );
+    draw_page(f, page, hits);
+}
+
+fn draw_pressed(f: &mut Frame, viewport: Viewport, app: &App, hits: &mut Hits) -> bool {
+    hits.thread = app
+        .thread_drag
+        .as_ref()
+        .and_then(|drag| drag.draw_frozen(viewport, f));
+    hits.thread.is_some()
+}
+
+fn draw_page(f: &mut Frame, page: Page, hits: &mut Hits) {
+    page.draw(f);
+    hits.thread = Some(std::rc::Rc::new(page));
 }
 
 fn scroll_is_newest(app: &App) -> bool {

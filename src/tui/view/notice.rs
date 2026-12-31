@@ -110,7 +110,7 @@ fn body(n: &NoticeRow, w: usize) -> Rows {
     let mut shown = vec![false; inside.len()];
     let mut rows: Rows = vec![];
     for r in markdown::render_cached(&n.notice.body, w, fg(TEXT)).iter() {
-        let text: String = r.iter().map(|s| s.content.as_ref()).collect();
+        let text: String = r.spans.iter().map(|s| s.content.as_ref()).collect();
         let mut target = Target::NoticeBody;
         let mut longest = 0;
         for (i, u) in inside.iter().enumerate() {
@@ -122,7 +122,7 @@ fn body(n: &NoticeRow, w: usize) -> Rows {
                 }
             }
         }
-        rows.push((Line::from(r.clone()), Some(target)));
+        rows.push((Line::from(r.spans.clone()), Some(target)));
     }
     let hidden = inside.iter().zip(&shown).filter(|(_, s)| !**s);
     let mut links: Vec<&String> = n.notice.links.iter().collect();

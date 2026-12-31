@@ -14,5 +14,6 @@ pub mod presence;
 pub mod runtime;
 pub mod screen;
 pub mod seen;
+mod selection;
 pub mod theme;
 pub mod view;

@@ -2924,6 +2924,180 @@ fn the_mouse_lights_an_option_in_the_waiting_panel() {
 }
 
 #[test]
+fn thread_drag_copies_a_wrapped_fragment_and_keeps_real_newlines() {
+    use crate::tui::app::{Act, on_mouse};
+    use ratatui::crossterm::event::{
+        KeyModifiers, MouseButton::Left, MouseEvent, MouseEventKind::*,
+    };
+    let m = model();
+    let mut a = thread_app(crate::tui::app::ThreadSize::Full);
+    use ratatui::style::Modifier;
+    let path = format!("https://example.test/{}end", "abcd/".repeat(12));
+    let rows = &mut a.thread.as_mut().unwrap().rows;
+    rows.truncate(1);
+    rows[0].text = format!("skip `{path}`\n界e\u{301}xx");
+    let (b, h) = render_hits(&a, &m, 64, 30);
+    let start = spot(&b, "https:", "https:");
+    let wide = spot(&b, "界", "界");
+    let end = (wide.0 + 2, wide.1);
+    let now = std::time::Instant::now();
+    let event = |kind, (column, row)| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    for (from, to) in [(start, end), (end, start)] {
+        assert_eq!(on_mouse(&mut a, &m, &h, event(Down(Left), from), now), None);
+        assert_eq!(on_mouse(&mut a, &m, &h, event(Drag(Left), to), now), None);
+        let b = render(&a, &m, 64, 30);
+        assert!(b[start].modifier.contains(Modifier::REVERSED));
+        assert!(b[wide].modifier.contains(Modifier::REVERSED));
+        assert!(!b[(end.0 + 1, end.1)].modifier.contains(Modifier::REVERSED));
+        assert_eq!(
+            on_mouse(&mut a, &m, &h, event(Up(Left), to), now),
+            Some(Act::Copy(format!("{path}\n界e\u{301}")))
+        );
+    }
+}
+
+#[test]
+fn thread_drag_omits_guides_and_preserves_word_wrap_spaces() {
+    use crate::tui::app::{Act, on_mouse};
+    use ratatui::crossterm::event::{
+        KeyModifiers, MouseButton::Left, MouseEvent, MouseEventKind::*,
+    };
+
+    let m = model();
+    let mut a = thread_app(crate::tui::app::ThreadSize::Full);
+    let rows = &mut a.thread.as_mut().unwrap().rows;
+    rows.truncate(1);
+    let words = "start some words that wrap under the hanging list indent";
+    let path = "/home/a/very-long-path/that/is/visually/wrapped/on/screen/end";
+    rows[0].text = format!("> - {words}\n\n```\n  {path}\n```");
+    let (b, h) = render_hits(&a, &m, 52, 30);
+    let start = spot(&b, "start", "start");
+    let (x, y) = spot(&b, "end", "end");
+    let at = std::time::Instant::now();
+    let event = |kind, (column, row)| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    on_mouse(&mut a, &m, &h, event(Down(Left), start), at);
+    // Some terminals deliver the release at the new location without intervening motion.
+    assert_eq!(
+        on_mouse(&mut a, &m, &h, event(Up(Left), (x + 2, y)), at),
+        Some(Act::Copy(format!("{words}\n\n  {path}")))
+    );
+    let whole = a.thread.as_ref().unwrap().rows[0].text.clone();
+    for result in [None, Some(Act::Copy(whole))] {
+        assert_eq!(on_mouse(&mut a, &m, &h, event(Down(Left), start), at), None);
+        assert_eq!(on_mouse(&mut a, &m, &h, event(Up(Left), start), at), result);
+    }
+}
+
+#[test]
+fn thread_drag_keeps_pressed_text_and_tool_target_during_refresh() {
+    use crate::tui::app::{Act, on_mouse};
+    use ratatui::crossterm::event::{
+        KeyModifiers, MouseButton::Left, MouseEvent, MouseEventKind::*,
+    };
+
+    let m = model();
+    let mut a = markdown_app();
+    let now = std::time::Instant::now();
+    let ev = |kind, (column, row)| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let append = |a: &mut App| {
+        let rows = &mut a.thread.as_mut().unwrap().rows;
+        let mut turn = rows[0].clone();
+        turn.text = "new output".into();
+        rows.push(turn);
+    };
+    let (b, h) = render_hits(&a, &m, 100, 38);
+    let at = spot(&b, "Stopped all three", "Stopped");
+    on_mouse(&mut a, &m, &h, ev(Down(Left), at), now);
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+    crate::tui::app::on_key(
+        &mut a,
+        &m,
+        KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE),
+    );
+    append(&mut a);
+    let (b, h) = render_hits(&a, &m, 100, 38);
+    assert_eq!(spot(&b, "Stopped all three", "Stopped"), at);
+    on_mouse(&mut a, &m, &h, ev(ScrollUp, at), now);
+    assert_eq!(
+        on_mouse(&mut a, &m, &h, ev(Up(Left), (at.0 + 6, at.1)), now),
+        Some(Act::Copy("Stopped".into()))
+    );
+
+    let (b, h) = render_hits(&a, &m, 100, 38);
+    let at = spot(&b, "3 calls", "3 calls");
+    on_mouse(&mut a, &m, &h, ev(Down(Left), at), now);
+    append(&mut a);
+    let (_, h) = render_hits(&a, &m, 100, 38);
+    on_mouse(&mut a, &m, &h, ev(Up(Left), at), now);
+    assert!(text(&render(&a, &m, 100, 38)).contains("kitchen stop 7"));
+
+    // Recover if the user released outside the pane and then hovered back over it.
+    let (b, h) = render_hits(&a, &m, 100, 38);
+    let at = spot(&b, "Stopped all three", "Stopped");
+    on_mouse(&mut a, &m, &h, ev(Down(Left), at), now);
+    a.thread.as_mut().unwrap().rows.last_mut().unwrap().text = "resumed output".into();
+    on_mouse(&mut a, &m, &h, ev(Moved, at), now);
+    assert!(text(&render(&a, &m, 100, 38)).contains("resumed output"));
+
+    // A changed viewport, unlike new output, invalidates the pressed grid.
+    let (b, h) = render_hits(&a, &m, 100, 38);
+    let at = spot(&b, "Stopped all three", "Stopped");
+    on_mouse(&mut a, &m, &h, ev(Down(Left), at), now);
+    let (_, h) = render_hits(&a, &m, 85, 38);
+    assert_eq!(
+        on_mouse(&mut a, &m, &h, ev(Up(Left), (at.0 + 2, at.1)), now),
+        None
+    );
+}
+
+#[test]
+fn thread_drag_between_margins_only_copies_enclosed_text() {
+    use crate::tui::app::{Act, on_mouse};
+    use ratatui::crossterm::event::{
+        KeyModifiers, MouseButton::Left, MouseEvent, MouseEventKind::*,
+    };
+    let m = model();
+    let mut a = thread_app(crate::tui::app::ThreadSize::Full);
+    let rows = &mut a.thread.as_mut().unwrap().rows;
+    rows.truncate(1);
+    rows[0].text = "first\nsecond\n\nthird\nlast".into();
+    let (b, h) = render_hits(&a, &m, 80, 38);
+    let (x, y) = spot(&b, "first", "first");
+    let ev = |kind, column, row| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let now = std::time::Instant::now();
+    for (end_row, expected) in [
+        (y + 1, None),
+        (y + 4, Some(Act::Copy("second\n\nthird".into()))),
+    ] {
+        on_mouse(&mut a, &m, &h, ev(Down(Left), x + 7, y), now);
+        assert_eq!(
+            on_mouse(&mut a, &m, &h, ev(Up(Left), x - 1, end_row), now),
+            expected
+        );
+    }
+}
+
+#[test]
 fn the_thread_scrolls_up_from_the_newest_line() {
     // Full and short: the thread does not fit, so it can scroll.
     let mut a = thread_app(crate::tui::app::ThreadSize::Full);
@@ -3125,6 +3299,16 @@ fn a_click_unfolds_one_run_and_folds_it_back() {
             modifiers: KeyModifiers::NONE,
         };
         on_mouse(a, &m, &h, ev, std::time::Instant::now());
+        on_mouse(
+            a,
+            &m,
+            &h,
+            MouseEvent {
+                kind: MouseEventKind::Up(MouseButton::Left),
+                ..ev
+            },
+            std::time::Instant::now(),
+        );
     };
     click(&mut a, "3 calls");
     let t = text(&render(&a, &m, 160, 40));
@@ -3146,6 +3330,16 @@ fn click_on(a: &mut App, needle: &str) {
         modifiers: KeyModifiers::NONE,
     };
     crate::tui::app::on_mouse(a, &m, &h, ev, std::time::Instant::now());
+    crate::tui::app::on_mouse(
+        a,
+        &m,
+        &h,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            ..ev
+        },
+        std::time::Instant::now(),
+    );
 }
 
 #[test]
