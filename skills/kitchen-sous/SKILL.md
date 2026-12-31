@@ -236,7 +236,7 @@ fix belongs in another repo (kitchen itself, another tenant's code).
    - Kitchen refuses a scheduled cook (`⏲`), a cook whose context is near the retro
      threshold, and a cook that already has a task queued. Then hire.
 
-   Hire (steps 1–4) only when no cook fits.
+   Hire (steps 1–7) only when no cook fits.
 1. Fetch the task with the tenant's tracker skill (named in `kitchen.toml` as `tracker_skill`;
    for example `youtrack` or `clickup`). Read the whole task, its comments and links.
    A free-form task (a slug, not a tracker id) comes with a description from the human or the
@@ -268,12 +268,20 @@ fix belongs in another repo (kitchen itself, another tenant's code).
    see the reason on the board.
 5. Pick a model. Sonnet is the default; use Opus for judgment-heavy work and Haiku for
    mechanical work.
-6. Hire:
+6. Pick a profile, if `kitchen status` shows a `profiles:` line for the tenant. `full` (no
+   `--profile`) starts with everything the human has set up; another one starts with a smaller
+   context and without what its line says.
+   - Pass `--profile <name>` when the task fits that line. In doubt, or when the task needs a
+     global plugin, an MCP server or a connector: `full`.
+   - Kitchen may answer `profile full: kitchen compares ...`: it starts every other such cook as
+     `full` to compare them. That is right: do not hire again, and go on asking for the profile
+     whenever a task fits. Judge both kinds of cook alike when you accept their work.
+7. Hire:
 
    ```
    kitchen spawn --tenant <t> --task <ID> --title "<short title>" --short "<2-4 words>" \
      [--ref <NUMBER>] --steps <template|none> --prompt-file <brief> [--worktree] \
-     [--model sonnet|opus|haiku] [--allow-commis]
+     [--model sonnet|opus|haiku] [--profile <name>] [--allow-commis]
    ```
 
 **Cooks named before names led with the number** (`checkout`, `crowdsec`): rename each live

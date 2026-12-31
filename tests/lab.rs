@@ -511,6 +511,138 @@ fn ctx<'a>(
     }
 }
 
+/// A `full` and a `lean` cook hired for the same task: what each starts with (printed: run with
+/// `--nocapture`), and that the lean one has its session, the cook skill and Chrome. Needs
+/// `KITCHEN_LAB_LEAN`, the lean settings file; `KITCHEN_LAB_MODEL` (default haiku). Spends quota.
+#[test]
+#[ignore]
+fn lab_cook_profiles() {
+    use kitchen::ledger::Ledger;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let lean = std::env::var("KITCHEN_LAB_LEAN").expect("KITCHEN_LAB_LEAN: the lean settings");
+    let model = std::env::var("KITCHEN_LAB_MODEL").unwrap_or_else(|_| "haiku".into());
+    let api = lab();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(lab_cwd()).unwrap();
+    let mut cfg = lab_cfg(&dir.path().join("home"), &lab_cwd());
+    cfg.tenants[0].autonomy = Some(kitchen::config::Autonomy::Auto);
+    cfg.defaults.profiles.insert(
+        "lean".into(),
+        toml::from_str(&format!(
+            "when = \"lab\"\nargs = [\"--setting-sources\", \"project,local\", \"--settings\", {lean:?}, \
+             \"--strict-mcp-config\", \"--chrome\"]\nrules = \"Speak Russian to the human.\""
+        ))
+        .unwrap(),
+    );
+    let db = cfg.home.join(".state").join("ledger.sqlite");
+    let ledger = Ledger::open(&db).unwrap();
+    lab_pane(&api); // ensures the workspace
+    let mut c = ctx(&api, &ledger, &cfg, None);
+    c.exe_dir = std::path::Path::new(env!("CARGO_BIN_EXE_kitchen"))
+        .parent()
+        .map(Into::into);
+    kitchen::commands::setup::install_skills(&c, "lab").unwrap();
+    let brief = dir.path().join("brief.md");
+    std::fs::write(
+        &brief,
+        "Change nothing. Answer on one line, from what your session was given, with yes or no for \
+         each: `skill kitchen-cook: _, superpowers skills: _, Chrome tools (mcp__claude-in-chrome): _, \
+         artifact tools (mcp__claude-artifacts): _, Playwright tools: _`. Then run `kitchen done`.",
+    )
+    .unwrap();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let bus = {
+        let (stop, db, lock) = (
+            stop.clone(),
+            db.clone(),
+            cfg.home.join(".state").join("bus.lock"),
+        );
+        std::thread::spawn(move || {
+            let api = HerdrClient::from_env().unwrap();
+            let ledger = Ledger::open(&db).unwrap();
+            let opts = kitchen::bus::BusOpts {
+                tick: Duration::from_secs(1),
+                ..Default::default()
+            };
+            kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
+        })
+    };
+    // Both at once: they do not touch each other.
+    for (task, profile) in [("LAB-1", "full"), ("LAB-2", "lean")] {
+        let out = kitchen::commands::spawn::spawn(
+            &c,
+            &kitchen::commands::spawn::SpawnArgs {
+                tenant: "lab".into(),
+                task: task.into(),
+                title: "probe".into(),
+                r#ref: None,
+                short: profile.into(),
+                steps: None,
+                prompt_file: Some(brief.clone()),
+                worktree: false,
+                model: Some(model.clone()),
+                profile: Some(profile.into()),
+                allow_commis: false,
+                force: true,
+                resume: false,
+                to: None,
+            },
+        )
+        .unwrap();
+        println!("{out}");
+    }
+    let cooks = ledger.live_agents().unwrap();
+    let screen = |pane: &str| api.read_visible(pane, 60).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(75);
+    let done = |id: i64| ledger.task_of(id).unwrap().unwrap().ended_at.is_some();
+    while !cooks.iter().all(|a| done(a.id)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    std::thread::sleep(Duration::from_secs(3)); // the bus samples the last turn
+    let mut failed = vec![];
+    for a in &cooks {
+        let now = ledger.agent(a.id).unwrap().unwrap();
+        let first = now
+            .session_id
+            .as_deref()
+            .and_then(|s| {
+                let projects = dirs::home_dir()?.join(".claude").join("projects");
+                let text =
+                    std::fs::read_to_string(kitchen::transcript::find(s, &projects)?).ok()?;
+                text.lines()
+                    .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                    .find_map(|v| {
+                        let u = v.pointer("/message/usage")?;
+                        let n = |k: &str| u.get(k).and_then(|n| n.as_u64()).unwrap_or(0);
+                        Some(
+                            n("input_tokens")
+                                + n("cache_read_input_tokens")
+                                + n("cache_creation_input_tokens"),
+                        )
+                    })
+            })
+            .unwrap_or(0);
+        println!(
+            "== {}: first turn {first} tokens, profile {:?}, session {:?}\n{}",
+            a.name,
+            ledger.profile_of(a.id).unwrap(),
+            now.session_id,
+            screen(&a.pane_id)
+        );
+        if !done(a.id) || first == 0 {
+            failed.push(a.name.clone());
+        }
+        if let Some(p) = api.snapshot().unwrap().pane(&a.pane_id) {
+            api.close_tab(&p.tab_id).unwrap();
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    bus.join().unwrap();
+    assert!(failed.is_empty(), "not finished: {failed:?}");
+}
+
 /// The board's answer path (worker `execute`) unblocks a live Claude dialog.
 #[test]
 #[ignore]

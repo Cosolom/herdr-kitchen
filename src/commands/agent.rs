@@ -52,7 +52,7 @@ pub(crate) fn launch_line(
         .ok()
         .filter(|r| r.kind == a.kind);
     let cmd = match &r {
-        Some(r) => r.cmd.clone(),
+        Some(r) => [r.cmd.clone(), profile(ctx, a)?.0].concat(),
         None => crate::agent::default_cmd(&a.kind).ok_or_else(|| {
             anyhow::anyhow!(
                 "{} runs {}, which the config no longer names a command for",
@@ -78,6 +78,27 @@ pub(crate) fn launch_line(
             first,
         },
     )
+}
+
+/// The arguments of the profile `a` was hired with, and what to say when the config no longer has
+/// that profile (the cook then starts as `full`).
+fn profile(ctx: &Ctx, a: &Agent) -> anyhow::Result<(Vec<String>, String)> {
+    let Some(name) = ctx.ledger.profile_of(a.id)? else {
+        return Ok(Default::default());
+    };
+    let found = a
+        .tenant
+        .as_deref()
+        .and_then(|t| ctx.cfg.tenant(t).ok())
+        .and_then(|t| ctx.cfg.profiles(t).remove(&name))
+        .filter(|p| p.agent == a.kind);
+    Ok(match found {
+        Some(p) => (p.args, String::new()),
+        None => (
+            vec![],
+            format!("; as full: the config has no profile {name} for it now"),
+        ),
+    })
 }
 
 /// `Some(true)` when the agent's pane is there but the agent is not running in it (it exited,
@@ -132,7 +153,8 @@ pub fn wake(ctx: &Ctx, id: i64) -> anyhow::Result<String> {
                 "woke",
                 &serde_json::json!({"agent": id, "session": session}),
             )?;
-            Ok(format!("woke {} (session {session})", a.name))
+            let note = profile(ctx, &a)?.1;
+            Ok(format!("woke {} (session {session}){note}", a.name))
         }
     }
 }
@@ -498,6 +520,28 @@ mod tests {
             "{resume}"
         );
         assert!(calls.contains(&"send_keys p1 enter".to_string()));
+    }
+
+    #[test]
+    fn a_woken_cook_keeps_its_profile_while_the_config_has_it() {
+        let mut k = Kit::new();
+        let p: crate::profiles::Profile =
+            toml::from_str("when = \"w\"\nargs = [\"--lean\"]").unwrap();
+        k.cfg.defaults.profiles.insert("lean".into(), p);
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.set_session(cook, "s-1").unwrap();
+        k.ledger.set_profile(cook, Some("lean")).unwrap();
+        k.api.set_agent("p1", None);
+        let out = wake(&k.ctx(None), cook).unwrap();
+        assert!(!out.contains("full"), "{out}");
+        assert!(k.api.calls().iter().any(|c| c.contains("claude --lean ")));
+        k.cfg.defaults.profiles.clear();
+        k.api.set_agent("p1", None);
+        let out = wake(&k.ctx(None), cook).unwrap();
+        assert!(
+            out.contains("as full: the config has no profile lean"),
+            "{out}"
+        );
     }
 
     #[test]

@@ -122,11 +122,13 @@ The chef's hook comes with `kitchen start-chef` (a new tab) or `kitchen install-
 
 ## A cook's context
 
-- **Warnings:** kitchen writes to a cook with an open task when its context passes 200k and 250k
-  tokens, once each: finish the step, write the state down, hand the rest over with `kitchen
-  message sous --text "…"`. After a compact the thresholds count anew. A task handed to a cook
-  that is already over one is warned at its start.
-- **Retro:** `kitchen done` asks for one when the context peaked over `retro_ctx_threshold_k`
+- **Warnings:** kitchen writes to a cook with an open task when its context passes each size in
+  `ctx_warn_k` (300k and 350k tokens), once each: finish the step, write the state down, hand the
+  rest over with `kitchen message sous --text "…"`. After a compact the thresholds count anew. A
+  task handed to a cook that is already over one is warned at its start.
+- **A smaller start:** the sous may hire a cook with a leaner profile (see
+  [cook profiles](configuration.md#cook-profiles)).
+- **Retro:** `kitchen done` asks for one when the context peaked over `retro_ctx_threshold_k` (300k)
   since the task began. The peak of an earlier task with its retro written does not count; one
   that still owes its retro does.
 

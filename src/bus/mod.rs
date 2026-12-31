@@ -5,6 +5,7 @@ mod closing;
 mod context;
 pub mod logic;
 mod orders;
+mod trials;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -1000,6 +1001,18 @@ pub fn run(
                     {
                         log(format!("silent orders: {e:#}"));
                     }
+                    if let Some(cfg) = inspector.as_ref().and_then(|i| i.config())
+                        && let Err(e) = trials::run(ledger, cfg, chrono::Utc::now())
+                    {
+                        log(format!("profile trials: {e:#}"));
+                    }
+                    if let Some(cfg) = inspector.as_ref().and_then(|i| i.config())
+                        && let Err(e) = ledger
+                            .pane_agents()
+                            .and_then(|a| context::warn(ledger, cfg, &a))
+                    {
+                        log(format!("context warnings: {e:#}"));
+                    }
                     // A failed tick (the ledger held past its busy timeout by another
                     // process) is logged and tried again on the next one: the bus must not end.
                     match tick_with(api, ledger, &panes, &mut sampler) {
@@ -1320,9 +1333,6 @@ fn tick_with(
         }
         if let Err(e) = deliver_handoffs(api, ledger, &snap) {
             log(format!("handoffs: {e:#}"));
-        }
-        if let Err(e) = context::warn(ledger, &agents) {
-            log(format!("context warnings: {e:#}"));
         }
         if let Err(e) = deliver_queued(api, ledger, &snap) {
             log(format!("queued messages: {e:#}"));

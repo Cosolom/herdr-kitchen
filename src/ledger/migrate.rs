@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 27;
+pub const SCHEMA_VERSION: i64 = 28;
 
 pub(crate) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -95,6 +95,11 @@ fn step(conn: &Connection) -> anyhow::Result<()> {
     // open. Live agents get theirs from the bus's first look.
     add_column(conn, "agents", "rest_since", "TEXT")?;
     add_column(conn, "agents", "rest_told_at", "TEXT")?;
+    // v28: the profile a cook started with (NULL: `full`), the one its sous asked for while that
+    // profile was on trial, and the trials.
+    add_column(conn, "agents", "profile", "TEXT")?;
+    add_column(conn, "agents", "profile_asked", "TEXT")?;
+    conn.execute_batch(include_str!("schema_v28.sql"))?;
     // Last: a crash before this line leaves the old version and the steps re-run.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -540,6 +545,35 @@ mod tests {
         assert!(l.open_orders(None).unwrap().is_empty());
         let n = l.notices(None, true).unwrap();
         assert_eq!((n.len(), n[0].order_id), (1, None));
+    }
+
+    #[test]
+    fn a_v27_file_gains_the_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        let l = Ledger::open(&path).unwrap();
+        let old = l
+            .register_agent(crate::ledger::NewAgent {
+                tenant: Some("t".into()),
+                role: Some(crate::ledger::Role::Cook),
+                pane_id: "p1".into(),
+                name: "old".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        drop(l);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE agents DROP COLUMN profile;
+                 ALTER TABLE agents DROP COLUMN profile_asked;
+                 DROP TABLE trials; PRAGMA user_version = 27;",
+            )
+            .unwrap();
+        let l = Ledger::open(&path).unwrap();
+        assert_eq!(version(&path), super::SCHEMA_VERSION);
+        assert_eq!(l.profile_of(old).unwrap(), None, "a cook from before: full");
+        assert!(l.trial("lean").unwrap().is_none());
     }
 
     #[test]

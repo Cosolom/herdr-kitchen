@@ -200,6 +200,7 @@ mod tests {
                 prompt_file: None,
                 worktree: false,
                 model: None,
+                profile: None,
                 allow_commis: false,
                 force: false,
                 resume: true,

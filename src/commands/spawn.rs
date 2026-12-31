@@ -23,6 +23,8 @@ pub struct SpawnArgs {
     pub prompt_file: Option<PathBuf>,
     pub worktree: bool,
     pub model: Option<String>,
+    /// The cook profile (`full` when unset).
+    pub profile: Option<String>,
     pub allow_commis: bool,
     pub force: bool,
     /// Adopt the session the human assigned with the task (`kitchen assign --session`).
@@ -98,6 +100,37 @@ pub(crate) fn resolve_steps(
             ),
         },
     }
+}
+
+/// The profile named at hire (`None`: `full`) and what it adds. `adopted`: the agent of the thread
+/// a cook continues, whatever the tenant's cooks run.
+fn resolve_profile(
+    cfg: &crate::config::Config,
+    tenant: &crate::config::Tenant,
+    given: Option<&str>,
+    adopted: Option<&str>,
+) -> anyhow::Result<Option<(String, crate::profiles::Profile)>> {
+    use crate::profiles::FULL;
+    let Some(name) = given.filter(|n| *n != FULL) else {
+        return Ok(None);
+    };
+    let mut known = cfg.profiles(tenant);
+    let Some(p) = known.remove(name) else {
+        let list: Vec<_> = std::iter::once(FULL)
+            .chain(known.keys().map(String::as_str))
+            .collect();
+        anyhow::bail!(
+            "unknown profile {name:?}; the tenant's profiles: {}",
+            list.join(", ")
+        );
+    };
+    if let Some(kind) = adopted.filter(|k| *k != p.agent) {
+        anyhow::bail!(
+            "profile {name} is for {}, the thread is a {kind} one",
+            p.agent
+        );
+    }
+    Ok(Some((name.to_string(), p)))
 }
 
 /// A job's `steps` from the tenant's checks file; a missing or broken file has none.
@@ -210,6 +243,12 @@ pub fn spawn(ctx: &Ctx, a: &SpawnArgs) -> anyhow::Result<String> {
         }
     };
     let steps = resolve_steps(ctx.cfg, &tenant.id, &a.task, a.steps.as_deref())?;
+    let profile = resolve_profile(
+        ctx.cfg,
+        tenant,
+        a.profile.as_deref(),
+        adopt.as_ref().map(|s| s.kind.as_str()),
+    )?;
     gates::check_spawn(
         ctx.cfg,
         ctx.ledger,
@@ -309,14 +348,33 @@ pub fn spawn(ctx: &Ctx, a: &SpawnArgs) -> anyhow::Result<String> {
         }
         l.create_task(&tenant.id, &a.task, &a.title, id)?;
         record_task(l, id, names.as_ref(), steps.as_ref())?;
-        Ok((id, model))
+        // On trial every other cook asked for starts as `full`: the control group. An adopted
+        // thread brings its own context, so it is in no group.
+        let mut got = true;
+        if let Some((n, _)) = &profile {
+            let trial = ctx.cfg.defaults.profiles.get(n).and_then(|p| p.trial());
+            match trial.filter(|_| adopt.is_none()) {
+                Some(period) => got = l.take_turn(id, &tenant.id, n, period)?,
+                None => l.set_profile(id, Some(n))?,
+            }
+        }
+        Ok((id, model, got))
     })?;
-    let (id, model) = id;
+    let (id, model, got) = id;
     let target = Target {
         name: &name,
         adopt: adopt.as_ref(),
         continuing: false,
         steps: steps.as_ref(),
+        profile: profile.as_ref().filter(|_| got).map(|(_, p)| p),
+    };
+    let started = match &profile {
+        None => String::new(),
+        Some((n, _)) if got => format!(", profile {n}"),
+        Some((n, _)) => format!(
+            ", profile full: kitchen compares {n} with full and starts every other cook asked for \
+             with {n} as full"
+        ),
     };
     match launch(
         ctx,
@@ -329,7 +387,7 @@ pub fn spawn(ctx: &Ctx, a: &SpawnArgs) -> anyhow::Result<String> {
         id,
         &ctx.sender()?,
     ) {
-        Ok(out) => Ok(out),
+        Ok(out) => Ok(format!("{out}{started}")),
         Err(e) => {
             ctx.ledger.delete_starting_agent(id)?;
             Err(e)
@@ -424,6 +482,7 @@ pub fn hire(ctx: &Ctx, h: &Hire) -> Result<i64, HireError> {
         prompt_file: None,
         worktree: false,
         model: h.model.clone(),
+        profile: None,
         allow_commis: false,
         force: false,
         resume: false,
@@ -434,6 +493,7 @@ pub fn hire(ctx: &Ctx, h: &Hire) -> Result<i64, HireError> {
         adopt: None,
         continuing: false,
         steps: None,
+        profile: None,
     };
     match launch(
         ctx,
@@ -462,6 +522,8 @@ pub(super) struct Target<'a> {
     pub continuing: bool,
     /// The task's template and steps, for the brief.
     pub steps: Option<&'a Steps>,
+    /// What the cook starts with besides its command (`None`: `full`).
+    pub profile: Option<&'a crate::profiles::Profile>,
 }
 
 /// The brief's steps rule: the template and its steps, or an optional plan.
@@ -496,6 +558,17 @@ fn steps_rule(ctx: &Ctx, tenant: &str, steps: Option<&Steps>) -> String {
               start with `kitchen steps add \"<title>\"` and mark each with `kitchen steps done N`: the board \
               shows the progress.\n"
             .to_string(),
+    }
+}
+
+/// The brief's part about what the cook's profile left out.
+fn profile_rules(p: Option<&crate::profiles::Profile>) -> String {
+    match p.and_then(|p| p.rules.as_deref()).map(str::trim) {
+        Some(rules) if !rules.is_empty() => format!(
+            "9. **The human's own rules.** Your session started without their global instructions. \
+             These hold:\n\n{rules}\n"
+        ),
+        _ => String::new(),
     }
 }
 
@@ -537,6 +610,9 @@ fn launch(
             model: None,
             effort: None,
         };
+    }
+    if let Some(p) = target.profile {
+        r.cmd.extend(p.args.iter().cloned());
     }
     // Before `prepare`: the worktree copies Claude's settings by the agent's kind.
     ctx.ledger.set_kind(id, &r.kind)?;
@@ -674,7 +750,14 @@ pub(super) fn prepare(
             ),
             ("repos", &repos),
             ("fix_rule", &fix_rule),
-            ("steps", &steps_rule(ctx, &tenant.id, target.steps)),
+            (
+                "steps",
+                &format!(
+                    "{}{}",
+                    steps_rule(ctx, &tenant.id, target.steps),
+                    profile_rules(target.profile)
+                ),
+            ),
             ("lead", &lead),
             ("tenant", &tenant.id),
             ("task", &a.task),
@@ -733,11 +816,109 @@ mod tests {
             prompt_file: Some(brief),
             worktree: false,
             model: Some("haiku".into()),
+            profile: None,
             allow_commis: false,
             force: false,
             resume: false,
             to: None,
         }
+    }
+
+    /// A kit whose cooks may start `lean`, with `n` tasks T-1.. assigned.
+    fn lean_kit(n: usize, trial: Option<&str>) -> Kit {
+        let mut k = Kit::new();
+        k.cfg.tenants[0].max_cooks = 9;
+        let p = crate::profiles::Profile {
+            when: "code".into(),
+            args: ["--strict-mcp-config", "--settings", "C:/lean.json"]
+                .map(String::from)
+                .to_vec(),
+            rules: Some("Speak Russian to the human.".into()),
+            agent: "claude".into(),
+            trial: trial.map(String::from),
+        };
+        k.cfg.defaults.profiles.insert("lean".into(), p);
+        k.agent(Role::Sous, "ps");
+        for i in 1..=n {
+            k.ledger
+                .add_assignment("t", &format!("T-{i}"), "human")
+                .unwrap();
+        }
+        k
+    }
+
+    /// Hire a cook for `T-i` with `profile`: what `spawn` said and the line it typed.
+    fn hired(k: &Kit, i: usize, profile: Option<&str>) -> (String, String) {
+        let a = SpawnArgs {
+            task: format!("T-{i}"),
+            profile: profile.map(String::from),
+            ..args(k)
+        };
+        let out = spawn(&k.ctx(Some("ps")), &a).unwrap();
+        let calls = k.api.calls();
+        let line = calls.iter().rev().find(|c| c.starts_with("send_text "));
+        (out, line.unwrap().clone())
+    }
+
+    #[test]
+    fn a_profile_adds_its_arguments_and_rules() {
+        let k = lean_kit(1, None);
+        let (out, line) = hired(&k, 1, Some("lean"));
+        assert!(out.ends_with(", profile lean"), "{out}");
+        assert!(
+            line.contains("claude --strict-mcp-config --settings C:/lean.json --name"),
+            "{line}"
+        );
+        assert_eq!(
+            line.matches("--settings").count(),
+            1,
+            "only its own: {line}"
+        );
+        assert!(brief_text(&k).contains("Speak Russian to the human."));
+        let cook = k.ledger.live_agents().unwrap().pop().unwrap();
+        assert_eq!(
+            k.ledger.profile_of(cook.id).unwrap().as_deref(),
+            Some("lean")
+        );
+        assert!(k.ledger.trials().unwrap().is_empty(), "no trial asked for");
+    }
+
+    #[test]
+    fn full_is_the_default_and_starts_as_before() {
+        let k = lean_kit(2, Some("7d"));
+        for (i, given) in [(1, None), (2, Some("full"))] {
+            let (out, line) = hired(&k, i, given);
+            assert!(!out.contains("profile"), "{out}");
+            assert!(!line.contains("--strict-mcp-config"), "{line}");
+        }
+        assert!(!brief_text(&k).contains("own rules"));
+        assert!(k.ledger.trials().unwrap().is_empty());
+    }
+
+    #[test]
+    fn on_trial_every_other_cook_is_full_and_says_so() {
+        let k = lean_kit(3, Some("7d"));
+        let lean: Vec<bool> = (1..=3)
+            .map(|i| {
+                let (out, line) = hired(&k, i, Some("lean"));
+                let lean = line.contains("--strict-mcp-config");
+                assert_eq!(out.contains("compares lean with full"), !lean, "{out}");
+                lean
+            })
+            .collect();
+        assert_eq!(lean, [true, false, true]);
+    }
+
+    #[test]
+    fn an_unknown_profile_is_refused_before_anything_starts() {
+        let k = lean_kit(1, None);
+        let a = SpawnArgs {
+            profile: Some("thin".into()),
+            ..args(&k)
+        };
+        let e = spawn(&k.ctx(Some("ps")), &a).unwrap_err().to_string();
+        assert!(e.contains("full, lean"), "{e}");
+        assert!(k.ledger.has_assignment("t", "T-1", "human").unwrap());
     }
 
     #[test]
@@ -875,6 +1056,7 @@ mod tests {
             adopt: None,
             continuing: false,
             steps: None,
+            profile: None,
         };
         let t = k.cfg.tenant("t").unwrap();
         let (brief, _) = prepare(&k.ctx(None), &a, &target, t, "The work.", 7, "codex").unwrap();
@@ -1780,6 +1962,7 @@ mod tests {
             prompt_file: None,
             worktree: false,
             model: None,
+            profile: None,
             allow_commis: false,
             force: false,
             resume: true,
@@ -2132,6 +2315,7 @@ mod tests {
             adopt: None,
             continuing: true,
             steps: None,
+            profile: None,
         };
         let (brief, _) = prepare(
             &k.ctx(None),

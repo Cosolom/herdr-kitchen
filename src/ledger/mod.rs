@@ -18,6 +18,7 @@ mod orders;
 mod outbox;
 mod steps;
 mod subtasks;
+mod trials;
 mod worktrees;
 pub use ask::{NewAsk, Recipient};
 pub use closing::Rested;
@@ -29,6 +30,7 @@ pub use orders::{NewOrder, Order, OrderChange, OrderState, Part};
 pub use outbox::Queued;
 pub use steps::{Step, StepIn, StepList};
 pub use subtasks::SubtaskList;
+pub use trials::{Trial, TrialRow};
 pub use worktrees::{NewWorktree, WorktreeRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2383,6 +2385,7 @@ mod tests {
             autonomy: None,
             allow: None,
             retro_ctx_threshold_k: None,
+            ctx_warn_k: None,
             tracker_skill: None,
             task_prefix: None,
             group: None,
@@ -2401,6 +2404,7 @@ mod tests {
             close_accepted: None,
             repos: vec![],
             step_templates: Default::default(),
+            profiles: Default::default(),
             agent: None,
             model: None,
             effort: None,

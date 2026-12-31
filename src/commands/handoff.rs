@@ -12,10 +12,10 @@ use crate::ledger::{Handoff, Ledger, Role};
 
 /// Hand `a.task` to the live cook named `to` of `a.tenant`.
 pub fn hand(ctx: &Ctx, a: &SpawnArgs, to: &str) -> anyhow::Result<String> {
-    if a.worktree || a.model.is_some() || a.resume || a.allow_commis {
+    if a.worktree || a.model.is_some() || a.profile.is_some() || a.resume || a.allow_commis {
         anyhow::bail!(
-            "--to keeps the cook's directory, model and commis setting: drop --worktree, --model, \
-             --resume and --allow-commis"
+            "--to keeps the cook's directory, model, profile and commis setting: drop --worktree, \
+             --model, --profile, --resume and --allow-commis"
         );
     }
     let Some(prompt_file) = &a.prompt_file else {
@@ -87,11 +87,17 @@ pub fn hand(ctx: &Ctx, a: &SpawnArgs, to: &str) -> anyhow::Result<String> {
     let body = std::fs::read_to_string(prompt_file)
         .with_context(|| format!("reading brief {}", prompt_file.display()))?;
     let sender = ctx.sender()?;
+    // The cook keeps the profile it has; its rules go into this brief too.
+    let profile = ctx
+        .ledger
+        .profile_of(cook.id)?
+        .and_then(|p| ctx.cfg.profiles(tenant).remove(&p));
     let target = Target {
         name: &new_name,
         adopt: None,
         continuing: true,
         steps: steps.as_ref(),
+        profile: profile.as_ref(),
     };
 
     // One transaction: re-check the gates, consume the assignment for this cook, write the
@@ -288,6 +294,7 @@ mod tests {
             prompt_file: Some(brief),
             worktree: false,
             model: None,
+            profile: None,
             allow_commis: false,
             force: false,
             resume: false,
@@ -633,6 +640,10 @@ mod tests {
             },
             SpawnArgs {
                 model: Some("opus".into()),
+                ..to(&k, "T-2", "cook-p1")
+            },
+            SpawnArgs {
+                profile: Some("full".into()),
                 ..to(&k, "T-2", "cook-p1")
             },
             SpawnArgs {

@@ -583,6 +583,24 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   as proposed 79-97 % of the time. No ledger migration. Not yet seen live (reload is the author's
   call; tenants need `install-skills`; `allow` goes into the live `kitchen.toml` only after the
   reload).
+- **Cook profiles, their trial, context sizes** (2027-01-01): spec
+  `docs/private/specs/2027-01-01-kitchen-cook-profiles-design.md`, plan
+  `docs/private/plans/2027-01-01-kitchen-cook-profiles.md`.
+  - `[defaults.profiles.<name>]` (a tenant's replaces it by name): `when`, `args` after the cook's
+    command, `rules` for the brief, `agent`, `trial`. The sous hires with `spawn --profile lean`;
+    `full` is built in and the default. Kept on wake and `--to`; scheduled cooks are `full`.
+  - `trial = "7d"`: every other cook asked for with the profile starts as `full`, per tenant (the
+    control group); after the period the bus puts the comparison on the pass as a notice from the
+    chef (`bus::trials`, `profiles::report`; 15 ended tasks a group, at most four periods).
+    `kitchen profiles` prints it at any time.
+  - `ctx_warn_k` (default `[300, 350]`, was fixed at 200 and 250) and the retro from 300k.
+  - Lab test `lab_cook_profiles` (`docs/private/acceptance/2027-01-01-cook-profiles-lab.md`): first
+    turn 47.8k full, 37.7k lean. A lean settings file with `bypassPermissions` needs
+    `skipDangerousModePermissionPrompt`, else the cook stops at the warning.
+
+  Ledger v28 (`agents.profile`, `profile_asked`, `trials`). Not yet seen live (reload migrates the
+  live ledger to v28: author's call; tenants need `install-skills`; the new keys go into the live
+  `kitchen.toml` only after the reload).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

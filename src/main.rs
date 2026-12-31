@@ -182,6 +182,10 @@ enum Cmd {
         worktree: bool,
         #[arg(long)]
         model: Option<String>,
+        /// How the cook starts: `full` (the default) or a profile from `kitchen.toml`
+        /// (`kitchen status` lists them).
+        #[arg(long)]
+        profile: Option<String>,
         #[arg(long)]
         allow_commis: bool,
         /// Skip the "caller must be the sous" gate (human use).
@@ -192,7 +196,7 @@ enum Cmd {
         resume: bool,
         /// Hand the task to this live cook of the tenant instead of hiring one. A busy cook
         /// gets it right after its current task.
-        #[arg(long, conflicts_with_all = ["worktree", "model", "resume", "allow_commis"])]
+        #[arg(long, conflicts_with_all = ["worktree", "model", "profile", "resume", "allow_commis"])]
         to: Option<String>,
     },
     /// Answer a question on the pass. A multi-select question takes several `--option`s,
@@ -275,6 +279,8 @@ enum Cmd {
     },
     /// Print the brigade and the pass.
     Status,
+    /// How cooks of a profile on trial compare with `full` ones so far (the human, the chef).
+    Profiles,
     /// Ensure the orcha workspace and the bus pane exist.
     Ensure {
         /// Pass the maintenance gate and clear the marker (the reload script, after the swap).
@@ -867,6 +873,7 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
             prompt_file,
             worktree,
             model,
+            profile,
             allow_commis,
             force,
             resume,
@@ -883,6 +890,7 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
                 prompt_file,
                 worktree,
                 model,
+                profile,
                 allow_commis,
                 force,
                 resume,
@@ -1000,6 +1008,7 @@ fn run(cmd: Cmd) -> anyhow::Result<String> {
         Cmd::Done { status } => commands::done::done(&c, &status),
         Cmd::Retro { file, .. } => commands::done::retro(&c, &file.expect("clap requires --file")),
         Cmd::Status => commands::status::status(&c),
+        Cmd::Profiles => commands::status::profiles(&c),
         Cmd::Ensure {
             after_maintenance,
             wait,

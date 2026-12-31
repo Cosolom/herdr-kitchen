@@ -333,7 +333,12 @@ pub(crate) mod testkit {
             std::fs::create_dir_all(&root).unwrap();
             let cfg = Config {
                 home: dir.path().join("home"),
-                defaults: Defaults::default(),
+                // The thresholds most tests were written with.
+                defaults: Defaults {
+                    retro_ctx_threshold_k: 200,
+                    ctx_warn_k: vec![200, 250],
+                    ..Defaults::default()
+                },
                 tenants: vec![Tenant {
                     id: "t".into(),
                     workspace: "ws-t".into(),
@@ -344,6 +349,7 @@ pub(crate) mod testkit {
                     autonomy: None,
                     allow: None,
                     retro_ctx_threshold_k: None,
+                    ctx_warn_k: None,
                     tracker_skill: None,
                     task_prefix: None,
                     group: None,
@@ -362,6 +368,7 @@ pub(crate) mod testkit {
                     close_accepted: None,
                     repos: vec![],
                     step_templates: Default::default(),
+                    profiles: Default::default(),
                     agent: None,
                     model: None,
                     effort: None,

@@ -12,7 +12,8 @@ agent_cmd = ["claude"]          # sous and chef
 # agent = "claude"               # which agent runs (see "Agents" below)
 # model = "opus"                 # passed to the agent as its model
 # effort = "high"                # passed to the agent as its effort
-retro_ctx_threshold_k = 200      # cooks write a retro when their context peaked above this
+retro_ctx_threshold_k = 300      # cooks write a retro when their context peaked above this
+# ctx_warn_k = [300, 350]        # a cook is told to hand over at these sizes; [] = never
 autonomy = "command"             # command | plan | auto
 # allow = ["hire"]               # what agents do without asking (see "Standing permissions")
 # language = "ru"                # ru | en: the language of the pass (see "Language" below)
@@ -40,6 +41,7 @@ tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the s
 # notice_remind = "2h"           # over defaults.notice_remind for this tenant
 # close_accepted = "1d"          # over defaults.close_accepted for this tenant
 # order_remind = "2h"            # over defaults.order_remind for this tenant
+# ctx_warn_k = [200]             # over defaults.ctx_warn_k for this tenant
 # repos = ["/path/to/code", "/path/to/sites/*"]  # code repos besides root (see "Worktrees")
 # agent = "claude"               # this tenant's sous and cooks (see "Agents")
 ```
@@ -195,7 +197,7 @@ later (the built-in Concise style).
 - **Cooks start without prompt suggestions** (`"promptSuggestionEnabled": false`), whatever
   your settings and `agent_settings` say: nobody types in a cook's pane, and the sous reading it
   would take the greyed suggestion on the input line for typed text.
-- **Your own `--settings`** in `agent_cmd` / `cook_cmd` (the lean cook profile) is left alone:
+- **Your own `--settings`** in `agent_cmd` / `cook_cmd` or a cook profile is left alone:
   add the keys to that file (`"outputStyle": "Concise"` and `"promptSuggestionEnabled": false`
   in `cook-lean.json`).
 - **When:** at the next launch. Running agents keep their settings; the board reads
@@ -205,29 +207,62 @@ later (the built-in Concise style).
   `agent_cmd`). An agent that kitchen wakes (`kitchen wake`, a message to an asleep agent) gets
   them again.
 
-## Lean cooks
+## Cook profiles
 
-A cook does one task in one repository. It does not need your global plugins, skills, MCP
-servers or auto-memory, and every cook pays for them on every turn. Launch cooks with only the
-project's own instructions and let them pull knowledge on demand. The brief names the entry
-points; the cook searches the tenant's docs for the rest.
+A cook usually does one task in one repository. It seldom needs your global plugins, skills, MCP
+servers or auto-memory, yet carries them in its context on every turn. A profile is another way to
+start a cook; the sous picks one at hire (`kitchen spawn --profile lean`):
 
 ```toml
-[defaults]
-cook_cmd = ["claude", "--setting-sources", "project,local", "--settings", "/path/to/cook-lean.json",
-            "--strict-mcp-config", "--no-chrome"]
+[defaults.profiles.lean]
+when = "code or docs in the project's repo; not for tasks that need a global plugin or an MCP server"
+args = ["--setting-sources", "project,local", "--settings", "/path/to/cook-lean.json",
+        "--strict-mcp-config", "--chrome"]
+rules = """
+- Speak English to the human.
+- Never push to `main`.
+"""
+# agent = "claude"               # the agent the arguments are for (the default)
+# trial = "7d"                   # compare it with full (below)
 ```
+
+- **`full`** is built in and the default: the cook's command as it is.
+- **`args`** go after the cook's command, so its model and effort stay in one place. **`when`** is what
+  the sous reads in `kitchen status`. **`rules`** go into the brief: such a cook does not read your
+  global `CLAUDE.md`, so repeat here what must hold.
+- **What it saves:** about 10k tokens of a start of 50-60k (measured on 2027-01-01 with a few global
+  plugins). The rest is Claude Code, the project's instructions and the brief. `--no-chrome` saves 2.5k more.
+- **What stays:** the project's own skills and instructions, kitchen's cook skill among them.
+- **Per tenant:** `[tenant.profiles.lean]` replaces the default of that name, for example with
+  `--mcp-config <file>` for a server its cooks need. A tenant whose cooks run another agent is not
+  offered it.
+- **Kept** when kitchen wakes the cook and with `spawn --to`. Not after a Herdr restart (see "Agent
+  settings"): the cook comes back as `full`. Scheduled cooks are always `full`.
+
+**Comparing it with `full`** (`trial = "7d"`, only in `[defaults.profiles.<name>]`): the sous gives a
+lean cook the simpler tasks, so comparing all lean cooks with all others would flatter lean. While the
+trial runs, kitchen starts every other cook asked for with the profile, tenant by tenant, as `full`, and
+compares these two groups: tasks accepted, not finished, taken up again after `done`, questions to
+you; cost, time, context.
+
+- After the period the report comes to the pass by itself, as a notice from the chef. With under 15
+  finished tasks in a group the trial goes on, at most four periods.
+- A difference is named only when chance is an unlikely cause. How good the code is, these numbers
+  do not show.
+- `kitchen profiles` prints them at any time. After the report every cook asked for with the
+  profile gets it.
 
 `cook-lean.json` carries only what a cook still needs from your user settings:
 
 - the Herdr session hook, so kitchen learns the cook's session id;
-- the permission mode;
+- the permission mode; with `bypassPermissions` also `"skipDangerousModePermissionPrompt": true` if
+  your user settings have it, else the cook stops at Claude Code's warning about that mode;
 - any guard hooks;
 - `"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}`, so global memories do not leak across tenants;
-- `"outputStyle": "Concise"` if you want it: kitchen leaves a command with its own `--settings`
-  alone (see "Agent settings").
+- `"promptSuggestionEnabled": false`, and `"outputStyle": "Concise"` if you want it: kitchen leaves a
+  command with its own `--settings` alone (see "Agent settings").
 
-A tenant whose cooks need MCP servers overrides `cook_cmd` and adds `--mcp-config <file>`.
+To start every cook this way, put the same arguments into `cook_cmd`.
 
 ## Worktrees
 

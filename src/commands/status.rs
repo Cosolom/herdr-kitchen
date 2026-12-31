@@ -6,6 +6,31 @@ use std::fmt::Write as _;
 
 use crate::ledger::Role;
 
+/// `kitchen profiles`: every trial's numbers so far. Over all tenants, so not for their agents.
+pub fn profiles(ctx: &Ctx) -> anyhow::Result<String> {
+    ctx.require_human_or_chef()?;
+    let lang = ctx.cfg.defaults.language.unwrap_or_default();
+    let day = |at: &str| at.get(..10).unwrap_or(at).to_string();
+    let mut out = String::new();
+    for t in ctx.ledger.trials()? {
+        let end = match &t.reported_at {
+            Some(at) => format!("reported {}", day(at)),
+            None => format!("report due {}", day(&t.due_at)),
+        };
+        writeln!(out, "{}: since {}, {end}\n", t.profile, day(&t.started_at))?;
+        let rows = ctx.ledger.trial_rows(&t.profile)?;
+        writeln!(
+            out,
+            "{}\n",
+            crate::profiles::report::text(lang, &t.profile, &rows)
+        )?;
+    }
+    Ok(match out.trim_end() {
+        "" => "no profile has been on trial yet".into(),
+        o => o.into(),
+    })
+}
+
 pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
     // Tenant isolation: an agent of one tenant sees only that tenant; the chef and the
     // human see everything.
@@ -64,6 +89,9 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
                 crate::config::NO_STEPS
             )?;
         }
+        if let Some(l) = crate::profiles::status_line(&ctx.cfg.profiles(t)) {
+            writeln!(out, "  {l}")?;
+        }
         match agents
             .iter()
             .find(|a| a.role == Role::Sous && a.tenant.as_deref() == Some(t.id.as_str()))
@@ -102,9 +130,14 @@ pub fn status(ctx: &Ctx) -> anyhow::Result<String> {
                 .queued_handoff(c.id)?
                 .map(|h| format!(" → next: {}", h.task_id))
                 .unwrap_or_default();
+            let profile = ctx
+                .ledger
+                .profile_of(c.id)?
+                .map(|p| format!(" [{p}]"))
+                .unwrap_or_default();
             writeln!(
                 out,
-                "  cook #{} {} {} {} {} {}{finished}{kept}{next}",
+                "  cook #{} {} {} {} {} {}{profile}{finished}{kept}{next}",
                 c.id,
                 c.name,
                 c.task_id.as_deref().unwrap_or("-"),
@@ -304,6 +337,42 @@ mod tests {
             out.contains("  templates: bugfix (a bug in code), none"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn status_lists_profiles_and_marks_a_cooks_own() {
+        let mut k = Kit::new();
+        assert!(!status(&k.ctx(None)).unwrap().contains("profiles:"));
+        let p = toml::from_str("when = \"code only\"\nargs = [\"--lean\"]").unwrap();
+        k.cfg.defaults.profiles.insert("lean".into(), p);
+        let cook = k.agent(Role::Cook, "p1");
+        k.ledger.set_profile(cook, Some("lean")).unwrap();
+        let out = status(&k.ctx(None)).unwrap();
+        assert!(
+            out.contains("  profiles: full (default), lean (code only)"),
+            "{out}"
+        );
+        assert!(
+            out.contains("$0.00 [lean]") || out.contains(" [lean]"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn profiles_prints_a_trial_but_not_to_a_tenants_agent() {
+        let k = Kit::new();
+        assert!(profiles(&k.ctx(None)).unwrap().contains("no profile"));
+        let cook = k.agent(Role::Cook, "p1");
+        let week = std::time::Duration::from_secs(7 * 86_400);
+        k.ledger.take_turn(cook, "t", "lean", week).unwrap();
+        k.ledger.create_task("t", "T-1", "x", cook).unwrap();
+        let out = profiles(&k.ctx(None)).unwrap();
+        assert!(
+            out.starts_with("lean: since ") && out.contains("report due"),
+            "{out}"
+        );
+        assert!(out.contains("Still at work: 1 and 0"), "{out}");
+        assert!(profiles(&k.ctx(Some("p1"))).is_err());
     }
 
     #[test]

@@ -114,6 +114,8 @@ pub struct Defaults {
     pub cook_cmd: Option<Vec<String>>,
     /// Peak context (thousands of tokens) at which a cook must write a retro.
     pub retro_ctx_threshold_k: u32,
+    /// Context sizes (thousands of tokens) a cook is warned at, once each, rising; `[]`: never.
+    pub ctx_warn_k: Vec<u32>,
     pub autonomy: Autonomy,
     /// What agents do without asking (`hire`, `server-read`, `ship`, `server-write`; spec
     /// 2026-12-31-kitchen-standing-permissions). Empty: they ask about everything.
@@ -137,6 +139,8 @@ pub struct Defaults {
     pub close_accepted: String,
     /// Step templates every tenant sees (a tenant's own of the same name win).
     pub step_templates: std::collections::BTreeMap<String, StepTemplate>,
+    /// Cook profiles besides `full` (a tenant's own of the same name win).
+    pub profiles: crate::profiles::Profiles,
     /// The agent the chef, the sous and the cooks run (`claude` when unset), its model and
     /// reasoning effort.
     pub agent: Option<String>,
@@ -170,7 +174,8 @@ impl Default for Defaults {
         Self {
             agent_cmd: None,
             cook_cmd: None,
-            retro_ctx_threshold_k: 200,
+            retro_ctx_threshold_k: 300,
+            ctx_warn_k: vec![300, 350],
             autonomy: Autonomy::Command,
             allow: vec![],
             card_style: 'c',
@@ -186,6 +191,7 @@ impl Default for Defaults {
             order_remind: "4h".into(),
             close_accepted: "4h".into(),
             step_templates: Default::default(),
+            profiles: Default::default(),
             agent: None,
             model: None,
             effort: None,
@@ -227,6 +233,9 @@ pub struct Tenant {
     pub allow: Option<Vec<crate::allow::Allow>>,
     #[serde(default)]
     pub retro_ctx_threshold_k: Option<u32>,
+    /// Replaces `defaults.ctx_warn_k`.
+    #[serde(default)]
+    pub ctx_warn_k: Option<Vec<u32>>,
     /// Name of the tenant's own tracker skill (youtrack, clickup, ...).
     #[serde(default)]
     pub tracker_skill: Option<String>,
@@ -286,6 +295,9 @@ pub struct Tenant {
     /// The tenant's own step templates; one named like a default replaces it.
     #[serde(default)]
     pub step_templates: std::collections::BTreeMap<String, StepTemplate>,
+    /// The tenant's own cook profiles; one named like a default replaces it.
+    #[serde(default)]
+    pub profiles: crate::profiles::Profiles,
     /// The agent of this tenant's sous (and cooks, unless `[tenant.cook]` names another), its
     /// model and effort; unset: the defaults'.
     #[serde(default)]
@@ -499,6 +511,28 @@ impl Config {
         out
     }
 
+    /// The profiles `tenant`'s cooks may start with besides `full`: the defaults, its own replacing
+    /// those of a name, only those for the agent its cooks run.
+    pub fn profiles(&self, tenant: &Tenant) -> crate::profiles::Profiles {
+        let mut out = self.defaults.profiles.clone();
+        out.extend(tenant.profiles.clone());
+        let kind = self
+            .resolve(crate::ledger::Role::Cook, Some(tenant))
+            .map(|r| r.kind)
+            .unwrap_or_default();
+        out.retain(|_, p| p.agent == kind);
+        out
+    }
+
+    /// The context sizes a cook of `tenant` is warned at (thousands of tokens, rising).
+    pub fn ctx_warn_k(&self, tenant: &str) -> &[u32] {
+        self.tenants
+            .iter()
+            .find(|t| t.id == tenant)
+            .and_then(|t| t.ctx_warn_k.as_deref())
+            .unwrap_or(&self.defaults.ctx_warn_k)
+    }
+
     /// What `tenant`'s agents do without asking: its own list, else the defaults'.
     pub fn allow(&self, tenant: &str) -> &[crate::allow::Allow] {
         self.tenants
@@ -587,6 +621,14 @@ impl Config {
     }
 }
 
+fn check_ctx_warn(at: &[u32]) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        at.first() != Some(&0) && at.windows(2).all(|w| w[0] < w[1]),
+        "ctx_warn_k {at:?} must rise, from above 0"
+    );
+    Ok(())
+}
+
 /// `notice_remind`: a duration of at most a year.
 fn parse_remind(s: &str) -> anyhow::Result<std::time::Duration> {
     parse_wait("notice_remind", s)
@@ -673,6 +715,8 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
             );
         }
         check_templates(&t.step_templates)
+            .and_then(|_| crate::profiles::check(&t.profiles, true))
+            .and_then(|_| check_ctx_warn(t.ctx_warn_k.as_deref().unwrap_or_default()))
             .with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
         if let Some(s) = &t.notice_remind {
             parse_remind(s).with_context(|| format!("{}: tenant {}", path.display(), t.id))?;
@@ -692,6 +736,8 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
     parse_wait("order_remind", &file.defaults.order_remind)
         .with_context(|| format!("{}: defaults", path.display()))?;
     check_templates(&file.defaults.step_templates)
+        .and_then(|_| crate::profiles::check(&file.defaults.profiles, false))
+        .and_then(|_| check_ctx_warn(&file.defaults.ctx_warn_k))
         .with_context(|| format!("{}: defaults", path.display()))?;
     if let Some((model, _)) = file.prices.0.iter().find(|(_, p)| {
         [p.input, p.cached_input, p.output]
@@ -801,7 +847,7 @@ root = "C:/tmp/example"
         let cfg = load(dir.path()).unwrap();
         let t = cfg.tenant("example-tenant").unwrap();
         assert_eq!(t.autonomy(&cfg.defaults), Autonomy::Command);
-        assert_eq!(t.retro_threshold_k(&cfg.defaults), 200);
+        assert_eq!(t.retro_threshold_k(&cfg.defaults), 300);
         assert_eq!(t.max_cooks, 3);
         assert_eq!(cfg.defaults.agent_cmd, None);
         assert_eq!(cfg.defaults.card_style, 'c');
@@ -1149,6 +1195,93 @@ retro_ctx_threshold_k = 120
         let t = cfg.tenant("t").unwrap();
         assert_eq!(t.autonomy(&cfg.defaults), Autonomy::Auto);
         assert_eq!(t.retro_threshold_k(&cfg.defaults), 120);
+    }
+
+    const LEAN: &str = "when = \"code only\"\nargs = [\"--lean\"]\n";
+
+    #[test]
+    fn context_warnings_are_config() {
+        let t = |id: &str, extra: &str| {
+            format!(
+                "[[tenant]]\nid = \"{id}\"\nworkspace = \"{id}\"\nroot = \"C:/tmp/{id}\"\n{extra}\n"
+            )
+        };
+        let cfg = loaded(&t("a", ""));
+        assert_eq!(cfg.ctx_warn_k("a"), [300, 350]);
+        assert_eq!(cfg.defaults.retro_ctx_threshold_k, 300);
+        let cfg = loaded(&format!(
+            "[defaults]\nctx_warn_k = [100]\n{}{}",
+            t("a", ""),
+            t("b", "ctx_warn_k = []")
+        ));
+        assert_eq!(cfg.ctx_warn_k("a"), [100]);
+        assert!(cfg.ctx_warn_k("b").is_empty(), "[] turns them off");
+        for bad in ["[350, 300]", "[300, 300]", "[0]"] {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), &t("a", &format!("ctx_warn_k = {bad}")));
+            let e = format!("{:#}", load(dir.path()).unwrap_err());
+            assert!(e.contains("ctx_warn_k"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_tenants_profile_replaces_the_default_of_its_name() {
+        let t = |id: &str, extra: &str| {
+            format!(
+                "[[tenant]]\nid = \"{id}\"\nworkspace = \"{id}\"\nroot = \"C:/tmp/{id}\"\n{extra}\n"
+            )
+        };
+        let cfg = loaded(&format!(
+            "[defaults.profiles.lean]\n{LEAN}trial = \"7d\"\n{}{}{}",
+            t("a", ""),
+            t(
+                "b",
+                "[tenant.profiles.lean]\nwhen = \"b\"\nargs = [\"--b\"]"
+            ),
+            t("c", "agent = \"codex\""),
+        ));
+        let of = |id: &str| cfg.profiles(cfg.tenant(id).unwrap());
+        assert_eq!(of("a")["lean"].args, ["--lean"]);
+        assert_eq!(
+            of("a")["lean"].trial(),
+            Some(std::time::Duration::from_secs(7 * 86_400))
+        );
+        assert_eq!(of("b")["lean"].args, ["--b"]);
+        assert!(of("c").is_empty(), "arguments of another agent");
+        assert_eq!(
+            crate::profiles::status_line(&of("a")).as_deref(),
+            Some("profiles: full (default), lean (code only)")
+        );
+        assert_eq!(crate::profiles::status_line(&of("c")), None);
+    }
+
+    #[test]
+    fn a_broken_profile_is_refused() {
+        let tenant = "[[tenant]]\nid = \"a\"\nworkspace = \"a\"\nroot = \"C:/tmp/a\"\n";
+        for (text, says) in [
+            (format!("[defaults.profiles.full]\n{LEAN}"), "built in"),
+            (
+                "[defaults.profiles.lean]\nwhen = \"x\"\nargs = []\n".into(),
+                "no args",
+            ),
+            (
+                "[defaults.profiles.lean]\nwhen = \" \"\nargs = [\"a\"]\n".into(),
+                "when",
+            ),
+            (
+                format!("[defaults.profiles.lean]\n{LEAN}trial = \"5m\"\n"),
+                "trial",
+            ),
+            (
+                format!("{tenant}[tenant.profiles.lean]\n{LEAN}trial = \"7d\"\n"),
+                "[defaults.profiles.lean]",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), &text);
+            let e = format!("{:#}", load(dir.path()).unwrap_err());
+            assert!(e.contains(says), "{says}: {e}");
+        }
     }
 
     #[test]

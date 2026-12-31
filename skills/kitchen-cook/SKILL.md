@@ -59,7 +59,8 @@ task. These rules repeat its preamble.
   once, before you fix it: `kitchen message sous --text "<which test, since when, what you
   saw>"`. It may already be someone's task. Go on with your own work meanwhile; fix it only if
   the sous says so.
-- Kitchen warns you when your context passes 200k and 250k tokens. Do what the warning says:
+- Kitchen warns you when your context grows large (300k and 350k tokens unless the human set
+  other sizes). Do what the warning says:
   finish the step, write the state down, hand the rest over to your sous.
 
 ## Finishing
