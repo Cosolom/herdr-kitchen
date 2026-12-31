@@ -6,7 +6,9 @@
 //! nobody types a line break and the next key within a few milliseconds. A burst that ends
 //! with its only Enter stays keys (text typed while the board was busy, then ⏎ to send).
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::time::Duration;
+
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 /// What a burst of key presses comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +42,76 @@ fn is_paste_key(k: &KeyEvent) -> bool {
     k.code == KeyCode::Insert
         && k.modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
+}
+
+/// Where the keys come from: the terminal, a script in tests.
+pub trait Source {
+    fn read(&mut self) -> anyhow::Result<Event>;
+    /// Whether an event comes within `gap`.
+    fn waiting(&mut self, gap: Duration) -> anyhow::Result<bool>;
+}
+
+/// The gap after which a burst of keys ends: a console hands a paste over in chunks, a
+/// person types slower.
+pub const GAP: Duration = Duration::from_millis(10);
+
+/// What was read at once.
+#[derive(Debug, Default, PartialEq)]
+pub struct Read {
+    pub keys: Vec<KeyEvent>,
+    /// The first other event, which ended the burst.
+    pub rest: Option<Event>,
+    /// The first key was handed to `echo` already.
+    pub echoed: bool,
+}
+
+/// The key presses waiting at once and the first other event that ended them. Key releases
+/// (Windows reports them) are skipped.
+///
+/// Only keys a paste is made of are waited for (`GAP`). A lone character goes to `echo`
+/// before that wait, so a typed letter shows at once; `echo` says whether it took it. If the
+/// burst turns out to be a paste, the caller takes the letter back.
+pub fn read(
+    src: &mut impl Source,
+    mut echo: impl FnMut(KeyEvent) -> anyhow::Result<bool>,
+) -> anyhow::Result<Read> {
+    let mut r = Read::default();
+    loop {
+        match src.read()? {
+            Event::Key(k) if k.kind == KeyEventKind::Press => r.keys.push(k),
+            Event::Key(_) => {}
+            other => {
+                r.rest = Some(other);
+                return Ok(r);
+            }
+        }
+        if src.waiting(Duration::ZERO)? {
+            continue;
+        }
+        // Nothing read yet (a key release), or a key that already rules a paste out.
+        if r.keys.is_empty()
+            || !r
+                .keys
+                .iter()
+                .all(|k| text_of(k).is_some() || is_paste_key(k))
+        {
+            return Ok(r);
+        }
+        if let [k] = r.keys[..]
+            && !r.echoed
+            && is_letter(&k)
+        {
+            r.echoed = echo(k)?;
+        }
+        if !src.waiting(GAP)? {
+            return Ok(r);
+        }
+    }
+}
+
+/// A character typed alone: no line break, no tab, nothing held but Shift.
+fn is_letter(k: &KeyEvent) -> bool {
+    matches!(k.code, KeyCode::Char(_)) && text_of(k).is_some_and(|c| !is_break(c))
 }
 
 /// A burst of key presses as keys or as one paste.
@@ -106,6 +178,105 @@ mod tests {
                 c => key(KeyCode::Char(c)),
             })
             .collect()
+    }
+
+    /// Keys in chunks: those of one chunk wait at once, the next chunk comes within the gap.
+    struct Script {
+        chunks: std::collections::VecDeque<std::collections::VecDeque<Event>>,
+        /// The gaps waited in full or in part (not the look at what is there already).
+        waits: usize,
+    }
+
+    impl Script {
+        fn new(chunks: Vec<Vec<KeyEvent>>) -> Self {
+            let chunks = chunks
+                .into_iter()
+                .map(|c| c.into_iter().map(Event::Key).collect())
+                .collect();
+            Script { chunks, waits: 0 }
+        }
+    }
+
+    impl Source for Script {
+        fn read(&mut self) -> anyhow::Result<Event> {
+            Ok(self.chunks.front_mut().unwrap().pop_front().unwrap())
+        }
+        fn waiting(&mut self, gap: Duration) -> anyhow::Result<bool> {
+            if self.chunks.front().is_some_and(|c| !c.is_empty()) {
+                return Ok(true);
+            }
+            if gap.is_zero() {
+                return Ok(false);
+            }
+            self.waits += 1;
+            self.chunks.pop_front();
+            Ok(!self.chunks.is_empty())
+        }
+    }
+
+    /// Reads a burst with an `echo` that takes every key: what was read, and the keys echoed.
+    fn read_all(s: &mut Script) -> (Read, Vec<KeyEvent>) {
+        let mut echoed = Vec::new();
+        let r = read(s, |k| {
+            echoed.push(k);
+            Ok(true)
+        })
+        .unwrap();
+        (r, echoed)
+    }
+
+    #[test]
+    fn a_lone_letter_is_echoed_before_the_gap() {
+        let mut s = Script::new(vec![typed("a")]);
+        let mut waited_before = None;
+        let r = read(&mut s, |_| {
+            waited_before = Some(());
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(waited_before, Some(()), "echoed");
+        assert!(r.echoed);
+        assert_eq!(r.keys, typed("a"), "the key stays in the burst");
+        // Refused by the caller (no box is open): an ordinary key.
+        let mut s = Script::new(vec![typed("a")]);
+        assert!(!read(&mut s, |_| Ok(false)).unwrap().echoed);
+    }
+
+    #[test]
+    fn a_paste_in_chunks_is_still_one_paste_after_an_echo() {
+        let mut s = Script::new(vec![typed("a"), typed("b\rc"), typed("\rd")]);
+        let (r, echoed) = read_all(&mut s);
+        assert_eq!(echoed, typed("a"), "only the first key, once");
+        assert_eq!(classify(r.keys), Burst::Paste("ab\rc\rd".into()));
+    }
+
+    #[test]
+    fn keys_waiting_together_and_an_enter_are_not_echoed() {
+        for text in ["ab", "\r", "\t"] {
+            let (r, echoed) = read_all(&mut Script::new(vec![typed(text)]));
+            assert!(echoed.is_empty() && !r.echoed, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_no_paste_is_made_of_is_not_waited_after() {
+        for code in [KeyCode::Down, KeyCode::Esc, KeyCode::Backspace] {
+            let mut s = Script::new(vec![vec![key(code)]]);
+            let (r, _) = read_all(&mut s);
+            assert_eq!((r.keys, s.waits), (vec![key(code)], 0), "{code:?}");
+        }
+        // A key release alone is nothing to wait after either.
+        let mut up = key(KeyCode::Char('a'));
+        up.kind = KeyEventKind::Release;
+        let mut s = Script::new(vec![vec![up]]);
+        assert_eq!((read_all(&mut s).0, s.waits), (Read::default(), 0));
+        // The terminal's paste key: its text may follow.
+        let ins = KeyEvent::new(KeyCode::Insert, KeyModifiers::SHIFT);
+        let mut s = Script::new(vec![vec![ins], typed("a\rb")]);
+        assert_eq!(
+            classify(read_all(&mut s).0.keys),
+            Burst::Paste("a\rb".into())
+        );
     }
 
     #[test]

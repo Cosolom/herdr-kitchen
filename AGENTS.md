@@ -450,6 +450,14 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   500-turn thread: 65 ms a frame → 3.5 ms (`bench_thread_draw`, ignored). Found live: the
   board used ~10 % of a core idle. The model's reload (~9 ms a second on the live ledger) is
   left as it is. Not yet seen live (reload is the author's call).
+- **The board paints whole and echoes at once** (2026-12-31): a frame is one write inside a
+  synchronized update (`tui::screen`; it left in 1 KB pieces and Herdr showed the parts), and a
+  letter typed into a box is drawn before the 10 ms wait for the rest of a paste (`burst::read`;
+  a paste takes the letter back); keys no paste is made of are not waited after. In
+  `kitchen-lab`, eight panes redrawing: a tab switch complete in 50 ms → 30 ms, painted in 2+
+  steps 49 of 50 → 0; with the patched Herdr `kitchen2` 20 ms, a typed letter 18 ms. Found live:
+  the board was seen painting. Not yet seen live (no ledger migration; reload is the author's
+  call).
 - **Accepted cooks close by themselves** (2026-12-26): the bus closes a hand-hired cook
   `close_accepted` (4h; `off`) after its acceptance, unless its pane works or is focused, or a
   question, notice, message, draft or task waits on it (`bus::closing`); `kitchen accept --keep
@@ -866,8 +874,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
     cancels live cooks' tasks.
   - `herdr plugin link/unlink` affects every session: ask first.
 - **Updating Herdr:** since 2026-12-29 the author's machine runs a patched Herdr (`herdr --version`
-  ends in `-kitchen1`; it cuts the server's CPU use on Windows, upstream issue
-  herdrdev/herdr#6577). `herdr update` replaces it with the official build and the fix is gone.
+  ends in `-kitchen<N>`; it cuts the server's CPU use on Windows, upstream issue
+  herdrdev/herdr#6577, and since `kitchen2` draws on time and answers the API at once).
+  `herdr update` replaces it with the official build and the fixes are gone.
   Before an update read `docs/private/upstream/herdr-fork.md`: is it fixed upstream, how to
   measure, rebuild, swap and roll back.
 - **Rebuilding the installed exe:** `scripts\reload.ps1` (or the action "Kitchen: rebuild &

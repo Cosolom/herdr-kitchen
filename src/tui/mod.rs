@@ -12,6 +12,7 @@ pub mod model;
 pub mod orders;
 pub mod presence;
 pub mod runtime;
+pub mod screen;
 pub mod seen;
 pub mod theme;
 pub mod view;

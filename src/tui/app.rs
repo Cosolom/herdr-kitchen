@@ -1761,6 +1761,11 @@ impl App {
         !self.select && matches!(self.input, Input::None | Input::Confirm(_))
     }
 
+    /// Whether a letter goes into a text (a box, the filter) rather than being a hotkey.
+    pub fn takes_text(&self) -> bool {
+        matches!(self.input, Input::Filter(_)) || self.input.editor().is_some()
+    }
+
     /// Keep selections valid after a refresh: stay on the same id; if it is gone, take the
     /// row now at the last selected position.
     pub fn sync(&mut self, m: &Model) {

@@ -1102,10 +1102,11 @@ fn lab_paste_into_the_board() {
     let s = api.read_visible(&pane, 60).unwrap();
     api.close_tab(&tab).unwrap();
     assert!(s.contains("to the chef"), "the box closed:\n{s}");
-    for line in ["Нік, доброго дня!", "Першій рядок листа.", "Дякую!"]
-    {
-        assert!(s.contains(line), "{line} not in the box:\n{s}");
-    }
+    // A paste of three lines or more shows as its token, which counts all its lines.
+    assert!(
+        s.contains("[Pasted text #1 +4 lines]"),
+        "the paste is not whole in the box:\n{s}"
+    );
 }
 
 /// An image pasted into the pass's answer box: the board saves it to a file and the answer

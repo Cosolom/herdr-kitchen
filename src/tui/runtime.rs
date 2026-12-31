@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent};
 
 use super::app::{
     Act, App, Hits, PlainScreen, Tab, ThreadRow, ThreadView, Toggles, on_key, on_mouse, on_paste,
     thread_agent,
 };
-use super::burst::{Burst, classify};
+use super::burst::{self, Burst, classify};
 use super::model::{Inputs, Model, PassItem, TenantView, build_model};
 use super::presence;
 use crate::commands::{self, Ctx};
@@ -772,22 +772,48 @@ pub fn run_act(ctx: &Ctx, a: Act) -> Done {
     }
 }
 
-/// The gap after which a burst of keys ends: a console hands a paste over in chunks, a
-/// person types slower (see `burst`).
-const BURST_GAP: Duration = Duration::from_millis(10);
+/// The terminal's events (see `burst`).
+struct Console;
 
-/// The key presses waiting at once (see `burst`), and the first other event that ended them.
-/// Key releases (Windows reports them) are skipped.
-fn read_burst() -> anyhow::Result<(Vec<KeyEvent>, Option<Event>)> {
-    let mut keys = Vec::new();
-    loop {
-        match event::read()? {
-            Event::Key(k) if k.kind == KeyEventKind::Press => keys.push(k),
-            Event::Key(_) => {}
-            other => return Ok((keys, Some(other))),
+impl burst::Source for Console {
+    fn read(&mut self) -> anyhow::Result<Event> {
+        Ok(event::read()?)
+    }
+
+    /// Looks each millisecond rather than polling for the whole gap: on Windows a wait with a
+    /// timeout ends on the system's 15.6 ms tick, `thread::sleep` keeps time.
+    fn waiting(&mut self, gap: Duration) -> anyhow::Result<bool> {
+        let end = Instant::now() + gap;
+        loop {
+            if event::poll(Duration::ZERO)? {
+                return Ok(true);
+            }
+            if Instant::now() >= end {
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
-        if !event::poll(BURST_GAP)? {
-            return Ok((keys, None));
+    }
+}
+
+/// Handles a burst (see `burst`). The letter echoed before the burst ended is in the box
+/// already: it is not typed again, and a paste takes it back, as it holds it too.
+fn on_burst(app: &mut App, m: &Model, keys: Vec<KeyEvent>, echoed: bool) -> Vec<Act> {
+    match classify(keys) {
+        Burst::Keys(keys) => {
+            if let Some(line) = burst::odd_keys(&keys) {
+                crate::logline::emit(crate::logline::Out::Stderr, &line);
+            }
+            keys.into_iter()
+                .skip(usize::from(echoed))
+                .filter_map(|k| on_key(app, m, k))
+                .collect()
+        }
+        Burst::Paste(s) => {
+            if echoed {
+                on_key(app, m, KeyCode::Backspace.into());
+            }
+            on_paste(app, &s).into_iter().collect()
         }
     }
 }
@@ -826,7 +852,12 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
     spawn_refresh(env.clone(), model_tx, poke_rx);
     spawn_worker(env, req_rx, done_tx, poke_tx.clone());
 
-    let mut terminal = ratatui::init();
+    // Sets the terminal up (and back after a panic); the board draws through `Screen`, so a
+    // frame reaches the terminal whole.
+    drop(ratatui::init());
+    let screen = super::screen::Screen::default();
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(screen.clone()))?;
     // Mouse reporting is best-effort: a terminal without it still works from the keyboard.
     let _ = ratatui::crossterm::execute!(
         std::io::stdout(),
@@ -874,22 +905,25 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
             }
             if std::mem::take(&mut dirty) {
                 terminal.draw(|f| hits = super::view::draw(f, &app, &model))?;
+                screen.commit(&mut std::io::stdout())?;
             }
             // Keys come in bursts: on Windows a paste arrives as keys (see `burst`).
             let mut acts = Vec::new();
             if event::poll(Duration::from_millis(100))? {
-                dirty = true;
-                let (keys, rest) = read_burst()?;
-                match classify(keys) {
-                    Burst::Keys(keys) => {
-                        if let Some(line) = super::burst::odd_keys(&keys) {
-                            crate::logline::emit(crate::logline::Out::Stderr, &line);
-                        }
-                        acts.extend(keys.into_iter().filter_map(|k| on_key(&mut app, &model, k)))
+                // A letter typed into a box shows before the wait for the rest of a paste.
+                let read = burst::read(&mut Console, |k| {
+                    if !app.takes_text() {
+                        return Ok(false);
                     }
-                    Burst::Paste(s) => acts.extend(on_paste(&mut app, &s)),
-                }
-                acts.extend(rest.and_then(|ev| match ev {
+                    acts.extend(on_key(&mut app, &model, k));
+                    terminal.draw(|f| hits = super::view::draw(f, &app, &model))?;
+                    screen.commit(&mut std::io::stdout())?;
+                    Ok(true)
+                })?;
+                // The echoed letter is drawn already, and a key release changes nothing.
+                dirty |= read.rest.is_some() || read.keys.len() > usize::from(read.echoed);
+                acts.extend(on_burst(&mut app, &model, read.keys, read.echoed));
+                acts.extend(read.rest.and_then(|ev| match ev {
                     Event::Mouse(ev) => {
                         on_mouse(&mut app, &model, &hits, ev, std::time::Instant::now())
                     }
@@ -998,6 +1032,9 @@ pub fn run_tui(home: &Path) -> anyhow::Result<()> {
         std::io::stdout(),
         ratatui::crossterm::event::DisableMouseCapture
     );
+    // Dropped, it shows the cursor again.
+    drop(terminal);
+    let _ = screen.commit(&mut std::io::stdout());
     ratatui::restore();
     save_toggles(&state, &app.toggles);
     result
@@ -1011,6 +1048,33 @@ mod tests {
     use crate::config::Autonomy;
     use crate::herdr::AgentStatus;
     use crate::ledger::{NewQuestion, QKind, Role};
+
+    #[test]
+    fn an_echoed_letter_is_typed_once_and_a_paste_takes_it_back() {
+        let m = Model::empty();
+        let keys = |s: &str| -> Vec<KeyEvent> {
+            s.chars()
+                .map(|c| match c {
+                    '\r' => KeyCode::Enter.into(),
+                    c => KeyCode::Char(c).into(),
+                })
+                .collect()
+        };
+        // (the burst, what the box then holds after "x")
+        for (burst, want) in [("a", "xa"), ("ab", "xab"), ("a\rb", "xa\nb")] {
+            let mut app = App::new(Default::default());
+            app.open(super::super::app::Input::Message {
+                agent: 8,
+                text: super::super::editor::Editor::with_text(true, "x"),
+            });
+            assert!(app.takes_text());
+            let keys = keys(burst);
+            assert_eq!(on_key(&mut app, &m, keys[0]), None, "the echo");
+            assert_eq!(on_burst(&mut app, &m, keys, true), []);
+            assert_eq!(app.input.editor().unwrap().text(), want, "{burst:?}");
+        }
+        assert!(!App::new(Default::default()).takes_text(), "hotkeys");
+    }
 
     #[test]
     fn reload_goes_through_the_plugin_action() {
