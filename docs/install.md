@@ -30,6 +30,22 @@ default plugin config directory. Runtime state (ledger, bus lock, briefs, retros
 `<home>/.state` (override: `KITCHEN_STATE_DIR`), so plugin hooks, kitchen's panes and your shell
 share one ledger.
 
+## The Herdr build kitchen works best with
+
+Kitchen runs on the official Herdr. It works best on a patched build of it, until these changes
+are in an official release:
+
+| Change | Where | On the official build |
+|---|---|---|
+| The server reads busy shells off one shared process snapshot ([#6577](https://github.com/herdrdev/herdr/issues/6577), [#6278](https://github.com/herdrdev/herdr/issues/6278)) | Windows | CPU use grows with every agent: ten agent panes took about 38 % of a core, patched 7 % |
+| Busy panes are drawn on time ([#1134](https://github.com/herdrdev/herdr/issues/1134)) | Windows | a frame each 31 ms instead of 16, so the board feels slower |
+| API requests are answered at once ([#4572](https://github.com/herdrdev/herdr/issues/4572)) | all | now and then a request waits 100 ms |
+| `pane.mark_seen`: a finished turn is marked seen without moving the focus | all | reading a thread on the board moves Herdr's focus to the agent's pane for 150 ms and back |
+
+Nothing else differs: kitchen notices a missing `pane.mark_seen` by itself. The patched build is
+not published yet. `herdr --version` ends in `-kitchen<N>` on it, and `herdr update` replaces it
+with the official one.
+
 ## Good to know
 
 - **Isolation:**

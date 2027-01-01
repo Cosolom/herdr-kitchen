@@ -59,7 +59,9 @@ herdr plugin install Cosolom/herdr-kitchen
 ```
 
 Needs Herdr ≥ 0.9.4 with its Claude Code integration, and Claude Code. Prebuilt binaries for
-Linux x86_64 and Windows; elsewhere it builds with Rust.
+Linux x86_64 and Windows; elsewhere it builds with Rust. The official Herdr is enough; on Windows
+above all kitchen works best with a patched one, until its changes are in an official release:
+[what differs](docs/install.md#the-herdr-build-kitchen-works-best-with).
 
 ## Documentation
 
