@@ -598,15 +598,14 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
     turn 47.8k full, 37.7k lean. A lean settings file with `bypassPermissions` needs
     `skipDangerousModePermissionPrompt`, else the cook stops at the warning.
 
-  Ledger v28 (`agents.profile`, `profile_asked`, `trials`). Not yet seen live (reload migrates the
-  live ledger to v28: author's call; tenants need `install-skills`; the new keys go into the live
-  `kitchen.toml` only after the reload).
+  Ledger v28 (`agents.profile`, `profile_asked`, `trials`). Live since 2027-01-01 with a `lean`
+  profile on a 7-day trial; no lean cook hired yet.
 - **A cook hears that its background commands died** (2027-01-01): a restarted Claude session notes
   them in its transcript but starts no turn. The bus reads that note (`transcript::Lost`, until the
   next assistant turn) and writes to a resting cook with an open task (`bus::lost`), whoever
   restarted the session. Lab test `lab_lost_background_command` (a plain `claude --resume`). Found
-  live: two cooks waited an hour for a dead test run. Not yet seen live (no ledger migration of its
-  own; reload is the author's call).
+  live: two cooks waited an hour for a dead test run. Installed live on 2027-01-01, not yet seen
+  at work there.
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is
@@ -650,8 +649,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Since 2027-01-01 it is told by `pane.mark_seen` (pane, `completion_seq`), a request of our
   patched Herdr (`kitchen3` on): the focus stays. A Herdr without it (the official build) answers
   with an error, and the board focuses the agent's pane for 150 ms and back, as before
-  (`seen::see_on_board`). Lab test `lab_mark_seen_clears_the_sidebar`. Not yet seen live (no
-  ledger migration; needs the reload and a Herdr restart on `kitchen3`: author's call).
+  (`seen::see_on_board`). Lab test `lab_mark_seen_clears_the_sidebar`. Installed live on
+  2027-01-01; works from the next Herdr start (until then its server is `kitchen2`).
 - **A message to an agent in a dialog waits** (2026-12-15, canvas `Main`): Herdr refuses a
   prompt to a blocked pane (`agent_blocked`), so the board's message (`i`) and the sous's
   notice of an assignment (`A`, `kitchen assign`) go to a queue (`Ctx::prompt_or_queue`,
