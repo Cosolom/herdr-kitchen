@@ -105,7 +105,9 @@ a{color:#9195ad;text-decoration:none}a:hover{color:#ead9a2}
       </div>
       </sc-if>
 
+      <!-- A notice without options takes words too (2027-01-01): a click on the line or `i`. -->
       <sc-if value="{{P.readOnly}}" hint-placeholder-val="{{false}}">
+        <input type="text" aria-label="Write back" placeholder="i  write back" style="height: 44px; box-sizing: border-box; padding: 0 14px; background: #14151d; border: 1px solid #3a3d54; border-radius: 6px; color: #dcd8c8; font-family: inherit; font-size: 14px">
         <div style="display: flex; gap: 10px">
           <button type="button" style="height: 44px; padding: 0 5px; background: transparent; color: #1b1c26; border: 1px solid #ead9a2; border-radius: 6px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer"><span style="display: block; padding: 0 13px; line-height: 22px; background: #ead9a2">Got it ⏎</span></button>
           <button type="button" style="height: 44px; padding: 0 18px; background: transparent; color: #dcd8c8; border: 1px solid #3a3d54; border-radius: 6px; font-family: inherit; font-size: 14px; cursor: pointer">Open in herdr</button>
@@ -363,7 +365,7 @@ class Component extends DCLogic {
         meta: [late ? '◇ notice #12 · unread for 4h, shown again' : '◇ notice #12 · sent 5m ago', 'nobody waits for it', 'ctx 105k'],
         text: 'The rate limit on /user/login works: no new attempts'
       });
-      keys = NOTICE === 'options' ? [{ key: '1–2', what: 'answer' }, { key: 'i', what: 'type answer' }] : [{ key: '⏎', what: 'got it' }];
+      keys = NOTICE === 'options' ? [{ key: '1–2', what: 'answer' }, { key: 'i', what: 'type answer' }] : [{ key: '⏎', what: 'got it' }, { key: 'i', what: 'write back' }];
     }
     return { queue, opts: outOpts, P, keys };
   }

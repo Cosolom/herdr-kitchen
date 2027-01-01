@@ -145,7 +145,7 @@ fn body(n: &NoticeRow, w: usize) -> Rows {
     rows
 }
 
-/// What is under the text: the options and the answer line, or nothing for a plain one.
+/// What is under the text: the options, and the answer line (any notice takes words).
 fn choices(n: &NoticeRow, app: &App, w: usize, compact: bool) -> Rows {
     let id = n.notice.id;
     let mut out: Rows = vec![];
@@ -172,10 +172,12 @@ fn choices(n: &NoticeRow, app: &App, w: usize, compact: bool) -> Rows {
             Some(Target::NoticeOption { id, n: k }),
         );
     }
-    if !n.notice.options.is_empty() || n.notice.order_id.is_some() {
-        let key = DraftKey::Notice(id);
-        answer_line(&mut out, app, &key, "type your own answer", w, compact);
-    }
+    let hint = if n.notice.options.is_empty() {
+        "write back"
+    } else {
+        "type your own answer"
+    };
+    answer_line(&mut out, app, &DraftKey::Notice(id), hint, w, compact);
     out
 }
 
@@ -394,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_notice_has_one_button_in_the_tenants_language() {
+    fn a_plain_notice_has_a_button_in_the_tenants_language_and_takes_words() {
         let m = model(&[], vec![note(9, &[])]);
         let mut a = app(&m, 9);
         let b = render(&a, &m, 140, 40);
@@ -405,13 +407,31 @@ mod tests {
         for no in ["Snooze", "Let sous", "type your own", "terminal"] {
             assert!(!t.contains(no), "{no}: {t}");
         }
+        assert!(t.contains("write back"), "{t}");
         assert_eq!(b[spot(&b, "Ознакомлен", "Ознакомлен")].bg, theme::SOUS);
-        for c in ['1', 'i', 's', 'z'] {
+        for c in ['1', 's', 'z'] {
             assert_eq!(press(&mut a, &m, KeyCode::Char(c)), None, "{c}");
             assert_eq!(a.input, Input::None, "{c}");
         }
         assert_eq!(press(&mut a, &m, KeyCode::Enter), Some(Act::NoticeRead(9)));
         assert_eq!(click(&mut a, &m, "Ознакомлен"), Some(Act::NoticeRead(9)));
+        for by_click in [false, true] {
+            let opened = if by_click {
+                click(&mut a, &m, "write back")
+            } else {
+                press(&mut a, &m, KeyCode::Char('i'))
+            };
+            assert_eq!(opened, None);
+            on_paste(&mut a, "and the WAF?");
+            assert_eq!(
+                press(&mut a, &m, KeyCode::Enter),
+                Some(Act::NoticeAnswer {
+                    id: 9,
+                    option: None,
+                    text: Some("and the WAF?".into()),
+                })
+            );
+        }
     }
 
     #[test]
@@ -422,7 +442,7 @@ mod tests {
         let mut a = app(&m, 9);
         let t = text(&render(&a, &m, 140, 40));
         assert!(
-            t.contains("Ознакомлен ⏎") && t.contains("type your own"),
+            t.contains("Ознакомлен ⏎") && t.contains("write back"),
             "{t}"
         );
         press(&mut a, &m, KeyCode::Char('i'));

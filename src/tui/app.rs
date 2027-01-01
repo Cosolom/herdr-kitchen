@@ -3448,8 +3448,8 @@ fn on_brigade(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     }
 }
 
-/// Keys on a selected notice (canvas `PassNotice`): ⏎ reads one without options, a digit or
-/// a text answers one with them. No snooze and nothing to hand to the sous.
+/// Keys on a selected notice (canvas `PassNotice`): ⏎ reads one without options, a digit picks
+/// an option, `i` writes back on any. No snooze and nothing to hand to the sous.
 fn on_notice(app: &mut App, n: &NoticeRow, k: KeyEvent) -> Option<Act> {
     match k.code {
         KeyCode::PageUp | KeyCode::PageDown => {
@@ -3477,8 +3477,8 @@ fn on_notice(app: &mut App, n: &NoticeRow, k: KeyEvent) -> Option<Act> {
                 text: None,
             })
         }
-        // The answer of an order takes words too: the order goes on with them.
-        KeyCode::Char('i') if options > 0 || n.notice.order_id.is_some() => {
+        // On the answer of an order the words send the order back to work.
+        KeyCode::Char('i') => {
             app.open(Input::Notice {
                 id,
                 text: Editor::new(true),

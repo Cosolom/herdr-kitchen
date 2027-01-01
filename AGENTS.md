@@ -535,6 +535,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   reads `the pass 3 ◇2`) and in the skills: the sous posts one after a chat request, the chef lists
   the unread ones at day start. Not yet run live (reload migrates the live ledger to v22: author's
   call; tenants need `install-skills`).
+  Since 2027-01-01 every notice takes words (`i` or a click on `write back`), one without options
+  too; it used to have only its button. Not yet seen live (no ledger migration; reload is the
+  author's call).
 - **Orders** (2026-12-30, canvas `Orders`): what the author asks a sous for in chat, on a tab of its
   own until the author closes it. Spec `docs/private/specs/2026-12-30-kitchen-orders-design.md`,
   plan `docs/private/plans/2026-12-30-kitchen-orders.md`.
