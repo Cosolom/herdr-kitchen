@@ -132,6 +132,19 @@ The chef's hook comes with `kitchen start-chef` (a new tab) or `kitchen install-
   since the task began. The peak of an earlier task with its retro written does not count; one
   that still owes its retro does.
 
+## A cook whose session was restarted
+
+A restart of a Claude Code session (Herdr came back, kitchen woke the cook, you resumed it) kills the
+commands it ran in the background. Claude Code notes that in the conversation but starts no turn, so
+the cook would wait for a result that never comes.
+
+- **What kitchen does:** the bus sees the note in the transcript, whoever restarted the session, and
+  writes to the cook within about 10 seconds: look at what the command left, start again what is still
+  needed, go on.
+- **Who is told:** a cook at rest with an open task that lost a command and has not gone on since; once
+  per restart. One in a dialog is told after it.
+- **Not for Codex:** its sessions carry no such note. There the sous hears after an hour of rest.
+
 ## Staffing plans (`plan` autonomy)
 
 The sous writes a TOML plan (one `[[item]]` per cook: `task`, `name`, optional `title`, `model`,

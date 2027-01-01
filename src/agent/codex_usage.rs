@@ -188,6 +188,7 @@ mod tests {
                 effort: Some("low".into()),
                 title: None,
                 window: Some(258_400),
+                lost: None,
                 by_model: [
                     (
                         "gpt-6.2-astra".to_string(),

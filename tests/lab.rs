@@ -511,6 +511,118 @@ fn ctx<'a>(
     }
 }
 
+/// A cook's session is left with a command in the background and resumed by a plain `claude
+/// --resume`, as Herdr does it: the bus tells the cook, and the cook goes on by itself.
+#[test]
+#[ignore]
+fn lab_lost_background_command() {
+    use kitchen::ledger::{Ledger, NewAgent, Role};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let api = lab();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = lab_cfg(&dir.path().join("home"), &lab_cwd());
+    let claude = "claude --model haiku --allowedTools Bash";
+    let (pane, tab) = lab_claude_with(&api, &lab_cwd(), &home_env(&cfg), claude);
+    let db = cfg.home.join(".state").join("ledger.sqlite");
+    let ledger = Ledger::open(&db).unwrap();
+    let cook = ledger
+        .register_agent(NewAgent {
+            tenant: Some("lab".into()),
+            role: Some(Role::Cook),
+            pane_id: pane.clone(),
+            name: "probe".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    ledger.create_task("lab", "LAB-1", "probe", cook).unwrap();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let bus = {
+        let (stop, db, lock) = (
+            stop.clone(),
+            db.clone(),
+            cfg.home.join(".state").join("bus.lock"),
+        );
+        std::thread::spawn(move || {
+            let api = HerdrClient::from_env().unwrap();
+            let ledger = Ledger::open(&db).unwrap();
+            let opts = kitchen::bus::BusOpts {
+                tick: Duration::from_secs(1),
+                ..Default::default()
+            };
+            kitchen::bus::run(&api, &ledger, &lock, &stop, &opts).unwrap();
+        })
+    };
+    let wait = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(40);
+        while !ok() {
+            assert!(
+                Instant::now() < deadline,
+                "{what}:\n{}",
+                api.read_visible(&pane, 40).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    };
+    let session = || ledger.agent(cook).unwrap().unwrap().session_id;
+    let transcript = || {
+        let projects = kitchen::transcript::default_projects_dir();
+        session()
+            .and_then(|s| kitchen::transcript::find(&s, &projects))
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default()
+    };
+    api.agent_prompt(
+        &pane,
+        "Start `sleep 300 && echo finished` as a background command (run_in_background), say the \
+         word STARTED and end your turn. If you later learn that it died, do not start it again: say \
+         the word NOTICED instead.",
+    )
+    .unwrap();
+    let said = |word: &str| {
+        transcript().lines().any(|l| {
+            l.contains("\"type\":\"assistant\"")
+                && l.contains("\"type\":\"text\"")
+                && l.contains(word)
+        })
+    };
+    wait("not started", &|| said("STARTED"));
+    std::thread::sleep(Duration::from_secs(2));
+    let told = || {
+        let sent = ledger.prompts_to(cook).unwrap();
+        sent.iter()
+            .filter(|(_, t)| t.contains("died with it"))
+            .count()
+    };
+    assert_eq!(told(), 0, "nothing is lost yet");
+    api.send_text(&pane, "/exit").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    api.send_keys(&pane, &["enter"]).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    // With a command in the background Claude Code may ask whether to leave.
+    let asleep = || {
+        let snap = api.snapshot().unwrap();
+        snap.pane(&pane).is_some_and(|p| p.agent.is_none())
+    };
+    if !asleep() {
+        println!("{}", api.read_visible(&pane, 40).unwrap());
+        api.send_keys(&pane, &["enter"]).unwrap();
+    }
+    wait("still running", &asleep);
+    api.send_text(&pane, &format!("{claude} --resume {}", session().unwrap()))
+        .unwrap();
+    api.send_keys(&pane, &["enter"]).unwrap();
+    wait("the cook was not told", &|| told() == 1);
+    wait("the cook did not go on", &|| said("NOTICED"));
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(told(), 1, "once");
+    println!("{}", api.read_visible(&pane, 40).unwrap());
+    stop.store(true, Ordering::Relaxed);
+    bus.join().unwrap();
+    api.close_tab(&tab).unwrap();
+}
+
 /// A `full` and a `lean` cook hired for the same task: what each starts with (printed: run with
 /// `--nocapture`), and that the lean one has its session, the cook skill and Chrome. Needs
 /// `KITCHEN_LAB_LEAN`, the lean settings file; `KITCHEN_LAB_MODEL` (default haiku). Spends quota.

@@ -28,6 +28,36 @@ pub struct Usage {
     /// Tokens per model, for agents whose cost kitchen estimates (`[prices]`); empty for
     /// Claude Code, whose cost Herdr reports.
     pub by_model: std::collections::BTreeMap<String, ModelTokens>,
+    /// Background work that died with an earlier session, while the agent has not gone on since.
+    pub lost: Option<Lost>,
+}
+
+/// Background commands a restart of the session killed. Claude Code notes them in the conversation
+/// when it resumes, but starts no turn for that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lost {
+    pub commands: u32,
+    /// The time of the newest note, as written.
+    pub at: String,
+}
+
+/// How many commands the transcript line `v` notes as lost in a restart.
+fn lost_in(v: &serde_json::Value) -> Option<u32> {
+    let content = v.pointer("/message/content")?;
+    let text = content
+        .as_str()
+        .or_else(|| content.pointer("/0/text")?.as_str())?;
+    if !text.starts_with("<task-notification>") {
+        return None;
+    }
+    let (_, rest) = text.split_once("<summary>")?;
+    let (summary, _) = rest.split_once("</summary>")?;
+    summary
+        .contains("finish before the previous session ended")
+        .then(|| {
+            let first = summary.split_whitespace().next();
+            first.and_then(|n| n.parse().ok()).unwrap_or(1)
+        })
 }
 
 impl Usage {
@@ -220,9 +250,21 @@ impl Cursor {
             }
             return;
         }
+        if v.get("type").and_then(serde_json::Value::as_str) == Some("user") {
+            if let Some(n) = lost_in(&v) {
+                let before = self.usage.lost.take().map_or(0, |l| l.commands);
+                let at = v.get("timestamp").and_then(serde_json::Value::as_str);
+                self.usage.lost = Some(Lost {
+                    commands: before + n,
+                    at: at.unwrap_or_default().to_string(),
+                });
+            }
+            return;
+        }
         let Some(usage) = v.pointer("/message/usage") else {
             return;
         };
+        self.usage.lost = None;
         // A synthetic turn (an API error Claude Code writes itself) names no real model.
         if let Some(model) = v
             .pointer("/message/model")
@@ -424,6 +466,70 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.advance().unwrap().title.as_deref(), Some("T-2 b@t"));
+    }
+
+    /// What Claude Code writes on a resume for background work that died with the session.
+    fn lost_note(summary: &str, at: &str) -> String {
+        serde_json::json!({"type": "user", "timestamp": at, "message": {"role": "user", "content":
+            format!("<task-notification>\n<task-id>b1</task-id>\n<status>stopped</status>\n\
+                <summary>{summary}</summary>\n<note>No completion record was found.</note>\n\
+                </task-notification>")}})
+        .to_string()
+    }
+
+    const ONE: &str = "Background shell command didn't finish before the previous session ended";
+    const THREE: &str = "3 background shell command tasks didn't finish before the previous \
+                         session ended. Task ids: b1, b2, b3";
+
+    fn lost_of(lines: &[String]) -> Option<Lost> {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("s.jsonl");
+        std::fs::write(&f, lines.join("\n") + "\n").unwrap();
+        Cursor::new(f).advance().unwrap().lost
+    }
+
+    #[test]
+    fn commands_lost_in_a_restart_count_until_the_next_turn() {
+        let turn = mline("m1", (1, 0, 0), 1);
+        let lost = |commands, at: &str| {
+            Some(Lost {
+                commands,
+                at: at.into(),
+            })
+        };
+        assert_eq!(lost_of(std::slice::from_ref(&turn)), None);
+        assert_eq!(
+            lost_of(&[turn.clone(), lost_note(ONE, "t1")]),
+            lost(1, "t1")
+        );
+        assert_eq!(
+            lost_of(&[turn.clone(), lost_note(ONE, "t1"), lost_note(THREE, "t2")]),
+            lost(4, "t2")
+        );
+        // A slash command (`/rename` from the bus) is no turn.
+        let rename =
+            r#"{"type":"user","message":{"content":"<command-name>/rename</command-name>"}}"#;
+        assert_eq!(
+            lost_of(&[lost_note(ONE, "t1"), rename.to_string()]),
+            lost(1, "t1")
+        );
+        assert_eq!(
+            lost_of(&[lost_note(ONE, "t1"), mline("m2", (1, 0, 0), 1)]),
+            None,
+            "the agent went on"
+        );
+    }
+
+    #[test]
+    fn other_notices_and_quotes_are_no_lost_commands() {
+        let done = lost_note("Background command \"tests\" completed (exit code 0)", "t1");
+        let quote = serde_json::json!({"type": "user", "message": {"content":
+            format!("The log said: <task-notification> {ONE}")}})
+        .to_string();
+        let queued = serde_json::json!({"type": "queue-operation", "operation": "enqueue",
+            "content": format!("<task-notification>\n<summary>{ONE}</summary>")})
+        .to_string();
+        assert_eq!(lost_of(&[done, quote, queued]), None);
     }
 
     #[test]

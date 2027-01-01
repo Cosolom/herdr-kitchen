@@ -601,6 +601,12 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   Ledger v28 (`agents.profile`, `profile_asked`, `trials`). Not yet seen live (reload migrates the
   live ledger to v28: author's call; tenants need `install-skills`; the new keys go into the live
   `kitchen.toml` only after the reload).
+- **A cook hears that its background commands died** (2027-01-01): a restarted Claude session notes
+  them in its transcript but starts no turn. The bus reads that note (`transcript::Lost`, until the
+  next assistant turn) and writes to a resting cook with an open task (`bus::lost`), whoever
+  restarted the session. Lab test `lab_lost_background_command` (a plain `claude --resume`). Found
+  live: two cooks waited an hour for a dead test run. Not yet seen live (no ledger migration of its
+  own; reload is the author's call).
 - **A decision on its way shows** (2026-12-23, canvas `Pass` prop `sent`): from the click
   until its outcome a cream `◌ sending to cook X…` frame with what was sent replaces the
   options, the answer line and the buttons (beside the thread too), the queue card's dot is

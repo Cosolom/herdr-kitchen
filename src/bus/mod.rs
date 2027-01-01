@@ -4,6 +4,7 @@
 mod closing;
 mod context;
 pub mod logic;
+mod lost;
 mod orders;
 mod trials;
 
@@ -1090,6 +1091,7 @@ pub struct Sampler {
     renamed: HashMap<i64, (String, std::time::Instant)>,
     /// `[prices]` as `kitchen.toml` has them now.
     prices: crate::config::Prices,
+    lost: lost::LostCommands,
 }
 
 /// How long a sent `/rename` waits for the transcript to show it before it is sent again.
@@ -1103,6 +1105,7 @@ impl Sampler {
             titles: HashMap::new(),
             renamed: HashMap::new(),
             prices: Default::default(),
+            lost: Default::default(),
         }
     }
 
@@ -1184,7 +1187,9 @@ impl Sampler {
             }
             Self::record_model(ledger, a, &u);
             self.titles.insert(a.id, u.title);
+            self.lost.sampled(a.id, u.lost);
         }
+        self.lost.keep(agents);
         // Live commis: only their model and effort. Their tokens are recorded once, when
         // they stop (`hook subagent`), and the cook's tree sums them from there.
         let commis = ledger.commis_of_live_cooks().unwrap_or_else(|e| {
@@ -1333,6 +1338,9 @@ fn tick_with(
         }
         if let Err(e) = deliver_handoffs(api, ledger, &snap) {
             log(format!("handoffs: {e:#}"));
+        }
+        if let Err(e) = sampler.lost.tell(ledger, &snap, &agents) {
+            log(format!("lost background commands: {e:#}"));
         }
         if let Err(e) = deliver_queued(api, ledger, &snap) {
             log(format!("queued messages: {e:#}"));
