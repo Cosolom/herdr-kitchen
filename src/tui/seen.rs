@@ -5,8 +5,8 @@
 //! API's `agent_status` may read `idle` while the sidebar still shows `done`. So the board
 //! keeps its own record: per pane, the newest `completion_seq` (Herdr's counter of finished
 //! turns) the author has seen. A newer one is unread. It is seen once its pane is the one
-//! focused in Herdr, or once the board shows the agent's thread (the board then focuses the
-//! pane in Herdr for a moment, so Herdr's sidebar takes it as seen too).
+//! focused in Herdr, or once the board shows the agent's thread (the board then tells Herdr,
+//! so its sidebar takes it as seen too).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -83,14 +83,15 @@ pub fn agents_of(s: &crate::herdr::Snapshot) -> Vec<(String, Option<u64>)> {
         .collect()
 }
 
-/// How long the agent's pane keeps Herdr's focus before it goes back to the board, so Herdr's
-/// sidebar counts its finish as viewed.
+/// Without `pane.mark_seen`: how long the agent's pane keeps Herdr's focus before it goes back
+/// to the board, so Herdr's sidebar counts its finish as viewed.
 pub const FLICK: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// The board shows `pane`'s thread, whose newest finish is `seq`. Seen only while the author
 /// looks at the board: `board` (the board's own pane, if it runs in Herdr) is the pane
-/// focused in Herdr. Then Herdr's focus goes to `pane` for a moment and back to the board, so
-/// Herdr's sidebar takes it as seen too. Returns whether it was marked.
+/// focused in Herdr. Then Herdr is told (`pane.mark_seen`), so its sidebar takes it as seen
+/// too. The official Herdr has no such request: there the focus goes to `pane` for a moment
+/// and back to the board. Returns whether it was marked.
 pub fn see_on_board(
     api: &dyn crate::herdr::HerdrApi,
     seen: &mut Seen,
@@ -104,6 +105,7 @@ pub fn see_on_board(
         return false;
     }
     if let Some(b) = board
+        && api.mark_seen(pane, seq).is_err()
         && api.focus_pane(pane).is_ok()
     {
         std::thread::sleep(flick);
@@ -118,8 +120,21 @@ mod tests {
     use crate::herdr::fake::FakeHerdr;
 
     #[test]
-    fn seen_on_the_board_flicks_herdr_focus_to_the_pane_and_back() {
+    fn seen_on_the_board_is_told_to_herdr_and_the_focus_stays() {
         let api = FakeHerdr::new();
+        let mut s = Seen::default();
+        s.observe(&agents(&[("p1", Some(10))]), None);
+        let z = std::time::Duration::ZERO;
+        let mut see = || see_on_board(&api, &mut s, "p1", 12, Some("b"), Some("b"), z);
+        assert!(see());
+        assert!(!see(), "once");
+        assert_eq!(api.calls(), ["mark_seen p1 12"]);
+    }
+
+    #[test]
+    fn without_mark_seen_herdr_focus_flicks_to_the_pane_and_back() {
+        let api = FakeHerdr::new();
+        api.fail.borrow_mut().insert("mark_seen");
         let mut s = Seen::default();
         s.observe(&agents(&[("p1", Some(10))]), None);
         let z = std::time::Duration::ZERO;
@@ -132,7 +147,10 @@ mod tests {
             Some("b"),
             z
         ));
-        assert_eq!(api.calls(), ["focus_pane p1", "focus_pane b"]);
+        assert_eq!(
+            api.calls(),
+            ["mark_seen p1 12", "focus_pane p1", "focus_pane b"]
+        );
         assert!(
             !see_on_board(&api, &mut s, "p1", 12, Some("b"), Some("b"), z),
             "once"

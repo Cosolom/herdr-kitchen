@@ -326,6 +326,11 @@ impl HerdrApi for FakeHerdr {
         Ok(())
     }
 
+    fn mark_seen(&self, pane_id: &str, completion_seq: u64) -> anyhow::Result<()> {
+        self.log(format!("mark_seen {pane_id} {completion_seq}"));
+        self.check("mark_seen")
+    }
+
     fn tab_rename(&self, tab_id: &str, label: &str) -> anyhow::Result<()> {
         self.log(format!("tab_rename {tab_id} {label}"));
         self.check("tab_rename")?;

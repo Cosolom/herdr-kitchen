@@ -313,6 +313,94 @@ fn lab_text_answer_and_a_draft_in_the_field() {
     }
     api.close_tab(&tab).unwrap();
 }
+/// `pane.mark_seen` (the patched Herdr, `kitchen3` on): a finished turn's "done" leaves the
+/// sidebar of a real client while the focus stays. The client runs in a lab pane of its own,
+/// and its screen is read there. Needs no agent.
+#[test]
+#[ignore]
+fn lab_mark_seen_clears_the_sidebar() {
+    use kitchen::herdr::AgentStatus;
+    use std::time::{Duration, Instant};
+    let api = lab();
+    let ws = api
+        .workspace_create("lab-seen", &std::env::temp_dir())
+        .unwrap();
+    let tab = |name: &str| {
+        api.tab_create(&ws, name, &std::env::temp_dir(), &Default::default())
+            .unwrap()
+    };
+    let (client, agent, focus) = (tab("client"), tab("agent"), tab("focus"));
+    api.focus_pane(&focus).unwrap();
+    // Wide, so the client draws its sidebar; the size holds while this process lives.
+    let mut wide = std::process::Command::new("herdr")
+        .args(["--session", "kitchen-lab", "terminal", "session", "control"])
+        .args([&client, "--takeover", "--cols", "160", "--rows", "45"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    // Herdr releases a reported agent whose shell is idle.
+    herdr(&["pane", "run", &agent, "ping -n 120 127.0.0.1"]);
+    let clean = "Get-ChildItem Env:HERDR_* | Remove-Item; herdr --session kitchen-lab";
+    herdr(&["pane", "run", &client, clean]);
+    std::thread::sleep(Duration::from_secs(4));
+    // The sidebar's `● lab-seen · agent` row up to the name: the dot with its color codes.
+    let dot = || {
+        let screen = herdr(&["pane", "read", &client, "--source", "visible", "--ansi"]);
+        let row = screen
+            .lines()
+            .rfind(|l| l.contains("lab-seen") && l.contains('·') && l.contains("agent"))?;
+        Some(row[..row.find("lab-seen")?].to_string())
+    };
+    // The dot once it has changed from `before`.
+    let changed = |before: Option<&String>| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            match dot() {
+                Some(d) if before != Some(&d) => return d,
+                d => assert!(
+                    Instant::now() < deadline,
+                    "still {d:?} in:\n{}",
+                    api.read_visible(&client, 60).unwrap()
+                ),
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let report = |s| {
+        api.report_agent(&agent, "seenprobe", s, None, None)
+            .unwrap()
+    };
+    report(AgentStatus::Working);
+    let working = changed(None);
+    report(AgentStatus::Idle);
+    let done = changed(Some(&working));
+    let seq = |api: &HerdrClient| {
+        let s = api.snapshot().unwrap();
+        assert_eq!(s.focused_pane_id.as_deref(), Some(focus.as_str()));
+        let a = s.agents.iter().find(|a| a.pane_id == agent).unwrap();
+        a.completion_seq.unwrap()
+    };
+    let newest = seq(&api);
+    api.mark_seen(&agent, newest - 1).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(dot().as_ref(), Some(&done), "a newer finish stays done");
+    api.mark_seen(&agent, newest).unwrap();
+    let idle = changed(Some(&done));
+    println!("working {working:?}\ndone {done:?}\nidle {idle:?}");
+    assert_ne!(idle, working);
+    assert_eq!(seq(&api), newest, "the board still reads the finish");
+    // The next finish is announced again.
+    report(AgentStatus::Working);
+    assert_eq!(changed(Some(&idle)), working);
+    report(AgentStatus::Idle);
+    assert_eq!(changed(Some(&working)), done);
+    wide.kill().unwrap();
+    wide.wait().unwrap();
+    herdr(&["workspace", "close", &ws]);
+}
+
 /// A session started with `--name` is named in its transcript; `/rename` typed through
 /// `agent.prompt` into a resting Claude renames it (what the bus does after `kitchen rename`).
 #[test]

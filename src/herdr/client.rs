@@ -241,6 +241,14 @@ impl HerdrApi for HerdrClient {
         Ok(())
     }
 
+    fn mark_seen(&self, pane_id: &str, completion_seq: u64) -> anyhow::Result<()> {
+        self.call(
+            "pane.mark_seen",
+            json!({"pane_id": pane_id, "completion_seq": completion_seq}),
+        )?;
+        Ok(())
+    }
+
     fn close_tab(&self, tab_id: &str) -> anyhow::Result<()> {
         self.call("tab.close", json!({"tab_id": tab_id}))?;
         Ok(())

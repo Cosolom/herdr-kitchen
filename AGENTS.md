@@ -645,10 +645,13 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   pane the sidebar showed `done`), so the board keeps its own record (`tui::seen`,
   `.state/seen.json`): per pane the newest `completion_seq` (snapshot `agents`) seen. A pane met
   first counts as seen; the pane focused in Herdr (`focused_pane_id`) is seen; a thread shown on
-  the board while the board has Herdr's focus is seen, and the board focuses the agent's pane
-  for 150 ms and back so the sidebar takes it too. Found live: acme ACME-3770 blue in Herdr,
-  `○` on the board. No ledger migration. Not yet seen live: whether the 150 ms flick clears
-  Herdr's sidebar badge (reload is the author's call).
+  the board while the board has Herdr's focus is seen, and Herdr's sidebar is told. Found live:
+  acme ACME-3770 blue in Herdr, `○` on the board.
+  Since 2027-01-01 it is told by `pane.mark_seen` (pane, `completion_seq`), a request of our
+  patched Herdr (`kitchen3` on): the focus stays. A Herdr without it (the official build) answers
+  with an error, and the board focuses the agent's pane for 150 ms and back, as before
+  (`seen::see_on_board`). Lab test `lab_mark_seen_clears_the_sidebar`. Not yet seen live (no
+  ledger migration; needs the reload and a Herdr restart on `kitchen3`: author's call).
 - **A message to an agent in a dialog waits** (2026-12-15, canvas `Main`): Herdr refuses a
   prompt to a blocked pane (`agent_blocked`), so the board's message (`i`) and the sous's
   notice of an assignment (`A`, `kitchen assign`) go to a queue (`Ctx::prompt_or_queue`,
@@ -904,7 +907,8 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   - `herdr plugin link/unlink` affects every session: ask first.
 - **Updating Herdr:** since 2026-12-29 the author's machine runs a patched Herdr (`herdr --version`
   ends in `-kitchen<N>`; it cuts the server's CPU use on Windows, upstream issue
-  herdrdev/herdr#6577, and since `kitchen2` draws on time and answers the API at once).
+  herdrdev/herdr#6577, since `kitchen2` draws on time and answers the API at once, and since
+  `kitchen3` has `pane.mark_seen` for the board).
   `herdr update` replaces it with the official build and the fixes are gone.
   Before an update read `docs/private/upstream/herdr-fork.md`: is it fixed upstream, how to
   measure, rebuild, swap and roll back.

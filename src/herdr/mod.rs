@@ -187,6 +187,10 @@ pub trait HerdrApi {
         timeout_ms: u64,
     ) -> anyhow::Result<AgentStatus>;
     fn focus_pane(&self, pane_id: &str) -> anyhow::Result<()>;
+    /// The author saw the pane's finished turns up to `completion_seq` elsewhere: Herdr's
+    /// sidebar drops its "done" badge, the focus stays (`pane.mark_seen`). Only the author's
+    /// patched Herdr (`kitchen3` on) knows it; the official build returns an error.
+    fn mark_seen(&self, pane_id: &str, completion_seq: u64) -> anyhow::Result<()>;
     fn close_tab(&self, tab_id: &str) -> anyhow::Result<()>;
     /// Set a tab's label (`tab.rename`).
     fn tab_rename(&self, tab_id: &str, label: &str) -> anyhow::Result<()>;
