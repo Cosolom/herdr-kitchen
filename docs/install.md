@@ -42,9 +42,12 @@ are in an official release:
 | API requests are answered at once ([#4572](https://github.com/herdrdev/herdr/issues/4572)) | all | now and then a request waits 100 ms |
 | `pane.mark_seen`: a finished turn is marked seen without moving the focus | all | reading a thread on the board moves Herdr's focus to the agent's pane for 150 ms and back |
 
-Nothing else differs: kitchen notices a missing `pane.mark_seen` by itself. The patched build is
-not published yet. `herdr --version` ends in `-kitchen<N>` on it, and `herdr update` replaces it
-with the official one.
+Nothing else differs: kitchen notices a missing `pane.mark_seen` by itself.
+
+The patched build is an unofficial fork, [Cosolom/herdr](https://github.com/Cosolom/herdr)
+(branch `kitchen`). Its [releases](https://github.com/Cosolom/herdr/releases) have a Windows x86_64
+zip and the steps to put it in and take it out; on Linux and macOS build the branch. `herdr
+--version` ends in `-kitchen<N>` on it, and `herdr update` replaces it with the official one.
 
 ## Good to know
 
