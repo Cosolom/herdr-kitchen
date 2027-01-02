@@ -2910,6 +2910,8 @@ pub fn on_paste(app: &mut App, s: &str) -> Option<Act> {
         app.filter = t.clone();
     } else if let Some(e) = app.input.editor_mut() {
         e.paste(s);
+    } else {
+        app.status = "pasted with no box open: open one first (i), then paste".into();
     }
     None
 }

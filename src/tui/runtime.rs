@@ -799,16 +799,15 @@ impl burst::Source for Console {
 /// Handles a burst (see `burst`). The letter echoed before the burst ended is in the box
 /// already: it is not typed again, and a paste takes it back, as it holds it too.
 fn on_burst(app: &mut App, m: &Model, keys: Vec<KeyEvent>, echoed: bool) -> Vec<Act> {
+    if let Some(line) = burst::odd_keys(&keys) {
+        crate::logline::emit(crate::logline::Out::Stderr, &line);
+    }
     match classify(keys) {
-        Burst::Keys(keys) => {
-            if let Some(line) = burst::odd_keys(&keys) {
-                crate::logline::emit(crate::logline::Out::Stderr, &line);
-            }
-            keys.into_iter()
-                .skip(usize::from(echoed))
-                .filter_map(|k| on_key(app, m, k))
-                .collect()
-        }
+        Burst::Keys(keys) => keys
+            .into_iter()
+            .skip(usize::from(echoed))
+            .filter_map(|k| on_key(app, m, k))
+            .collect(),
         Burst::Paste(s) => {
             if echoed {
                 on_key(app, m, KeyCode::Backspace.into());
@@ -1074,6 +1073,23 @@ mod tests {
             assert_eq!(app.input.editor().unwrap().text(), want, "{burst:?}");
         }
         assert!(!App::new(Default::default()).takes_text(), "hotkeys");
+    }
+
+    #[test]
+    fn a_paste_with_no_box_open_does_nothing_but_say_so() {
+        let m = Model::empty();
+        let mut app = App::new(Default::default());
+        let before = app.toggles.clone();
+        let mut keys: Vec<KeyEvent> = "q"
+            .repeat(100)
+            .chars()
+            .map(|c| KeyCode::Char(c).into())
+            .collect();
+        keys.insert(50, KeyCode::Enter.into());
+        keys.insert(70, KeyCode::Backspace.into());
+        assert_eq!(on_burst(&mut app, &m, keys, false), []);
+        assert_eq!(app.toggles, before);
+        assert!(app.status.contains("no box open"), "{}", app.status);
     }
 
     #[test]

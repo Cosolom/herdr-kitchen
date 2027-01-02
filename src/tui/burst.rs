@@ -113,40 +113,45 @@ fn is_letter(k: &KeyEvent) -> bool {
     matches!(k.code, KeyCode::Char(_)) && text_of(k).is_some_and(|c| !is_break(c))
 }
 
-/// A burst of key presses as keys or as one paste.
+/// Text keys at once that nobody typed: a paste, with a line break in it or not.
+const MANY: usize = 64;
+
+/// Text keys at once, a line break among them, that are a paste even with a key in between
+/// that no paste is made of.
+const SOME: usize = 16;
+
+/// A burst of key presses as keys or as one paste. A key no paste is made of is left out of a
+/// paste: read as keys, the text would run as hotkeys, which costs far more than that key.
 pub fn classify(keys: Vec<KeyEvent>) -> Burst {
-    let text: Option<String> = keys
+    let text: String = keys.iter().filter_map(text_of).collect();
+    let count = text.chars().count();
+    let odd = keys
         .iter()
-        .filter(|k| !is_paste_key(k))
-        .map(text_of)
-        .collect();
-    let Some(text) = text else {
-        return Burst::Keys(keys);
-    };
+        .any(|k| text_of(k).is_none() && !is_paste_key(k));
     let body = text.trim_end_matches(is_break);
-    if body.contains(is_break)
-        || (body.len() < text.len() && text[body.len()..].chars().count() > 1)
-    {
+    let breaks = body.contains(is_break) || text[body.len()..].chars().count() > 1;
+    if count >= MANY || (breaks && (!odd || count >= SOME)) {
         Burst::Paste(text)
     } else {
         Burst::Keys(keys)
     }
 }
 
-/// A log line for a burst read as keys that holds an Enter and a key no paste is made of:
-/// what may have been a paste the board did not take for one. Key codes only, never text.
+/// A log line for a burst that holds an Enter and a key no paste is made of, and where in the
+/// burst that key was. Key codes only, never text.
 pub fn odd_keys(keys: &[KeyEvent]) -> Option<String> {
     let enter = keys.iter().any(|k| k.code == KeyCode::Enter);
     let odd: Vec<String> = keys
         .iter()
-        .filter(|k| text_of(k).is_none())
-        .map(|k| format!("{:?}+{:?}", k.modifiers, k.code))
+        .enumerate()
+        .filter(|(_, k)| text_of(k).is_none())
+        .map(|(i, k)| format!("{:?}+{:?} at {i}", k.modifiers, k.code))
         .collect();
     (enter && !odd.is_empty() && keys.len() > 1).then(|| {
         format!(
-            "board: a burst of {} keys with Enter read as keys; other keys: {}",
+            "board: a burst of {} keys with Enter; other keys: {}",
             keys.len(),
-            odd.join(" ")
+            odd.join(", ")
         )
     })
 }
@@ -334,6 +339,34 @@ mod tests {
             key(KeyCode::Char('x')),
         ];
         assert_eq!(classify(one.clone()), Burst::Keys(one));
+    }
+
+    #[test]
+    fn a_stray_key_does_not_turn_a_pasted_text_into_hotkeys() {
+        // Found live twice: a 2000-key paste with one Insert, then one Backspace in it ran as
+        // hotkeys; its first line was sent and its `q` closed the board.
+        let text = "first line of it\rquit, then\rmore";
+        for stray in [KeyCode::Backspace, KeyCode::Insert, KeyCode::Esc] {
+            for at in [0, 5, text.len()] {
+                let mut keys = typed(text);
+                keys.insert(at, key(stray));
+                assert_eq!(
+                    classify(keys),
+                    Burst::Paste(text.into()),
+                    "{stray:?} at {at}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_burst_is_a_paste_without_a_line_break_too() {
+        let long = "q".repeat(MANY);
+        assert_eq!(classify(typed(&long)), Burst::Paste(long.clone()));
+        let sent = format!("{long}\r");
+        assert_eq!(classify(typed(&sent)), Burst::Paste(sent));
+        let short = typed(&"q".repeat(MANY - 1));
+        assert_eq!(classify(short.clone()), Burst::Keys(short));
     }
 
     #[test]

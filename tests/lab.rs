@@ -1390,6 +1390,34 @@ fn lab_multi_select_tab_answer() {
 #[test]
 #[ignore]
 fn lab_paste_into_the_board() {
+    // A paste of three lines or more shows as its token, which counts all its lines.
+    let (s, _) = paste_into_the_board("Нік, доброго дня!\r\rПершій рядок листа.\rДякую!");
+    assert!(
+        s.contains("[Pasted text #1 +4 lines]"),
+        "the paste is not whole in the box:\n{s}"
+    );
+}
+
+/// A paste longer than what the console hands over at once (found live: 2000-key pastes ran as
+/// hotkeys and closed the board).
+#[test]
+#[ignore]
+fn lab_long_paste_into_the_board() {
+    let lines: Vec<String> = (1..=80)
+        .map(|i| format!("{i}. Рядок — «quit», “quote” • q - v, l; b\\h [x] 🙂 {i}"))
+        .collect();
+    let (s, log) = paste_into_the_board(&lines.join("\r"));
+    println!("board.log:\n{log}\n{s}");
+    assert!(
+        s.contains("[Pasted text #1 +80 lines]"),
+        "the paste is not whole in the box:\n{s}\n{log}"
+    );
+}
+
+/// Opens a board in the lab, its first-message box for the chef, and sends `text` there: the
+/// screen once the paste's token shows (20 s at most: a long paste takes seconds to arrive) and
+/// the board's log.
+fn paste_into_the_board(text: &str) -> (String, String) {
     use std::time::{Duration, Instant};
 
     let api = lab();
@@ -1428,17 +1456,21 @@ fn lab_paste_into_the_board() {
     screen_until("no chef box", &|s| {
         s.contains("to the chef") && !s.contains("i write to the chef")
     });
-    api.send_text(&pane, "Нік, доброго дня!\r\rПершій рядок листа.\rДякую!")
-        .unwrap();
-    std::thread::sleep(Duration::from_secs(2));
-    let s = api.read_visible(&pane, 60).unwrap();
+    api.send_text(&pane, text).unwrap();
+    let sent = Instant::now();
+    let s = loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let s = api.read_visible(&pane, 60).unwrap();
+        if s.contains("[Pasted text") || sent.elapsed() > Duration::from_secs(20) {
+            println!("after {:?}", sent.elapsed());
+            break s;
+        }
+    };
     api.close_tab(&tab).unwrap();
-    assert!(s.contains("to the chef"), "the box closed:\n{s}");
-    // A paste of three lines or more shows as its token, which counts all its lines.
-    assert!(
-        s.contains("[Pasted text #1 +4 lines]"),
-        "the paste is not whole in the box:\n{s}"
-    );
+    let log = std::fs::read_to_string(cfg.home.join(".state").join("board.log"));
+    let log = log.unwrap_or_default();
+    assert!(s.contains("to the chef"), "the box closed:\n{s}\n{log}");
+    (s, log)
 }
 
 /// An image pasted into the pass's answer box: the board saves it to a file and the answer
