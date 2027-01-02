@@ -23,14 +23,18 @@
     "CardsC.dc.html": {"x": 3040, "y": 6160, "w": 1440, "h": 1300, "title": "Cards — variant C · state-colored", "is_interactive": true},
     "Orders.dc.html": {"x": 4560, "y": 0, "w": 1440, "h": 900, "title": "Orders — list, details below", "is_interactive": true},
     "OrdersB.dc.html": {"x": 4560, "y": 1020, "w": 1440, "h": 900, "title": "Orders — list, details at the right", "is_interactive": true},
-    "OrdersC.dc.html": {"x": 4560, "y": 2040, "w": 1440, "h": 900, "title": "Orders — cards", "is_interactive": true}
+    "OrdersC.dc.html": {"x": 4560, "y": 2040, "w": 1440, "h": 900, "title": "Orders — cards", "is_interactive": true},
+    "PhoneA.dc.html": {"x": 6080, "y": 0, "w": 390, "h": 844, "title": "Phone A — the list opens in place (draft)", "is_interactive": true},
+    "PhoneB.dc.html": {"x": 6550, "y": 0, "w": 390, "h": 844, "title": "Phone B — one question at a time (draft)", "is_interactive": true},
+    "PhoneC.dc.html": {"x": 7020, "y": 0, "w": 390, "h": 844, "title": "Phone C — list above, question below (draft)", "is_interactive": true}
   },
-  "order": ["Main.dc.html", "Pass.dc.html", "Legend.dc.html", "History.dc.html", "Inspector.dc.html", "PassNotice.dc.html", "Thread.dc.html", "ThreadChef.dc.html", "Subtasks.dc.html", "ThreadText.dc.html", "Tenants.dc.html", "TenantsFull.dc.html", "Settings.dc.html","Cards.dc.html", "CardsB.dc.html", "CardsC.dc.html", "Orders.dc.html", "OrdersB.dc.html", "OrdersC.dc.html"],
+  "order": ["Main.dc.html", "Pass.dc.html", "Legend.dc.html", "History.dc.html", "Inspector.dc.html", "PassNotice.dc.html", "Thread.dc.html", "ThreadChef.dc.html", "Subtasks.dc.html", "ThreadText.dc.html", "Tenants.dc.html", "TenantsFull.dc.html", "Settings.dc.html","Cards.dc.html", "CardsB.dc.html", "CardsC.dc.html", "Orders.dc.html", "OrdersB.dc.html", "OrdersC.dc.html", "PhoneA.dc.html", "PhoneB.dc.html", "PhoneC.dc.html"],
   "notes": {
     "title": {"x": 0, "y": -320, "text": "Kitchen — Herdr plugin (draft v0.1)", "kind": "title1", "maxW": 4040},
     "thread": {"x": 0, "y": 2040, "text": "Pick an agent, talk to it below", "kind": "title1", "maxW": 4480},
     "strip": {"x": 0, "y": 4480, "text": "Tenants in a strip — pick one, see its tree", "kind": "title1", "maxW": 4480},
-    "cards": {"x": 0, "y": 5900, "text": "Brigade as nested cards — back for a trial", "kind": "title1", "maxW": 4480}
+    "cards": {"x": 0, "y": 5900, "text": "Brigade as nested cards — back for a trial", "kind": "title1", "maxW": 4480},
+    "phone": {"x": 6080, "y": -320, "text": "The pass on a phone: three ways", "kind": "title1", "maxW": 1330}
   },
   "designSystems": []
 }
