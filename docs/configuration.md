@@ -44,6 +44,10 @@ tracker_skill = "youtrack"       # the tenant's own tracker skill, used by the s
 # ctx_warn_k = [200]             # over defaults.ctx_warn_k for this tenant
 # repos = ["/path/to/code", "/path/to/sites/*"]  # code repos besides root (see "Worktrees")
 # agent = "claude"               # this tenant's sous and cooks (see "Agents")
+
+# [phone]                        # the pass on your phone over Tailscale (see phone.md)
+# login = "you@example.com"      # your Tailscale login, the only one let in
+# port = 8790
 ```
 
 ## Agents

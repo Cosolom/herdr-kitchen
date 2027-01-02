@@ -362,6 +362,23 @@ struct FileConfig {
     _jobs: Option<toml::Value>,
     #[serde(default)]
     prices: Prices,
+    #[serde(default)]
+    phone: Option<Phone>,
+}
+
+/// `[phone]`: the pass as a web page for the author's phone, over Tailscale (`crate::phone`).
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Phone {
+    /// The only Tailscale login that gets in.
+    pub login: String,
+    /// The port on 127.0.0.1 that `tailscale serve` points at.
+    #[serde(default = "phone_port")]
+    pub port: u16,
+}
+
+fn phone_port() -> u16 {
+    8790
 }
 
 /// What a model costs, USD per million tokens.
@@ -403,6 +420,7 @@ pub struct Config {
     pub defaults: Defaults,
     pub tenants: Vec<Tenant>,
     pub prices: Prices,
+    pub phone: Option<Phone>,
     /// Claude Code's user config directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`); `None`
     /// skips the user settings (tests).
     pub claude_dir: Option<PathBuf>,
@@ -749,11 +767,20 @@ pub fn load(home: &Path) -> anyhow::Result<Config> {
             path.display()
         );
     }
+    if let Some(p) = &file.phone
+        && (p.login.trim().is_empty() || p.port == 0)
+    {
+        anyhow::bail!(
+            "{}: [phone] needs your Tailscale login and a port",
+            path.display()
+        );
+    }
     Ok(Config {
         home: home.to_path_buf(),
         defaults: file.defaults,
         tenants: file.tenants,
         prices: file.prices,
+        phone: file.phone,
         claude_dir: std::env::var_os("CLAUDE_CONFIG_DIR")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
@@ -852,6 +879,20 @@ root = "C:/tmp/example"
         assert_eq!(cfg.defaults.agent_cmd, None);
         assert_eq!(cfg.defaults.card_style, 'c');
         assert_eq!(cfg.home, dir.path());
+    }
+
+    #[test]
+    fn the_phone_is_off_unless_it_names_a_login() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "");
+        assert_eq!(load(dir.path()).unwrap().phone, None);
+        write(dir.path(), "[phone]\nlogin = \"me@example.com\"\n");
+        let p = load(dir.path()).unwrap().phone.unwrap();
+        assert_eq!((p.login.as_str(), p.port), ("me@example.com", 8790));
+        for bad in ["", "login = \" \"\n", "login = \"a\"\nport = 0\n"] {
+            write(dir.path(), &format!("[phone]\n{bad}"));
+            assert!(load(dir.path()).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

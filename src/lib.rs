@@ -19,6 +19,7 @@ pub mod ledger;
 pub mod logline;
 pub mod maintenance;
 pub mod names;
+pub mod phone;
 pub mod plan;
 pub mod proctree;
 pub mod profiles;

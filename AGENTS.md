@@ -23,7 +23,7 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
    the design (the binding spec). §8 has the phases; §11 lists the calls Claude made.
 3. [`docs/design/`](docs/design/README.md): the approved visual design for the TUI.
 4. [`README.md`](README.md): what kitchen is, install, and the list of user docs in `docs/`
-   (install, configuration, board, cooks, inspector, commands, development). User-facing
+   (install, configuration, board, phone, cooks, inspector, commands, development). User-facing
    behavior is documented on the topic's page there; the README stays a short front page.
 5. Plans: `docs/private/plans/`. Acceptance logs: `docs/private/acceptance/`.
 
@@ -468,6 +468,20 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   nothing. The board keeps the mouse while a box is open, so the wheel scrolls there too and text
   is selected only after `y`. Found live: clicks seemed dead while a box had the focus. Not yet
   seen live (no ledger migration; reload is the author's call).
+- **The pass on a phone** (2027-01-02, canvas `Phone`; user page `docs/phone.md`): `[phone]` in
+  `kitchen.toml` (`login`, `port` 8790) makes the bus serve one page on 127.0.0.1
+  (`src/phone/`, `tiny_http`); `tailscale serve` brings it to the author's phone. Spec and plan
+  `docs/private/specs/2027-01-02-kitchen-phone-design.md`.
+  - Access: the header `Tailscale-User-Login` must be `login`, `Host` a tailnet or local name, and a
+    decision needs the page's own header `X-Kitchen`.
+  - The list is the board's model, a decision the board's `execute` (`phone::items`). It names the
+    question's `rev`: a changed question refuses it. Held 5 s on the computer for `Undo`
+    (`phone::queue`).
+  - To look at it: the ignored test `phone_demo` serves sample questions on 127.0.0.1:8971.
+
+  Not yet: a real phone, `tailscale serve`, notifications. No ledger migration. Not yet live
+  (reload and `tailscale serve` are the author's call; `[phone]` goes into the live `kitchen.toml`
+  only after the reload).
 - **Accepted cooks close by themselves** (2026-12-26): the bus closes a hand-hired cook
   `close_accepted` (4h; `off`) after its acceptance, unless its pane works or is focused, or a
   question, notice, message, draft or task waits on it (`bus::closing`); `kitchen accept --keep

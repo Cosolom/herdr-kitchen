@@ -649,6 +649,7 @@ fn bus() -> anyhow::Result<String> {
         home: Some(e.cfg.home.clone()),
         ..Default::default()
     };
+    kitchen::phone::spawn(&e.cfg, &e.state);
     let stats = kitchen::bus::run(&e.api, &e.ledger, &e.state.join("bus.lock"), &stop, &opts)?;
     Ok(format!(
         "bus stopped ({} reconnect waits)",

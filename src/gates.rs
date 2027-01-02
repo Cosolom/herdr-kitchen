@@ -215,6 +215,7 @@ mod tests {
                 cook: None,
             }],
             prices: Default::default(),
+            phone: None,
             claude_dir: None,
         }
     }

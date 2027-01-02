@@ -375,6 +375,7 @@ pub(crate) mod testkit {
                     cook: None,
                 }],
                 prices: Default::default(),
+                phone: None,
                 claude_dir: None,
             };
             let api = FakeHerdr::new();

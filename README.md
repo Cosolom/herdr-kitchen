@@ -71,6 +71,7 @@ above all kitchen works best with a patched one, until its changes are in an off
 | [Install](docs/install.md) | manual install, the kitchen home, requirements |
 | [Configuration](docs/configuration.md) | `kitchen.toml`: tenants, autonomy, language, agent settings, cook profiles, worktrees |
 | [The board](docs/board.md) | tabs, keys, mouse, the thread, what needs you, notices |
+| [On your phone](docs/phone.md) | answer the pass from a phone over Tailscale |
 | [Cooks](docs/cooks.md) | names, steps, tracker subtasks, commis, staffing plans |
 | [Scheduled checks](docs/inspector.md) | jobs, verdicts, the reaction ladder, triage |
 | [Commands](docs/commands.md) | every `kitchen` command, `kitchen notice` (information for you, with a read receipt) among them |
