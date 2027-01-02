@@ -37,11 +37,10 @@ fn is_break(c: char) -> bool {
 }
 
 /// Windows Terminal's paste keys (Ctrl+Ins, Shift+Ins): the terminal pastes and may let the
-/// key through too, into the paste's burst.
+/// key through too, into the paste's burst, at times without its modifier. Insert does nothing
+/// else on the board.
 fn is_paste_key(k: &KeyEvent) -> bool {
-    k.code == KeyCode::Insert
-        && k.modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
+    k.code == KeyCode::Insert && !k.modifiers.contains(KeyModifiers::ALT)
 }
 
 /// Where the keys come from: the terminal, a script in tests.
@@ -315,7 +314,13 @@ mod tests {
     fn the_paste_hotkey_inside_the_burst_does_not_make_it_keys() {
         // Windows Terminal pastes on Ctrl+Ins (or Shift+Ins) and lets the key through too:
         // found live, the pasted text's line break sent the box.
-        for m in [KeyModifiers::CONTROL, KeyModifiers::SHIFT] {
+        // It may come with no modifier: found live, the text ran as hotkeys and its `q` closed
+        // the board.
+        for m in [
+            KeyModifiers::CONTROL,
+            KeyModifiers::SHIFT,
+            KeyModifiers::NONE,
+        ] {
             let mut keys = vec![KeyEvent::new(KeyCode::Insert, m)];
             keys.extend(typed("a\rb"));
             assert_eq!(classify(keys), Burst::Paste("a\rb".into()));

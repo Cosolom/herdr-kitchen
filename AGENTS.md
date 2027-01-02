@@ -67,6 +67,9 @@ Kitchen is a Herdr plugin that runs many projects ("tenants") at once.
   text keys with a line break inside goes into the box whole (`tui::burst`). Found live: a
   pasted letter sent its first line to the sous. Lab test `lab_paste_into_the_board`. Not yet
   seen live (reload is the author's call).
+  Since 2027-01-02 an Insert with no modifier in the burst is the terminal's paste key too. Found
+  live: a 2049-key paste ran as hotkeys and the board closed. Not yet seen live (no ledger
+  migration; reload is the author's call).
   Since 2026-12-20 (canvas `Thread` prop `input = typing + paste`; spec: the input box design,
   "A long paste as a token") a paste of 3+ lines or over 800 characters goes into a box as
   `[Pasted text #N +M lines]`, as in Claude Code's prompt; Backspace / Delete take it whole,
