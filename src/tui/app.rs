@@ -2152,6 +2152,29 @@ impl App {
     }
 }
 
+/// Board shortcuts follow key positions on a standard Russian keyboard. Terminals
+/// may report a shifted letter in uppercase, with a Shift flag, or both.
+fn command_key(mut k: KeyEvent) -> KeyEvent {
+    if !k.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
+        return k;
+    }
+    let KeyCode::Char(c) = k.code else { return k };
+    let (layout, upper) = match c {
+        'а'..='я' | 'ё' => ("ёйцукенгшщзхъфывапролджэячсмитьбю", false),
+        'А'..='Я' | 'Ё' => ("ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ", true),
+        _ => return k,
+    };
+    let us = if upper || k.modifiers.contains(KeyModifiers::SHIFT) {
+        b"~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>"
+    } else {
+        b"`qwertyuiop[]asdfghjkl;'zxcvbnm,."
+    };
+    if let Some(i) = layout.chars().position(|key| key == c) {
+        k.code = KeyCode::Char(char::from(us[i]));
+    }
+    k
+}
+
 /// Handle one key. Returns the action to run, if any.
 pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
@@ -2161,6 +2184,7 @@ pub fn on_key(app: &mut App, m: &Model, k: KeyEvent) -> Option<Act> {
     if app.input != Input::None {
         return on_input(app, k);
     }
+    let k = command_key(k);
     if app.help {
         app.help = false;
         return None;
@@ -2760,7 +2784,7 @@ fn mouse(
 fn on_input(app: &mut App, k: KeyEvent) -> Option<Act> {
     let input = std::mem::take(&mut app.input);
     if let Input::Confirm(p) = input {
-        if k.code != KeyCode::Char('y') {
+        if command_key(k).code != KeyCode::Char('y') {
             app.status = "canceled".into();
             return None;
         }
@@ -4773,6 +4797,66 @@ mod tests {
                 mode: Autonomy::Plan
             })
         );
+    }
+
+    #[test]
+    fn russian_keys_assign_and_message_without_changing_the_text() {
+        let m = model(vec![]);
+        let mut app = App::default();
+        select(&mut app, &m, NodeKey::Agent(5));
+        for (c, mods) in [
+            ('Ф', KeyModifiers::NONE),
+            ('Ф', KeyModifiers::SHIFT),
+            ('ф', KeyModifiers::SHIFT),
+        ] {
+            on_key(&mut app, &m, KeyEvent::new(KeyCode::Char(c), mods));
+            for c in "Т-5 проверить ёжика".chars() {
+                on_key(&mut app, &m, ch(c));
+            }
+            assert_eq!(
+                on_key(&mut app, &m, key(KeyCode::Enter)),
+                Some(Act::Assign {
+                    tenant: "a".into(),
+                    task: "Т-5".into(),
+                    note: Some("проверить ёжика".into())
+                })
+            );
+        }
+        on_key(&mut app, &m, ch('ш'));
+        for c in "Файл готов?".chars() {
+            on_key(&mut app, &m, ch(c));
+        }
+        assert_eq!(
+            on_key(&mut app, &m, key(KeyCode::Enter)),
+            Some(Act::Message {
+                agent: 5,
+                text: "Файл готов?".into()
+            })
+        );
+    }
+
+    #[test]
+    fn russian_keys_respect_modes_and_modifiers() {
+        let m = model(vec![]);
+        let mut app = App::default();
+        for mods in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+            let modified_q = KeyEvent::new(KeyCode::Char('й'), mods);
+            assert_eq!(on_key(&mut app, &m, modified_q), None);
+        }
+        on_key(&mut app, &m, ch('б')); // comma opens settings
+        on_key(&mut app, &m, ch('о')); // j moves from style to columns
+        assert!(matches!(
+            app.settings.as_ref().map(|s| s.at),
+            Some(SetAt::Col(_))
+        ));
+        on_key(&mut app, &m, key(KeyCode::Esc));
+        on_key(&mut app, &m, key(KeyCode::F(5)));
+        assert_eq!(on_key(&mut app, &m, ch('н')), Some(Act::Reload));
+        on_key(&mut app, &m, ch('/'));
+        for k in [ch('Ш'), ch('ф')] {
+            assert_eq!(on_key(&mut app, &m, k), None);
+        }
+        assert_eq!(app.filter, "Шф");
     }
 
     #[test]
